@@ -13,7 +13,7 @@ catalogue — which is the same append-only-at-the-head rule the import enforces
 import contextlib
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from common.exceptions import ValidationException
@@ -124,19 +124,19 @@ def test_only_a_date_strictly_after_the_mdr_head_is_new(effective_date, expected
 
 
 def stub_transport(monkeypatch, handler):
-    """Points `httpx.Client` at a handler, leaving the request building under test.
+    """Points `httpx2.Client` at a handler, leaving the request building under test.
 
     Patched at the transport rather than around `fetch_package_list`: the URL the path is
     joined onto the base URL to make, and the header the token turns into, are the whole of
     what this function does.
     """
 
-    original_client = httpx.Client
+    original_client = httpx2.Client
 
     def client(**kwargs):
-        return original_client(**kwargs, transport=httpx.MockTransport(handler))
+        return original_client(**kwargs, transport=httpx2.MockTransport(handler))
 
-    monkeypatch.setattr(httpx, "Client", client)
+    monkeypatch.setattr(httpx2, "Client", client)
 
 
 def given_library(monkeypatch):
@@ -149,7 +149,7 @@ def test_fetch_package_list_reads_titles_and_hrefs(monkeypatch):
     def handler(request):
         seen["url"] = str(request.url)
         seen["api_key"] = request.headers.get("api-key")
-        return httpx.Response(200, json=PACKAGE_LIST)
+        return httpx2.Response(200, json=PACKAGE_LIST)
 
     given_library(monkeypatch)
     stub_transport(monkeypatch, handler)
@@ -173,9 +173,9 @@ def test_fetch_package_list_needs_a_base_url(monkeypatch):
 
 def test_fetch_package_list_raises_on_an_error_response(monkeypatch):
     given_library(monkeypatch)
-    stub_transport(monkeypatch, lambda request: httpx.Response(503))
+    stub_transport(monkeypatch, lambda request: httpx2.Response(503))
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(httpx2.HTTPStatusError):
         cdisc_client.fetch_package_list("a-token")
 
 
@@ -184,7 +184,7 @@ def test_fetch_package_list_tolerates_a_list_with_no_packages(monkeypatch):
 
     given_library(monkeypatch)
     stub_transport(
-        monkeypatch, lambda request: httpx.Response(200, json={"_links": {}})
+        monkeypatch, lambda request: httpx2.Response(200, json={"_links": {}})
     )
 
     assert cdisc_client.fetch_package_list("a-token") == []
@@ -496,7 +496,7 @@ def test_a_failed_auto_stage_is_reported_not_raised(monkeypatch):
     given_head(monkeypatch, None)
 
     def broken_fetch(href, api_key):
-        raise httpx.ConnectError("no route to host")
+        raise httpx2.ConnectError("no route to host")
 
     monkeypatch.setattr(cdisc_client, "fetch_package_content", broken_fetch)
 

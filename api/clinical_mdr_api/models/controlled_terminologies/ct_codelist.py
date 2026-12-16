@@ -29,6 +29,11 @@ from clinical_mdr_api.models.controlled_terminologies.ct_term_name import (
     TSParameterRequiredLevel,
 )
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import (
+    FilterKind,
+    SearchRole,
+    table_field,
+)
 from clinical_mdr_api.models.utils import BaseModel, PostInputModel
 from common.config import settings
 
@@ -169,7 +174,10 @@ class CTPairedCodelistCreateInput(PostInputModel):
 
 class CTPairedCodelistInfo(BaseModel):
     uid: Annotated[str, Field()]
-    name: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    name: Annotated[
+        str | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
+    ] = None
 
 
 class CTCodelistNameAndAttributes(BaseModel):
@@ -219,7 +227,9 @@ class CTCodelistNameAndAttributes(BaseModel):
         list[str], Field(json_schema_extra={"remove_from_wildcard": True})
     ]
 
-    codelist_uid: Annotated[str, Field()]
+    codelist_uid: Annotated[
+        str, Field(json_schema_extra=table_field(search=SearchRole.OPT_IN))
+    ]
 
     parent_codelist_uid: Annotated[
         str | None, Field(json_schema_extra={"nullable": True})
@@ -227,9 +237,10 @@ class CTCodelistNameAndAttributes(BaseModel):
 
     child_codelist_uids: list[Any] = Field(default_factory=list)
 
-    library_name: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
-        None
-    )
+    library_name: Annotated[
+        str | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
+    ] = None
 
     name: Annotated[CTCodelistName, Field()]
 
@@ -237,6 +248,21 @@ class CTCodelistNameAndAttributes(BaseModel):
 
     paired_codelist: Annotated[
         CTPairedCodelistInfo | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+
+
+class CTCodelistListItem(CTCodelistNameAndAttributes):
+    """An item of the codelists listing, which can also be searched."""
+
+    score: Annotated[
+        float | None,
+        Field(
+            description="Relevance of the codelist to the search string, only returned by the ranked search modes "
+            "(`fulltext`, `semantic`) which order the codelists by decreasing score. "
+            "Cosine similarity between 0 and 1 for `semantic`; "
+            "for `fulltext` a score without upper bound, only comparable within one response.",
+            json_schema_extra={"nullable": True},
+        ),
     ] = None
 
 
@@ -283,6 +309,19 @@ class CTCodelistPairedInput(PostInputModel):
     paired_names_codelist_uid: Annotated[str | None, Field(min_length=1)] = None
 
 
+class CTCodelistCataloguesInput(PostInputModel):
+    catalogue_names: Annotated[
+        list[str],
+        Field(description="Complete list of catalogues the codelist should belong to."),
+    ]
+
+
+class CTCodelistCatalogues(BaseModel):
+    codelist_uid: Annotated[str, Field()]
+    library_name: Annotated[str, Field()]
+    catalogue_names: Annotated[list[str], Field()]
+
+
 class CTCodelistCompact(BaseModel):
     uid: Annotated[str, Field()]
     sponsor_preferred_name: Annotated[str, Field()]
@@ -294,40 +333,80 @@ class CTCodelistTermBase(BaseModel):
     term_uid: Annotated[str, Field()]
     order: Annotated[
         int | None,
-        Field(json_schema_extra={"nullable": True}),
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
     ]
-    ordinal: Annotated[float | None, Field(json_schema_extra={"nullable": True})] = None
-    library_name: Annotated[str | None, Field()]
-    sponsor_preferred_name: Annotated[str, Field()]
+    ordinal: Annotated[
+        float | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
+    ] = None
+    library_name: Annotated[
+        str | None, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ]
+    sponsor_preferred_name: Annotated[
+        str,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.DEFAULT, fulltext=True, semantic=True
+            )
+        ),
+    ]
 
     sponsor_preferred_name_sentence_case: Annotated[str, Field()]
 
     concept_id: Annotated[
         str | None,
-        Field(json_schema_extra={"nullable": True}),
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN, fulltext=True, nullable=True
+            )
+        ),
     ]
 
     nci_preferred_name: Annotated[
         str | None,
-        Field(json_schema_extra={"nullable": True}),
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN, fulltext=True, nullable=True
+            )
+        ),
     ]
 
-    definition: Annotated[str, Field(json_schema_extra={"remove_from_wildcard": True})]
+    definition: Annotated[
+        str,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN, fulltext=True, remove_from_wildcard=True
+            )
+        ),
+    ]
 
-    name_date: datetime
-    name_status: str
+    name_date: Annotated[
+        datetime, Field(json_schema_extra=table_field(filter=FilterKind.RANGE))
+    ]
+    name_status: Annotated[
+        str, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ]
     name_author: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
         None
     )
 
-    attributes_date: datetime
-    attributes_status: str
+    attributes_date: Annotated[
+        datetime, Field(json_schema_extra=table_field(filter=FilterKind.RANGE))
+    ]
+    attributes_status: Annotated[
+        str, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ]
     attributes_author: Annotated[
         str | None, Field(json_schema_extra={"nullable": True})
     ] = None
 
-    start_date: datetime
-    end_date: Annotated[datetime | None, Field(json_schema_extra={"nullable": True})]
+    start_date: Annotated[
+        datetime, Field(json_schema_extra=table_field(filter=FilterKind.RANGE))
+    ]
+    end_date: Annotated[
+        datetime | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.RANGE, nullable=True)),
+    ]
 
     reference: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
     required_level: Annotated[
@@ -424,7 +503,10 @@ class CTCodelistTerm(CTCodelistTermBase):
             **ts_kwargs,
         )
 
-    submission_value: Annotated[str, Field()]
+    submission_value: Annotated[
+        str,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, fulltext=True)),
+    ]
     algorithm: Annotated[
         str | None,
         Field(
@@ -438,6 +520,21 @@ class CTCodelistTerm(CTCodelistTermBase):
             json_schema_extra={"nullable": True},
             description="Submission value of this term in the Trial Summary test name codelist (TSPARM). "
             "Only populated when include_ts_parameters is True.",
+        ),
+    ] = None
+
+
+class CTCodelistTermListItem(CTCodelistTerm):
+    """An item of the listing of the terms of a codelist, which can also be searched."""
+
+    score: Annotated[
+        float | None,
+        Field(
+            description="Relevance of the term to the search string, only returned by the ranked search modes "
+            "(`fulltext`, `semantic`) which order the terms by decreasing score. "
+            "Cosine similarity between 0 and 1 for `semantic`; "
+            "for `fulltext` a score without upper bound, only comparable within one response.",
+            json_schema_extra={"nullable": True},
         ),
     ] = None
 
@@ -471,12 +568,39 @@ class CTPairedCodelistTerm(CTCodelistTermBase):
             end_date=vo.end_date,
         )
 
+    # The submission value of the term in each codelist of the pair.
+    # Searched by `fulltext` in the full-text index on CTCodelistTerm.submission_value
     code_submission_value: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN, fulltext=True, nullable=True
+            )
+        ),
     ]
     name_submission_value: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN, fulltext=True, nullable=True
+            )
+        ),
     ]
+
+
+class CTPairedCodelistTermListItem(CTPairedCodelistTerm):
+    """An item of the listing of the terms of a pair of codelists, which can also be searched."""
+
+    score: Annotated[
+        float | None,
+        Field(
+            description="Relevance of the term to the search string, only set by the ranked search modes "
+            "(`fulltext`, `semantic`) which order the terms by decreasing score, null otherwise. "
+            "Cosine similarity between 0 and 1 for `semantic`; "
+            "for `fulltext` a score without upper bound, only comparable within one response.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
 
 
 def _build_codelist_valid_null_flavor_terms(

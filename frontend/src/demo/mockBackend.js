@@ -9,6 +9,7 @@
  * read/write persistent state via ctx.state.
  */
 
+import axios from 'axios'
 import openapi from '@openapi-spec'
 
 import { loadDemoUser } from './demoAuth.js'
@@ -179,6 +180,13 @@ const VISIT_FIELDS = {
   study_duration_weeks: (i) => i,
 }
 
+// Counts the forms validate against, where the schema walker's default of 0
+// would leave no valid input: a cohort's number of subjects may not exceed the
+// sum over its arms, so arms with 0 subjects make every cohort count invalid.
+const NUMBER_FIELD_DEFAULTS = {
+  number_of_subjects: 20,
+}
+
 // Field-key suffixes that signal "this is a label for a related entity".
 // Stripping the suffix and title-casing the prefix gives a usable label —
 // e.g. activity_group_name → "Activity Group", flowchart_group_term_uid →
@@ -253,6 +261,12 @@ function defaultByFieldName(key, schema, schemaLabel, index = 0) {
   if (schema.format) return undefined
   if (key in VISIT_FIELDS) return VISIT_FIELDS[key](index)
   const variants = schema.anyOf ?? schema.oneOf ?? [schema]
+  if (key in NUMBER_FIELD_DEFAULTS) {
+    const numeric = variants.some(
+      (v) => v && (v.type === 'integer' || v.type === 'number')
+    )
+    if (numeric) return NUMBER_FIELD_DEFAULTS[key]
+  }
   if (key in ARRAY_FIELD_DEFAULTS) {
     const isArray = variants.some((v) => v && v.type === 'array')
     if (isArray) return [...ARRAY_FIELD_DEFAULTS[key]]
@@ -618,6 +632,10 @@ function domainForPath(path) {
 
 function requiredRoleForOperation(method, path) {
   if (isAnonAllowed(path)) return null
+  // Importing a Sponsor Model version has a role of its own, as in the API.
+  if (path.startsWith('/standards/sponsor-models/imports')) {
+    return 'Library.Import'
+  }
   const action = method === 'GET' ? 'Read' : 'Write'
   return `${domainForPath(path)}.${action}`
 }
@@ -665,6 +683,29 @@ function parseRequestBody(data) {
     }
   }
   return data
+}
+
+// What this request would put on the wire, in a form Playwright can pass to
+// Node: the query as axios serializes it (including params embedded in the
+// URL), and the body only when it is JSON.
+function describeRequest(config, method, path) {
+  const uri = axios.getUri(config)
+  const query = [...new URL(uri, 'http://demo.invalid').searchParams]
+  let bodyKind = 'other'
+  let body = null
+  if (config.data == null) {
+    bodyKind = 'none'
+  } else if (config.data instanceof FormData) {
+    bodyKind = 'form-data'
+  } else if (typeof config.data === 'string') {
+    try {
+      body = JSON.parse(config.data)
+      bodyKind = 'json'
+    } catch {
+      // not JSON: a plain-text or pre-encoded body, not validated
+    }
+  }
+  return { method, path, query, bodyKind, body }
 }
 
 export function createDemoAdapter() {
@@ -727,6 +768,13 @@ export function createDemoAdapter() {
       // content. Capture the outgoing params so they can assert on those
       // instead.
       globalThis.__demoLastRead = { method, path, params: ctx.params }
+    }
+    // The smoke suite exposes this binding to check every request against the
+    // OpenAPI spec (tests/smoke/helpers/test.js). Absent everywhere else.
+    const recordRequest = globalThis.__demoRecordRequest
+    if (recordRequest) {
+      // A rejection only means the page is closing; nothing to record then.
+      recordRequest(describeRequest(config, method, path)).catch(() => {})
     }
 
     const matched = matchHandHandler(method, path)

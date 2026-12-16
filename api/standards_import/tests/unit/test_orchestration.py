@@ -32,6 +32,7 @@ from standards_import.services import (
     import_service,
     inconsistency_service,
     review_snapshot_service,
+    sponsor_impact_service,
     staging_service,
 )
 
@@ -411,6 +412,24 @@ def test_apply_delta_closes_versions_before_creating_them(writes, monkeypatch):
     assert writes.index("close_versions") < writes.index("create_attribute_versions")
 
 
+def test_apply_delta_embeds_names_once_they_are_final(writes, monkeypatch):
+    def new(uid):
+        return {"concept_id": uid, "version": "1.0", "attributes": {}, "props": {}}
+
+    delta = dict(
+        EMPTY_DELTA,
+        codelists=dict(EMPTY_DELTA["codelists"], new=[new("C1")]),
+        terms=dict(EMPTY_DELTA["terms"], new=[new("T1")]),
+    )
+    monkeypatch.setattr(import_service, "in_batches", _run_immediately)
+
+    import_service.apply_delta(None, PACKAGE_DATE, delta, "someone")
+
+    assert writes.count("embed_names") == 2
+    assert writes.index("create_name_versions") < writes.index("embed_names")
+    assert writes.index("apply_review_decisions") < writes.index("embed_names")
+
+
 @pytest.mark.usefixtures("writes")
 def test_apply_delta_reports_what_it_wrote(monkeypatch):
     monkeypatch.setattr(import_service, "in_batches", _run_immediately)
@@ -690,14 +709,11 @@ def test_decisions_cannot_be_changed_once_the_release_reached_mdr(
     assert queue == []
 
 
-@pytest.mark.parametrize(
-    "status", [EffectiveDateStatus.ANALYZING, EffectiveDateStatus.ASSESSING]
-)
-def test_decisions_cannot_be_changed_while_another_step_is_running(
-    queue, monkeypatch, status
-):
+def test_decisions_cannot_be_changed_while_an_analysis_is_running(queue, monkeypatch):
     monkeypatch.setattr(
-        staging_repository, "find_effective_date", lambda *_: {"status": status.value}
+        staging_repository,
+        "find_effective_date",
+        lambda *_: {"status": EffectiveDateStatus.ANALYZING.value},
     )
 
     for call in (
@@ -712,3 +728,148 @@ def test_decisions_cannot_be_changed_while_another_step_is_running(
             call()
 
     assert queue == []
+
+
+def test_a_cdisc_conflict_can_be_decided_while_an_assessment_runs(queue, monkeypatch):
+    """The assessment reads what the last analysis staged, so a decision made now is
+    simply pending: it blocks the import until the next analysis applies it."""
+
+    monkeypatch.setattr(
+        staging_repository,
+        "find_effective_date",
+        lambda *_: {"status": EffectiveDateStatus.ASSESSING.value},
+    )
+
+    inconsistency_service.resolve(
+        "f1", ResolutionInput(strategy=ResolutionStrategy.IGNORE)
+    )
+    inconsistency_service.unresolve("f1")
+
+    assert [call[0] for call in queue] == [
+        "record_decision",
+        "refresh_open_count",
+        "clear_decision",
+        "refresh_open_count",
+    ]
+
+
+def test_a_sponsor_impact_finding_cannot_be_decided_while_an_assessment_runs(
+    queue, monkeypatch
+):
+    """The run is upserting and pruning exactly those findings."""
+
+    sponsor_finding = {**FINDING, "type": "SPONSOR_TERM_DUPLICATE"}
+    monkeypatch.setattr(
+        inconsistency_service, "require_finding", lambda *_: sponsor_finding
+    )
+    monkeypatch.setattr(
+        staging_repository,
+        "find_effective_date",
+        lambda *_: {"status": EffectiveDateStatus.ASSESSING.value},
+    )
+
+    for call in (
+        lambda: inconsistency_service.resolve(
+            "f1", ResolutionInput(strategy=ResolutionStrategy.ACKNOWLEDGE)
+        ),
+        lambda: inconsistency_service.unresolve("f1"),
+    ):
+        with pytest.raises(ValidationException, match="being rebuilt"):
+            call()
+
+    assert queue == []
+
+
+class RecountedRelease:
+    """Records what `refresh_open_count` wrote to the release."""
+
+    def __init__(self, monkeypatch, status, open_items):
+        self.written: list[tuple[str, int]] = []
+        monkeypatch.setattr(
+            inconsistency_repository,
+            "count_by_type_and_status",
+            lambda *_: [{"type": "X", "status": "OPEN", "count": open_items}],
+        )
+        monkeypatch.setattr(
+            staging_repository,
+            "find_effective_date",
+            lambda *_: {"status": status.value},
+        )
+        monkeypatch.setattr(
+            staging_repository,
+            "set_open_inconsistency_count",
+            lambda _session, _date, new_status, count: self.written.append(
+                (new_status, count)
+            ),
+        )
+
+
+def test_recounting_during_an_assessment_keeps_the_release_assessing(monkeypatch):
+    """`ASSESSING` is what refuses a second job; a decision must not clear it."""
+
+    release = RecountedRelease(monkeypatch, EffectiveDateStatus.ASSESSING, 0)
+
+    inconsistency_service.refresh_open_count(None, PACKAGE_DATE)
+
+    assert release.written == [("ASSESSING", 0)]
+
+
+@pytest.mark.parametrize("open_items, expected", [(2, "BLOCKED"), (0, "ANALYZED")])
+def test_recounting_otherwise_moves_the_status_with_the_count(
+    monkeypatch, open_items, expected
+):
+    release = RecountedRelease(monkeypatch, EffectiveDateStatus.ANALYZED, open_items)
+
+    inconsistency_service.refresh_open_count(None, PACKAGE_DATE)
+
+    assert release.written == [(expected, open_items)]
+
+
+class FakeJob:
+    uid = "assessment-job"
+
+
+def chain_calls(monkeypatch, refusal=None):
+    calls: list[tuple[str, str]] = []
+
+    def start(effective_date, author_id):
+        calls.append(("start_assessment", author_id))
+        if refusal:
+            raise ValidationException(msg=refusal)
+        return FakeJob()
+
+    monkeypatch.setattr(
+        analysis_service,
+        "run_analysis",
+        lambda uid, _effective_date: calls.append(("run_analysis", uid)),
+    )
+    monkeypatch.setattr(sponsor_impact_service, "start_assessment", start)
+    monkeypatch.setattr(
+        sponsor_impact_service,
+        "run_assessment",
+        lambda uid, _effective_date: calls.append(("run_assessment", uid)),
+    )
+    return calls
+
+
+def test_the_chain_assesses_as_the_analysis_author_once_it_is_done(monkeypatch):
+    calls = chain_calls(monkeypatch)
+
+    sponsor_impact_service.run_analysis_then_assessment("analysis-job", DATE, "someone")
+
+    assert calls == [
+        ("run_analysis", "analysis-job"),
+        ("start_assessment", "someone"),
+        ("run_assessment", "assessment-job"),
+    ]
+
+
+def test_the_chain_stops_where_the_assessment_is_refused(monkeypatch):
+    calls = chain_calls(monkeypatch, refusal="Effective date has status FILES_STAGED.")
+
+    sponsor_impact_service.run_analysis_then_assessment("analysis-job", DATE, "someone")
+
+    assert calls == [
+        ("run_analysis", "analysis-job"),
+        ("start_assessment", "someone"),
+    ]

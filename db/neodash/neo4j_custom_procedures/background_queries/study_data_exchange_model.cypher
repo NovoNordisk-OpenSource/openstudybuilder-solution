@@ -58,7 +58,7 @@ mas_ds.label as sdtm_dataset_label,
 p_aitmc1.order as item_order ,
 collect(distinct terms) as terms, 
 epoch_term.code_submission_value as epoch,
-apoc.text.join(collect(distinct units_allow),',') as alt_units where not p_aitmc1.name = 'unit_dimension'
+string.join(collect(distinct units_allow),',') as alt_units where not p_aitmc1.name = 'unit_dimension'
 RETURN distinct study, visit,visitnum, visitdy, parameter_in_protocol,activity_instance,topic_code, activity_item_class,veeva_col,target_relationship,oak_rule, origin, dataProvider,dataContract,var_class,
 terms,sdtm_var, sdtm_var_label, sdtm_dataset, master_model, mastermodel_dataset,sdtm_dataset_label,epoch ORDER BY topic_code, visitnum",
 "MATCH (:StudyRoot {uid:$a})-[:LATEST]->(s:StudyValue)-->(visit:StudyVisit)-->(schedule:StudyActivitySchedule)<--(s_act:StudyActivity)-->(:StudyActivitySubGroup)-->(p_asgrp:ActivitySubGroupValue)-->(sg:ActivityValidGroup)-->(p_agrp:ActivityGroupValue)
@@ -119,7 +119,7 @@ mas_ds.label as sdtm_dataset_label,
 p_aitmc1.order as item_order ,
 collect(distinct terms) as terms, 
 epoch_term.code_submission_value as epoch,
-apoc.text.join(collect(distinct units_allow),',') as alt_units where not p_aitmc1.name = 'unit_dimension'
+string.join(collect(distinct units_allow),',') as alt_units where not p_aitmc1.name = 'unit_dimension'
 RETURN distinct study, visit,visitnum, visitdy, parameter_in_protocol,activity_instance,topic_code, activity_item_class,veeva_col,target_relationship,oak_rule, origin, dataProvider,dataContract,var_class,
 terms,sdtm_var, sdtm_var_label, sdtm_dataset, master_model, mastermodel_dataset,sdtm_dataset_label,epoch ORDER BY topic_code, visitnum",{a:$neodash_studyroot_uid,b:$neodash_activitygroupvalue_name,c:$neodash_sourcesystem_name,d:$neodash_sponsormodelvalue_name}) YIELD value
 return
@@ -202,7 +202,7 @@ mas_ds.label as sdtm_dataset_label,
 p_aitmc1.order as item_order ,
 collect(distinct terms) as terms, 
 epoch_term.code_submission_value as epoch,
-apoc.text.join(collect(distinct units_allow),',') as alt_units where not p_aitmc1.name = 'unit_dimension'
+string.join(collect(distinct units_allow),',') as alt_units where not p_aitmc1.name = 'unit_dimension'
 RETURN distinct study, visit,visitnum, visitdy, parameter_in_protocol,activity_instance,topic_code, activity_item_class,veeva_col,target_relationship,oak_rule, origin, dataProvider,dataContract,var_class,
 terms,sdtm_var, sdtm_var_label, sdtm_dataset, master_model, mastermodel_dataset,sdtm_dataset_label,epoch ORDER BY topic_code, visitnum
 

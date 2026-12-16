@@ -77,6 +77,11 @@ class UnitDefinitionValueVO(ConceptVO):
         )
 
         ValidationException.raise_if(
+            master_unit and not convertible_unit,
+            msg="convertible_unit must be true when master_unit is true",
+        )
+
+        ValidationException.raise_if(
             master_unit
             and (
                 conversion_factor_to_master is None

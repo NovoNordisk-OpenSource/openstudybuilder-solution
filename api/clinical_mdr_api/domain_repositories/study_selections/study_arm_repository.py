@@ -152,7 +152,8 @@ class StudySelectionArmRepository:
                     .uid,
                     .name,
                     .short_name,
-                    number_of_subjects: apoc.coll.sum([branch_arm in branch_arms WHERE branch_arm.number_of_subjects is not null | branch_arm.number_of_subjects]),
+                    number_of_subjects: reduce(total = null, subjects IN 
+                        [branch_arm in branch_arms WHERE branch_arm.number_of_subjects is not null | branch_arm.number_of_subjects] | coalesce(total, 0.0) + subjects),
                     study_branch_arms:branch_arms
                 }) AS study_cohorts
             RETURN DISTINCT 
@@ -161,7 +162,9 @@ class StudySelectionArmRepository:
                 sar.name AS name,
                 sar.short_name AS short_name,
                 sar.label AS label,
-                apoc.coll.sum([cohort in study_cohorts WHERE cohort.number_of_subjects is not null | cohort.number_of_subjects])AS number_of_subjects,
+                reduce(total = null, subjects IN 
+                    [cohort in study_cohorts WHERE cohort.number_of_subjects is not null | cohort.number_of_subjects] | coalesce(total, 0.0) + subjects)
+                    AS number_of_subjects,
                 study_cohorts
         """
 
@@ -501,7 +504,7 @@ class StudySelectionArmRepository:
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     study_arm_type,
                     codelist_submission_value=settings.study_arm_type_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             # connect to node

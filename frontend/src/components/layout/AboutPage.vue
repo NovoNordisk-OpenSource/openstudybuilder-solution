@@ -116,10 +116,10 @@ const headers = [
 ]
 const sbComponents = ref([
   {
-    name: t('About.studybuilder'),
-    description: t('About.studybuilder_description'),
+    name: t('About.frontend'),
+    description: t('About.frontend_description'),
     build_number: $config.FRONTEND_BUILD_NUMBER,
-    component: 'studybuilder',
+    component: 'frontend',
   },
   {
     name: t('About.documentation-portal'),
@@ -128,14 +128,14 @@ const sbComponents = ref([
     component: 'documentation-portal',
   },
   {
-    name: t('About.clinical-mdr-api'),
-    description: t('About.clinical-mdr-api_description'),
+    name: t('About.api'),
+    description: t('About.api_description'),
     build_number: $config.API_BUILD_NUMBER,
-    component: 'clinical-mdr-api',
+    component: 'api',
   },
   {
     name: t('About.database'),
-    description: t('About.db_description'),
+    description: t('About.database_description'),
   },
   {
     name: t('About.import_sponsor_data'),
@@ -144,22 +144,22 @@ const sbComponents = ref([
     component: 'import_sponsor_data',
   },
   {
-    name: t('About.mdr-standards-import'),
+    name: t('About.import_standards'),
     description: t('About.mdr-standards-import_description'),
     build_number: $config.STANDARDS_IMPORT_BUILD_NUMBER,
-    component: 'mdr-standards-import',
+    component: 'import_standards',
   },
   {
-    name: t('About.neo4j-mdr-db'),
-    description: t('About.neo4j-mdr-db_description'),
+    name: t('About.db'),
+    description: t('About.db_description'),
     build_number: $config.NEO4J_MDR_BUILD_NUMBER,
-    component: 'neo4j-mdr-db',
+    component: 'db',
   },
   {
-    name: t('About.studybuilder-export'),
-    description: t('About.studybuilder-export_description'),
+    name: t('About.export'),
+    description: t('About.export_description'),
     build_number: $config.STUDYBUILDER_EXPORT_BUILD_NUMBER,
-    component: 'studybuilder-export',
+    component: 'export',
   },
 ])
 
@@ -172,13 +172,13 @@ onMounted(() => {
 
 async function fetchFiles() {
   const components = [
-    'studybuilder',
+    'frontend',
     'documentation-portal',
-    'clinical-mdr-api',
+    'api',
     'import_sponsor_data',
-    'mdr-standards-import',
-    'neo4j-mdr-db',
-    'studybuilder-export',
+    'import_standards',
+    'db',
+    'export',
   ]
   const url =
     process.env.NODE_ENV === 'development'

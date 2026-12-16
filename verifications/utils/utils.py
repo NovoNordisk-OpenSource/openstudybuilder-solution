@@ -341,7 +341,7 @@ def _format_excluded_failures_lines(
         if props is not None:
             try:
                 props_str = json.dumps(props, indent=2, default=str)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 props_str = pprint.pformat(props, width=100)
             lines.append(f"      root_properties=\n{props_str}")
     return "\n".join(lines) + "\n"

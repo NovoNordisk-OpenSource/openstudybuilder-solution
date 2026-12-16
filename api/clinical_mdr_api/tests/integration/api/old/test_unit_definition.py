@@ -94,6 +94,8 @@ def test_data():
             }
         ],
     )
+    # Unit dimension and unit subset codelists live in the OSB CT catalogue
+    catalogue_name = "OSB CT"
     ct_unit_dim_cod = create_codelist(
         "CT Unit Dimension",
         "CTCodelist_000002",

@@ -48,13 +48,6 @@
                 {{ row.cells[0].text }}
               </span>
             </v-tooltip>
-            <v-spacer />
-            <v-btn icon disabled variant="text" style="height: auto">
-              <v-icon v-if="!row.hide" size="x-small" color="success">
-                mdi-eye-outline
-              </v-icon>
-              <v-icon v-else size="x-small"> mdi-eye-off-outline </v-icon>
-            </v-btn>
           </div>
         </td>
         <td

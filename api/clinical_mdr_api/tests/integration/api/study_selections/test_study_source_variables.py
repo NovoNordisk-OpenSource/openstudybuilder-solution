@@ -170,7 +170,7 @@ def test_study_source_variable_edit(api_client):
     assert res["study_uid"] == new_study.uid
 
 
-def test_clear_study_source_variable_when_changing_design_class(api_client):
+def test_keep_study_source_variable_when_changing_design_class(api_client):
     new_study = TestUtils.create_study(project_number=project.project_number)
     source_variable = StudySourceVariableEnum.COHORT.value
     source_variable_description = "source variable description"
@@ -205,5 +205,5 @@ def test_clear_study_source_variable_when_changing_design_class(api_client):
     )
     assert_response_status_code(response, 200)
     res = response.json()
-    assert res["source_variable"] is None
-    assert res["source_variable_description"] is None
+    assert res["source_variable"] == source_variable
+    assert res["source_variable_description"] == source_variable_description

@@ -27,7 +27,7 @@ def title_case(s: str) -> str:
 
 def parse_float(value: str) -> Optional[float]:
     # SAS DEFAULT for NULL is "."
-    if value.lower() in (".", "null", "none"):
+    if value.lower() in ("", ".", "null", "none"):
         return None
     try:
         new_value = float(value.replace("E", "e"))

@@ -11,7 +11,7 @@ import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import httpx_auth
+import osb_auth
 import pytest
 
 # utils reads these at import time; poe sets them from .env, a bare pytest does not
@@ -32,28 +32,25 @@ AUTH_VARS = [
 
 @pytest.fixture(name="clean_env")
 def clean_env_fixture(monkeypatch):
-    """No auth configured, and no auth object or client cached yet.
+    """No auth configured, and no client cached yet.
 
     poe loads .env before pytest runs, so whatever the developer has
     configured locally would otherwise decide which branch these tests take.
     """
     for name in AUTH_VARS:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(utils, "_api_auth", None)
-    monkeypatch.setattr(utils, "_api_auth_built", False)
     monkeypatch.setattr(utils, "_api_client", None)
     return monkeypatch
 
 
 def test_no_configuration_means_no_auth(clean_env):
     """The local unauthenticated API is what CI runs against."""
-    assert utils._build_api_auth() is None
-    assert utils.get_token() is None
+    assert utils.get_api_client().auth is None
 
 
 def test_static_token_is_selected(clean_env):
     clean_env.setenv("STUDYBUILDER_API_TOKEN", "a-token")
-    assert isinstance(utils._build_api_auth(), httpx_auth.HeaderApiKey)
+    assert isinstance(utils.get_api_client().auth, osb_auth.StaticBearerAuth)
 
 
 def test_static_token_wins_over_client_id(clean_env):
@@ -62,7 +59,7 @@ def test_static_token_wins_over_client_id(clean_env):
     clean_env.setenv("CLIENT_SECRET", "a-secret")
     clean_env.setenv("TOKEN_ENDPOINT", "https://example.invalid/token")
     clean_env.setenv("SCOPE", "a-scope")
-    assert isinstance(utils._build_api_auth(), httpx_auth.HeaderApiKey)
+    assert isinstance(utils.get_api_client().auth, osb_auth.StaticBearerAuth)
 
 
 def test_client_id_with_secret_selects_client_credentials(clean_env):
@@ -70,7 +67,9 @@ def test_client_id_with_secret_selects_client_credentials(clean_env):
     clean_env.setenv("CLIENT_SECRET", "a-secret")
     clean_env.setenv("TOKEN_ENDPOINT", "https://example.invalid/token")
     clean_env.setenv("SCOPE", "a-scope")
-    assert isinstance(utils._build_api_auth(), httpx_auth.OAuth2ClientCredentials)
+    auth = utils.get_api_client().auth
+    assert isinstance(auth, osb_auth.OAuth2BearerAuth)
+    assert auth.token_client.metadata["grant_type"] == "client_credentials"
 
 
 def test_client_id_without_secret_selects_interactive_pkce(clean_env):
@@ -78,7 +77,9 @@ def test_client_id_without_secret_selects_interactive_pkce(clean_env):
     clean_env.setenv("TOKEN_ENDPOINT", "https://example.invalid/token")
     clean_env.setenv("AUTH_ENDPOINT", "https://example.invalid/authorize")
     clean_env.setenv("SCOPE", "a-scope")
-    assert isinstance(utils._build_api_auth(), httpx_auth.OAuth2AuthorizationCodePKCE)
+    auth = utils.get_api_client().auth
+    assert isinstance(auth, osb_auth.OAuth2BearerAuth)
+    assert auth.token_client.code_challenge_method == "S256"
 
 
 def test_building_auth_and_client_makes_no_network_call(clean_env):
@@ -89,12 +90,6 @@ def test_building_auth_and_client_makes_no_network_call(clean_env):
     clean_env.setenv("SCOPE", "a-scope")
     # Unresolvable hosts: anything that actually talked to them would raise.
     assert utils.get_api_client().auth is not None
-
-
-def test_static_token_is_returned_by_get_token(clean_env):
-    """`poe token` prints this, so it must be the bare token."""
-    clean_env.setenv("STUDYBUILDER_API_TOKEN", "a-token")
-    assert utils.get_token() == "a-token"
 
 
 # ---------------------------------------------------------------

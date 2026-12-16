@@ -2,7 +2,7 @@
   <NNTable
     ref="table"
     table-id="library-codelists-table"
-    :headers="headers"
+    :headers="tableHeaders"
     :items="codelists"
     :items-length="total"
     item-value="codelist_uid"
@@ -11,7 +11,11 @@
     :column-data-parameters="getPackageObject()"
     :library="library"
     :disable-filtering="!displayTableToolbar"
-    :advanced-search="advancedSearch"
+    advanced-search
+    :search-key="null"
+    :search-fields="defaultSearchLabels"
+    :table-schema="tableSchema"
+    allow-semantic-search
     :export-config="{
       dataUrlParams: exportUrlParams,
       objectLabel: 'Codelists',
@@ -38,75 +42,14 @@
         </v-tooltip>
       </v-btn>
     </template>
-    <template #beforeSwitches="">
-      <v-select
-        v-model="selectedTerms"
-        data-cy="search-with-terms-field"
-        :label="$t('CodelistTable.search_with_terms')"
-        :items="termsStore.terms"
-        item-title="sponsor_preferred_name"
-        item-value="term_uid"
-        class="max-width-400 mt-6"
-        bg-color="nnWhite"
-        clear-icon="mdi-close"
-        single-line
-        clearable
-        return-object
-        multiple
-        :loading="loading"
-        clear-on-select
-        @update:search="updateTerms"
-      >
-        <template #item="{ props }">
-          <v-list-item v-bind="props" @click="props.onClick">
-            <template #prepend="{ isActive }">
-              <v-list-item-action start>
-                <v-checkbox-btn :model-value="isActive" />
-              </v-list-item-action>
-            </template>
-            <template #title>
-              {{ props.title }}
-            </template>
-          </v-list-item>
-        </template>
-        <template #selection="{ index }">
-          <div v-if="index === 0">
-            <span>
-              {{ termslabel }}
-            </span>
-          </div>
-          <span v-if="index === 1" class="text-grey text-body-small mr-1">
-            (+{{ selectedTerms.length - 1 }})
-          </span>
-        </template>
-        <template #menu-header>
-          <div class="border-b w-100 pa-2" @keydown.stop>
-            <v-text-field
-              v-model="search"
-              :placeholder="$t('_global.search')"
-              prepend-inner-icon="mdi-magnify"
-              hide-details
-              clearable
-              @update:model-value="updateTerms"
-            />
-          </div>
-        </template>
-      </v-select>
-      <v-select
-        v-model="termsFilterOperator"
-        data-cy="search-with-terms-operator-field"
-        :items="operators"
-        bg-color="nnWhite"
-        single-line
-        :label="$t('_global.operator')"
-        class="ml-1 terms-operator mt-6 mr-2"
-      />
-    </template>
     <template #beforeToolbar>
       <slot name="beforeToolbar" />
     </template>
     <template #[`item.actions`]="{ item }">
       <ActionsMenu :actions="actions" :item="item" />
+    </template>
+    <template #[`item.score`]="{ item }">
+      <SimilarityScore :score="item.score" />
     </template>
     <template #[`item.name.template_parameter`]="{ item }">
       {{ $filters.yesno(item.name.template_parameter) }}
@@ -159,20 +102,20 @@
 </template>
 
 <script setup>
-import { computed, inject, ref, watch } from 'vue'
+import { computed, inject, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import controlledTerminology from '@/api/controlledTerminology'
 import ActionsMenu from '@/components/tools/ActionsMenu.vue'
 import CodelistCreationForm from '@/components/library/CodelistCreationForm.vue'
+import SimilarityScore from '@/components/library/SimilarityScore.vue'
 import dataFormating from '@/utils/dataFormating'
 import HistoryTable from '@/components/tools/HistoryTable.vue'
 import NNTable from '@/components/tools/NNTable.vue'
 import StatusChip from '@/components/tools/StatusChip.vue'
 import filteringParameters from '@/utils/filteringParameters'
 import { useAccessGuard } from '@/composables/accessGuard'
-import { useTermsStore } from '@/stores/library-terms'
-import _debounce from 'lodash/debounce'
+import { useTableSchema } from '@/composables/tableSchema'
 
 const notificationHub = inject('notificationHub')
 const roles = inject('roles')
@@ -211,13 +154,8 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
-  advancedSearch: {
-    type: Boolean,
-    default: false,
-  },
 })
 const emit = defineEmits(['openCodelistTerms'])
-const termsStore = useTermsStore()
 const accessGuard = useAccessGuard()
 const { t } = useI18n()
 const router = useRouter()
@@ -252,6 +190,7 @@ const headers = ref([
     title: t('CtCatalogueTable.nci_pref_name'),
     key: 'attributes.nci_preferred_name',
   },
+  { title: t('_global.definition'), key: 'attributes.definition' },
   {
     title: t('CtCatalogueTable.paired_with'),
     key: 'paired_codelist.name',
@@ -263,6 +202,37 @@ const headers = ref([
     key: 'attributes.start_date',
   },
 ])
+
+// The ranked search types return the same items as the standard listing plus a
+// score, ordered best first. Only the similarity of a semantic search (0 to 1)
+// means something to a user, so it is the only one displayed.
+const RANKED_SEARCH_MODES = ['semantic', 'fulltext']
+const semanticResultsShown = ref(false)
+const semanticHeaders = computed(() => [
+  {
+    title: t('CodelistTable.similarity'),
+    key: 'score',
+    sortable: false,
+    icon: 'mdi-creation',
+    help: t('CodelistTable.similarity_help'),
+    noMenu: true,
+    width: '1%',
+  },
+  ...headers.value,
+])
+const tableHeaders = computed(() =>
+  semanticResultsShown.value ? semanticHeaders.value : headers.value
+)
+// Which fields can be searched and filtered is declared by the API
+const { schema: tableSchema } = useTableSchema(() =>
+  controlledTerminology.getCodelistsTableSchema()
+)
+// Shown in the search hint until the schema is loaded
+const defaultSearchLabels = computed(() =>
+  ['name.name', 'attributes.nci_preferred_name'].map(
+    (key) => headers.value.find((header) => header.key === key).title
+  )
+)
 
 const historyHeaders = [
   { title: t('_global.library'), key: 'library_name' },
@@ -277,16 +247,11 @@ const historyHeaders = [
 ]
 
 const historyItems = ref([])
-const loading = ref(false)
 const showCreationForm = ref(false)
 const showSponsorValuesHistory = ref(false)
 const selectedCodelist = ref(null)
 const total = ref(0)
 const savedFilters = ref('')
-const selectedTerms = ref([])
-const search = ref('')
-const operators = ['or', 'and']
-const termsFilterOperator = ref('or')
 const table = ref()
 
 const historyTitle = computed(() => {
@@ -296,19 +261,6 @@ const historyTitle = computed(() => {
     })
   }
   return ''
-})
-
-const termslabel = computed(() => {
-  let label = ''
-  let labelLength = selectedTerms.value.length === 1 ? 36 : 30
-  if (selectedTerms.value[0].sponsor_preferred_name.length > 30) {
-    label =
-      selectedTerms.value[0].sponsor_preferred_name.substring(0, labelLength) +
-      '...'
-  } else {
-    label = selectedTerms.value[0].sponsor_preferred_name
-  }
-  return label
 })
 
 const exportUrlParams = computed(() => {
@@ -325,21 +277,6 @@ const exportUrlParams = computed(() => {
   return params
 })
 
-watch(selectedTerms, () => {
-  fetchCodelists()
-})
-watch(termsFilterOperator, () => {
-  fetchCodelists()
-})
-
-const filters = {}
-if (props.library) {
-  filters['codelists.library_name'] = { v: [props.library] }
-}
-termsStore.fetchTerms(filters, true).then(() => {
-  loading.value = false
-})
-
 function getPackageObject() {
   const result = {}
   if (props.catalogue && props.catalogue !== 'All') {
@@ -349,6 +286,20 @@ function getPackageObject() {
     result.package = props.package.name
   }
   return result
+}
+
+// Parameters restricting the codelists to the library and catalogue/package.
+function getScopeParameters() {
+  const params = { library_name: props.library }
+  if (props.package) {
+    params.package = props.package.name
+    if (props.sponsor) {
+      params.is_sponsor = true
+    }
+  } else if (props.catalogue && props.catalogue !== 'All') {
+    params.catalogue_name = props.catalogue
+  }
+  return params
 }
 
 function fetchCodelists(filters, options, filtersUpdated) {
@@ -361,34 +312,28 @@ function fetchCodelists(filters, options, filtersUpdated) {
     filtersUpdated
   )
   savedFilters.value = filters
-  if (props.advancedSearch) {
-    params.match_whole_words = table.value?.matchWholeWords
-  }
-  params.library_name = props.library
-  if (props.package) {
-    params.package = props.package.name
-    if (props.sponsor) {
-      params.is_sponsor = true
+  const searchTerm = (options?.search ?? table.value?.search ?? '').trim()
+  if (searchTerm) {
+    params.search = searchTerm
+    params.search_mode = table.value?.searchMode
+    if (table.value?.searchFieldsParam) {
+      params.search_fields = table.value.searchFieldsParam
     }
-  } else if (props.catalogue && props.catalogue !== 'All') {
-    params.catalogue_name = props.catalogue
   }
-  if (selectedTerms.value.length > 0) {
-    const term_uids = []
-    for (const term of selectedTerms.value) {
-      for (const uid of term.term_uids) {
-        term_uids.push(uid)
-      }
-    }
-    params.term_filter = JSON.stringify({
-      term_uids,
-      operator: termsFilterOperator.value,
+  Object.assign(params, getScopeParameters())
+  controlledTerminology
+    .getCodelists(params)
+    .then((resp) => {
+      semanticResultsShown.value = params.search_mode === 'semantic'
+      codelists.value = resp.data.items
+      total.value = resp.data.total
     })
-  }
-  controlledTerminology.getCodelists(params).then((resp) => {
-    codelists.value = resp.data.items
-    total.value = resp.data.total
-  })
+    .catch(() => {
+      if (RANKED_SEARCH_MODES.includes(params.search_mode)) {
+        codelists.value = []
+        total.value = 0
+      }
+    })
 }
 
 function goToCodelist(codelist) {
@@ -441,22 +386,6 @@ function closeHistory() {
   showSponsorValuesHistory.value = false
 }
 
-const updateTerms = _debounce(function () {
-  loading.value = true
-  if (search.value === null) {
-    search.value = ''
-  }
-  const filters = { '*': { v: [search.value] } }
-
-  if (props.library) {
-    filters['codelists.library_name'] = { v: [props.library] }
-  }
-
-  termsStore.fetchTerms(filters, true).then(() => {
-    loading.value = false
-  })
-}, 800)
-
 function refresh() {
   table.value.filterTable()
 }
@@ -490,14 +419,3 @@ defineExpose({
   refresh,
 })
 </script>
-
-<style scoped>
-.terms-operator {
-  max-width: 100px;
-  margin-bottom: 1px;
-}
-.terms-search {
-  max-width: 400px;
-  margin-bottom: 1px;
-}
-</style>

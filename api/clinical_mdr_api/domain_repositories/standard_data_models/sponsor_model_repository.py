@@ -23,12 +23,12 @@ from clinical_mdr_api.domains.standard_data_models.sponsor_model import (
     SponsorModelMetadataVO,
     SponsorModelVO,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemStatus,
     LibraryVO,
 )
 from clinical_mdr_api.models.standard_data_models.sponsor_model import SponsorModel
-from clinical_mdr_api.services.user_info import UserInfoService
 from common.config import settings
 from common.exceptions import BusinessLogicException
 
@@ -78,6 +78,70 @@ class SponsorModelRepository(  # type: ignore[misc]
             ]
         )
         return "_".join(segments)
+
+    @staticmethod
+    def name_exists(name: str) -> bool:
+        rows, _ = db.cypher_query(
+            "MATCH (value:SponsorModelValue {name: $name}) RETURN count(value)",
+            {"name": name},
+        )
+        return rows[0][0] > 0
+
+    @staticmethod
+    def ig_version_exists(ig_uid: str, ig_version_number: str) -> bool:
+        rows, _ = db.cypher_query(
+            """
+            MATCH (:DataModelIGRoot {uid: $ig_uid})-[:HAS_VERSION]->
+                  (version:DataModelIGValue {version_number: $ig_version_number})
+            RETURN count(version)
+            """,
+            {"ig_uid": ig_uid, "ig_version_number": ig_version_number},
+        )
+        return rows[0][0] > 0
+
+    @staticmethod
+    def data_model_catalogue_exists(name: str) -> bool:
+        rows, _ = db.cypher_query(
+            "MATCH (catalogue:DataModelCatalogue {name: $name}) RETURN count(catalogue)",
+            {"name": name},
+        )
+        return rows[0][0] > 0
+
+    @staticmethod
+    def find_previous_version(
+        ig_uid: str,
+        ig_version_number: str,
+        name_qualifier: str | None,
+        library_name: str,
+        version_number: int,
+    ) -> tuple[str, int] | None:
+        """
+        The sponsor model of the same Implementation Guide version, name qualifier
+        and library with the highest version number below ``version_number``, as
+        ``(name, version_number)``. The sponsor model's own version number is the
+        ``version`` property of its ``HAS_VERSION`` relationship.
+        """
+        rows, _ = db.cypher_query(
+            """
+            MATCH (:DataModelIGRoot {uid: $ig_uid})-[rel:HAS_VERSION]->
+                  (value:SponsorModelValue)-[:EXTENDS_VERSION]->
+                  (:DataModelIGValue {version_number: $ig_version_number})
+            MATCH (:Library {name: $library_name})-[:CONTAINS_SPONSOR_MODEL]->(value)
+            WHERE coalesce(value.name_qualifier, '') = coalesce($name_qualifier, '')
+              AND toInteger(rel.version) < $version_number
+            RETURN value.name AS name, toInteger(rel.version) AS version
+            ORDER BY version DESC
+            LIMIT 1
+            """,
+            {
+                "ig_uid": ig_uid,
+                "ig_version_number": ig_version_number,
+                "library_name": library_name,
+                "name_qualifier": name_qualifier,
+                "version_number": version_number,
+            },
+        )
+        return (rows[0][0], rows[0][1]) if rows else None
 
     # Structural props on the SM value node that must not surface as extras.
     _EXTRA_PROPS_DENYLIST = frozenset({"name", "name_qualifier"})

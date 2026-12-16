@@ -7,6 +7,7 @@ from fastapi import APIRouter, Path, Query, status
 
 from common.auth import rbac
 from common.auth.dependencies import security
+from common.models.iso_dates import ISO_8601_DATE
 from standards_import.common import ERROR_RESPONSES, NOT_FOUND_RESPONSES
 from standards_import.models.inconsistencies import (
     EntityType,
@@ -44,8 +45,9 @@ Each kind's list has the usual choice first. That is the only opinion it carries
 
 `raised_by` says which step raises each kind: `ANALYSIS`
 (`POST /effective-dates/{date}/analysis`) or `SPONSOR_IMPACT`
-(`POST /effective-dates/{date}/sponsor-impact`). Every `ANALYSIS` kind has to be settled,
-and the release re-analysed, before sponsor impact can even be assessed — this is a fixed
+(`POST /effective-dates/{date}/sponsor-impact`). A concept with an `ANALYSIS` item
+open, or decided but not yet re-analysed, is left out of the sponsor impact assessment
+until it is — this is a fixed
 property of the kind, not something that varies finding to finding, so it is safe to use
 for splitting a queue into two lists before any of it is fetched.""",
 )
@@ -69,7 +71,9 @@ everything else has already been settled, either by a stored rule or by a person
 )
 def get_inconsistencies(
     effective_date: Annotated[
-        date | None, Query(description="Only items raised for this release")
+        date | None,
+        ISO_8601_DATE,
+        Query(description="Only items raised for this release"),
     ] = None,
     inconsistency_status: Annotated[
         InconsistencyStatus | None,
@@ -119,7 +123,8 @@ produces. The value is applied to the grouped concept by the next analysis run.
 Set `save_as_rule` to also store the choice as a standing rule, so the same
 disagreement is settled automatically next quarter instead of coming back. `rule_scope`
 decides how widely that rule reaches — from this one concept and property at this one
-release, up to every finding of this kind.
+release, up to every finding of this kind. A rule outlives the decision, so a `note`
+saying what it is for is required with it.
 
 Re-analysis keeps the decision, unless the competing values themselves have changed:
 a decision made about different values is discarded rather than silently reapplied.""",

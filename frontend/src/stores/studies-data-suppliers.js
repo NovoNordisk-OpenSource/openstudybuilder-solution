@@ -40,6 +40,10 @@ export const useStudyDataSuppliersStore = defineStore('studyDataSuppliers', {
       return study.getStudyDataSuppliersHeaders(studyUid, params)
     },
 
+    async createStudyDataSupplier(studyUid, data) {
+      return study.createStudyDataSupplier(studyUid, data)
+    },
+
     async getStudyDataSupplier(studyUid, studyDataSupplierUid) {
       return study.getStudyDataSupplier(studyUid, studyDataSupplierUid)
     },

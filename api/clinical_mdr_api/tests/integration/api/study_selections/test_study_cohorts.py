@@ -10,6 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from clinical_mdr_api.domains.enums import StudyDesignClassEnum
+from clinical_mdr_api.domains.study_selections.study_selection_cohort import (
+    StudyCohortType,
+)
 from clinical_mdr_api.main import app
 from clinical_mdr_api.models.study_selections.study import Study
 from clinical_mdr_api.models.study_selections.study_selection import StudySelectionArm
@@ -175,9 +178,7 @@ def test_study_cohort_study_value_version(api_client):
             "name": "Cohort_Name_2",
             "short_name": "Cohort_Short_Name_2",
             "code": "Cohort_code_2",
-            "arm_uids": [
-                study_arm.arm_uid,
-            ],
+            "cohort_type": "STUDY_BRANCHING",
             "branch_arm_uids": [
                 branch_arm["branch_arm_uid"],
             ],
@@ -426,6 +427,7 @@ def test_batch_create_with_unknown_arm_uid(api_client):
                     "name": "Cohort with unknown branch arm",
                     "short_name": "Cohort with unknown branch arm",
                     "code": "Cohort_code_unknown_branch_arm",
+                    "cohort_type": "STUDY_BRANCHING",
                     "branch_arm_uids": ["StudyBranchArm_000001"],
                 },
             },
@@ -445,11 +447,17 @@ def test_study_arm_delete_cascade_deletes_study_branch_arms(api_client):
     )
 
     study_cohort_1 = TestUtils.create_study_cohort(
-        study_uid=test_study.uid, name="cohort name 1", short_name="cohort name 1"
+        study_uid=test_study.uid,
+        name="cohort name 1",
+        short_name="cohort name 1",
+        cohort_type=StudyCohortType.STUDY_BRANCHING,
     )
 
     study_cohort_2 = TestUtils.create_study_cohort(
-        study_uid=test_study.uid, name="cohort name 2", short_name="cohort name 2"
+        study_uid=test_study.uid,
+        name="cohort name 2",
+        short_name="cohort name 2",
+        cohort_type=StudyCohortType.STUDY_BRANCHING,
     )
 
     study_branch_arm_1 = TestUtils.create_study_branch_arm(
@@ -604,6 +612,7 @@ def test_study_cohort_loses_relationship_to_arm_when_branch_arm_gets_deleted_whe
         study_uid=test_study.uid,
         name="cohort name 1",
         short_name="cohort name 1",
+        cohort_type=StudyCohortType.STUDY_BRANCHING,
     )
     study_branch_arm_1 = TestUtils.create_study_branch_arm(
         study_uid=test_study.uid,

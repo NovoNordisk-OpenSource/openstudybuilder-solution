@@ -12,6 +12,7 @@ from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_codelist_a
 )
 from clinical_mdr_api.domain_repositories.models.biomedical_concepts import (
     ActivityInstanceClassRoot,
+    ActivityItemClassRel,
     ActivityItemClassRoot,
     ActivityItemClassValue,
     NonStandardVariableValue,
@@ -238,6 +239,8 @@ class ActivityItemClassRepository(ConceptGenericRepository[ActivityItemClassAR])
                 ),
                 is_additional_optional=aic.get("is_additional_optional", False),
                 is_default_linked=aic.get("is_default_linked", False),
+                is_for_derived=aic.get("is_for_derived") or False,
+                is_for_collected=aic.get("is_for_collected") is not False,
             )
             for aic in input_dict.get("activity_instance_classes", [])
         ]
@@ -313,13 +316,15 @@ class ActivityItemClassRepository(ConceptGenericRepository[ActivityItemClassAR])
                 mandatory: rel.mandatory,
                 is_adam_param_specific_enabled: rel.is_adam_param_specific_enabled,
                 is_additional_optional: rel.is_additional_optional,
-                is_default_linked: rel.is_default_linked
+                is_default_linked: rel.is_default_linked,
+                is_for_derived: rel.is_for_derived,
+                is_for_collected: rel.is_for_collected
             }] AS activity_instance_classes,
 
-            reduce(s='', x IN [
+            reduce(acc='', x IN [
                 (concept_root)<-[:HAS_ITEM_CLASS]-(:ActivityInstanceClassRoot)-[:LATEST]->(activity_instance_class_search_value:ActivityInstanceClassValue)
                 | activity_instance_class_search_value.name
-            ] | s + ' ' + coalesce(x, '')) AS _search_activity_instance_class_names,
+            ] | s"{acc} {coalesce(x, '')}") AS _search_activity_instance_class_names,
 
             COLLECT {
                 MATCH (concept_value)-[:HAS_ROLE]->(role_context)-[:HAS_SELECTED_TERM]->
@@ -505,6 +510,8 @@ class ActivityItemClassRepository(ConceptGenericRepository[ActivityItemClassAR])
         activity_instance_class_uid: str,
         ig_uid: str | None = None,
         dataset_uid: str | None = None,
+        is_for_collected: bool | None = None,
+        is_for_derived: bool | None = None,
     ) -> set[ActivityItemClassRoot]:
         """
         Return all Activity Item Class nodes linked to given Activity Instance Class
@@ -547,26 +554,34 @@ class ActivityItemClassRepository(ConceptGenericRepository[ActivityItemClassAR])
 
         return_clause = "RETURN DISTINCT aicr, aicv, has_activity_instance_class, data_type_root.uid AS data_type_uid, data_type_name_value.name AS data_type_name"
 
+        filter_elements = []
+        if dataset_uid:
+            filter_elements.append(dataset_uid_filter)
+        if ig_uid:
+            filter_elements.append(ig_uid_filter)
+        if is_for_collected is not None:
+            filter_elements.append(
+                "has_activity_instance_class.is_for_collected = $is_for_collected"
+            )
+        if is_for_derived is not None:
+            filter_elements.append(
+                "has_activity_instance_class.is_for_derived = $is_for_derived"
+            )
+        filter_clause = (
+            "WHERE " + " AND ".join(filter_elements) if filter_elements else ""
+        )
+
         query_elements = [base_match]
-        filter_clause = ""
         if dataset_uid or ig_uid:
             query_elements.append(match_for_filter)
-
-            filter_elements = []
-            if dataset_uid:
-                filter_elements.append(dataset_uid_filter)
-            if ig_uid:
-                filter_elements.append(ig_uid_filter)
-            filter_clause = "WHERE " + " AND ".join(filter_elements)
-            query_elements.append(filter_clause)
-
+        query_elements.append(filter_clause)
         query_elements.append(data_type_match)
         query_elements.append(return_clause)
         query_elements.append("UNION")
         query_elements.append(base_parent_match)
-        if filter_clause:
+        if dataset_uid or ig_uid:
             query_elements.append(match_for_filter)
-            query_elements.append(filter_clause)
+        query_elements.append(filter_clause)
         query_elements.append(data_type_match)
         query_elements.append(return_clause)
 
@@ -578,6 +593,8 @@ class ActivityItemClassRepository(ConceptGenericRepository[ActivityItemClassAR])
                 "activity_instance_class_uid": activity_instance_class_uid,
                 "dataset_uid": dataset_uid,
                 "ig_uid": ig_uid,
+                "is_for_collected": is_for_collected,
+                "is_for_derived": is_for_derived,
             },
         )
 
@@ -597,6 +614,8 @@ class ActivityItemClassRepository(ConceptGenericRepository[ActivityItemClassAR])
                     "is_adam_param_specific_enabled": rel.is_adam_param_specific_enabled,
                     "is_additional_optional": rel.is_additional_optional,
                     "is_default_linked": rel.is_default_linked,
+                    "is_for_derived": rel.is_for_derived,
+                    "is_for_collected": rel.is_for_collected,
                 }
             )
         existing_activity_instance_classes.sort(key=json.dumps)
@@ -736,6 +755,8 @@ class ActivityItemClassRepository(ConceptGenericRepository[ActivityItemClassAR])
                     activity_instance_class_uid.is_additional_optional
                 )
                 rel.is_default_linked = activity_instance_class_uid.is_default_linked
+                rel.is_for_derived = activity_instance_class_uid.is_for_derived
+                rel.is_for_collected = activity_instance_class_uid.is_for_collected
                 rel.save()
             else:
                 root.has_activity_instance_class.connect(
@@ -745,6 +766,8 @@ class ActivityItemClassRepository(ConceptGenericRepository[ActivityItemClassAR])
                         "is_adam_param_specific_enabled": activity_instance_class_uid.is_adam_param_specific_enabled,
                         "is_additional_optional": activity_instance_class_uid.is_additional_optional,
                         "is_default_linked": activity_instance_class_uid.is_default_linked,
+                        "is_for_derived": activity_instance_class_uid.is_for_derived,
+                        "is_for_collected": activity_instance_class_uid.is_for_collected,
                     },
                 )
 
@@ -838,7 +861,20 @@ class ActivityItemClassRepository(ConceptGenericRepository[ActivityItemClassAR])
         value: ActivityItemClassValue,
         **_kwargs,
     ) -> ActivityItemClassAR:
-        activity_instance_classes = root.has_activity_instance_class.all()
+        # One query for all instance class links. Reading each link's properties
+        # via `relationship(root)` cost one round trip per property per link.
+        rows, _ = db.cypher_query(
+            """
+            MATCH (:ActivityItemClassRoot {uid: $uid})
+                  <-[rel:HAS_ITEM_CLASS]-(instance_class:ActivityInstanceClassRoot)
+            RETURN instance_class.uid, rel
+            """,
+            {"uid": root.uid},
+        )
+        instance_class_links = [
+            (instance_class_uid, ActivityItemClassRel.inflate(rel))
+            for instance_class_uid, rel in rows
+        ]
 
         role_term_context = value.has_role.get()
         term_root = role_term_context.has_selected_term.single()
@@ -872,21 +908,15 @@ class ActivityItemClassRepository(ConceptGenericRepository[ActivityItemClassAR])
                 label=value.label,
                 activity_instance_classes=[
                     ActivityInstanceClassActivityItemClassRelVO(
-                        uid=activity_instance_class.uid,
-                        mandatory=activity_instance_class.has_activity_item_class.relationship(
-                            root
-                        ).mandatory,
-                        is_adam_param_specific_enabled=activity_instance_class.has_activity_item_class.relationship(
-                            root
-                        ).is_adam_param_specific_enabled,
-                        is_additional_optional=activity_instance_class.has_activity_item_class.relationship(
-                            root
-                        ).is_additional_optional,
-                        is_default_linked=activity_instance_class.has_activity_item_class.relationship(
-                            root
-                        ).is_default_linked,
+                        uid=instance_class_uid,
+                        mandatory=link.mandatory,
+                        is_adam_param_specific_enabled=link.is_adam_param_specific_enabled,
+                        is_additional_optional=link.is_additional_optional,
+                        is_default_linked=link.is_default_linked,
+                        is_for_derived=link.is_for_derived,
+                        is_for_collected=link.is_for_collected,
                     )
-                    for activity_instance_class in activity_instance_classes
+                    for instance_class_uid, link in instance_class_links
                 ],
                 role=role,
                 data_type=data_type,

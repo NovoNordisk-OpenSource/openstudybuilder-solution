@@ -3,8 +3,14 @@ from typing import Any
 
 from neomodel import db
 
+from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_term_search_repository import (
+    TermListing,
+)
 from clinical_mdr_api.domain_repositories.models.controlled_terminology import (
     CTCodelistRoot,
+)
+from clinical_mdr_api.domain_repositories.preferences_repository import (
+    PreferencesRepository,
 )
 from clinical_mdr_api.domains.controlled_terminologies.ct_codelist_attributes import (
     CTCodelistAttributesAR,
@@ -18,19 +24,32 @@ from clinical_mdr_api.domains.controlled_terminologies.ct_codelist_name import (
 from clinical_mdr_api.domains.versioned_object_aggregate import LibraryVO
 from clinical_mdr_api.models.controlled_terminologies.ct_codelist import (
     CTCodelist,
-    CTCodelistCompact,
+    CTCodelistCatalogues,
+    CTCodelistCataloguesInput,
     CTCodelistCreateInput,
+    CTCodelistListItem,
     CTCodelistNameAndAttributes,
     CTCodelistPaired,
     CTCodelistPairedInput,
-    CTCodelistTerm,
+    CTCodelistTermListItem,
     CTPairedCodelistCreateInput,
     CTPairedCodelistInfo,
-    CTPairedCodelistTerm,
+    CTPairedCodelistTermListItem,
+)
+from clinical_mdr_api.models.table_schema import (
+    RANKED_SEARCH_MODES,
+    SearchMode,
+    TableSchema,
+    build_table_schema,
+    resolve_search_fields,
 )
 from clinical_mdr_api.models.utils import GenericFilteringReturn
 from clinical_mdr_api.repositories._utils import FilterOperator
 from clinical_mdr_api.services._meta_repository import MetaRepository
+from clinical_mdr_api.services._ranked_search import (
+    finish_ranked_search,
+    merge_best_scores,
+)
 from clinical_mdr_api.services._utils import ensure_transaction, is_library_editable
 from clinical_mdr_api.services.controlled_terminologies.ct_codelist_attributes import (
     CTCodelistAttributesService,
@@ -40,10 +59,13 @@ from clinical_mdr_api.services.controlled_terminologies.ct_codelist_name import 
 )
 from clinical_mdr_api.utils import normalize_string
 from common.auth.user import user
+from common.config import settings
+from common.embeddings import embed_text
 from common.exceptions import (
     AlreadyExistsException,
     BusinessLogicException,
     NotFoundException,
+    ValidationException,
 )
 
 
@@ -63,6 +85,41 @@ def _paired_codelist_info_from(
             uid=paired.paired_names_codelist_uid, name=paired.paired_names_codelist_name
         )
     return None
+
+
+# Field of the terms of one codelist (GET /ct/codelists/{codelist_uid}/terms) holding the submission value
+# of the term in this codelist, and the fields of the paired terms holding it for each codelist of the pair
+CODELIST_TERM_SUBMISSION_VALUE_FIELD = "submission_value"
+PAIRED_TERM_NAME_SUBMISSION_VALUE_FIELD = "name_submission_value"
+PAIRED_TERM_CODE_SUBMISSION_VALUE_FIELD = "code_submission_value"
+
+
+def split_paired_term_search_fields(
+    fields: list[str],
+) -> tuple[list[str], list[str]]:
+    """
+    Gives, for the fields of the paired terms to search, the fields of the terms of each codelist
+    of the pair to search, as the ranked search of the terms of a codelist knows them.
+
+    A submission value is the one of the term in its codelist: `name_submission_value` is the
+    `submission_value` of the term in the names codelist, `code_submission_value` the one in the
+    codes codelist. The other fields belong to the term itself, whatever the codelist: they are
+    searched in both codelists, as a term can be in only one of them.
+
+    :param fields: Keys of the fields of the paired terms, validated against their table schema
+    :return: The fields to search in the names codelist, and those to search in the codes codelist
+    """
+    names_fields: list[str] = []
+    codes_fields: list[str] = []
+    for field in fields:
+        if field == PAIRED_TERM_NAME_SUBMISSION_VALUE_FIELD:
+            names_fields.append(CODELIST_TERM_SUBMISSION_VALUE_FIELD)
+        elif field == PAIRED_TERM_CODE_SUBMISSION_VALUE_FIELD:
+            codes_fields.append(CODELIST_TERM_SUBMISSION_VALUE_FIELD)
+        else:
+            names_fields.append(field)
+            codes_fields.append(field)
+    return names_fields, codes_fields
 
 
 class CTCodelistService:
@@ -301,6 +358,15 @@ class CTCodelistService:
             ),
         )
 
+    @staticmethod
+    def get_table_schema() -> TableSchema:
+        return build_table_schema(
+            CTCodelistListItem,
+            disabled_search_modes=(
+                () if settings.embedding_enabled else (SearchMode.SEMANTIC,)
+            ),
+        )
+
     def get_all_codelists(
         self,
         catalogue_name: str | None = None,
@@ -314,27 +380,62 @@ class CTCodelistService:
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
         term_filter: dict[str, str | list[Any]] | None = None,
-    ) -> GenericFilteringReturn[CTCodelistNameAndAttributes]:
+        search: str | None = None,
+        search_fields: str | None = None,
+        search_mode: SearchMode = SearchMode.CONTAINS,
+        only_response_codelists: bool = False,
+    ) -> GenericFilteringReturn[CTCodelistListItem]:
+        """
+        Returns the codelists matching the scope, the filters and the search.
+
+        :param search: If provided, only the codelists found by the search are returned.
+        :param search_fields: Comma-separated keys of the fields to search, among those the schema
+            of the listing allows for the search mode. By default the fields searched by default.
+        :param search_mode: How to search. The ranked modes (`fulltext`, `semantic`) add a score to the
+            codelists and order them by decreasing score, unless sort_by is provided.
+        :param only_response_codelists: If True, only the codelists that are valid for items
+            (response codelists) are returned.
+        """
         self.enforce_catalogue_library_package(catalogue_name, library, package)
 
+        fields: list[str] = []
+        if search:
+            fields = resolve_search_fields(
+                self.get_table_schema(), search_mode, search_fields
+            )
+
+        scores: dict[str, float] | None = None
+        if search and search_mode in RANKED_SEARCH_MODES:
+            scores = self._get_search_scores(search, search_mode, fields)
+            if not scores:
+                return GenericFilteringReturn(items=[], total=0)
+
+        # The ranked search finds a small set of codelists (at most max_results), so they are all fetched
+        # with the generic filtering and sorting, then paginated here: without explicit sorting
+        # they must be ordered by score, which is not known by the aggregated query.
         all_aggregated_codelists, total = (
             self._repos.ct_codelist_aggregated_repository.find_all_aggregated_result(
                 catalogue_name=catalogue_name,
                 library=library,
                 package=package,
                 is_sponsor=is_sponsor,
-                total_count=total_count,
+                total_count=total_count if scores is None else True,
                 sort_by=sort_by,
                 filter_by=filter_by,
                 filter_operator=filter_operator,
-                page_number=page_number,
-                page_size=page_size,
+                page_number=page_number if scores is None else 1,
+                page_size=page_size if scores is None else 0,
                 term_filter=term_filter,
+                codelist_uids=list(scores) if scores is not None else None,
+                search_term=None if scores is not None else search,
+                search_fields=None if scores is not None or not search else fields,
+                search_whole_words=search_mode == SearchMode.WORD,
+                only_response_codelists=only_response_codelists,
             )
         )
 
         items = [
-            CTCodelistNameAndAttributes.from_ct_codelist_ar(
+            CTCodelistListItem.from_ct_codelist_ar(
                 ct_codelist_name_ar,
                 ct_codelist_attributes_ar,
                 paired_codelist=_paired_codelist_info_from(paired),
@@ -342,67 +443,34 @@ class CTCodelistService:
             for ct_codelist_name_ar, ct_codelist_attributes_ar, paired in all_aggregated_codelists
         ]
 
-        return GenericFilteringReturn(items=items, total=total)
+        if scores is None:
+            return GenericFilteringReturn(items=items, total=total)
 
-    def search_codelists_fulltext(
-        self,
-        search_string: str,
-        only_response_codelists: bool = False,
-        only_ordinal_codelists: bool = False,
-        match_whole_words: bool = False,
-        page_number: int = 1,
-        page_size: int = 20,
-    ) -> GenericFilteringReturn[CTCodelistCompact]:
-        items_dicts, total = (
-            self._repos.ct_codelist_aggregated_repository.search_fulltext(
-                search_string=search_string,
-                only_response_codelists=only_response_codelists,
-                only_ordinal_codelists=only_ordinal_codelists,
-                match_whole_words=match_whole_words,
-                page_number=page_number,
-                page_size=page_size,
-            )
+        return finish_ranked_search(
+            items,
+            scores,
+            lambda item: item.codelist_uid,
+            sort_by,
+            page_number,
+            page_size,
+            total_count,
         )
-        items = [
-            CTCodelistCompact(
-                uid=item["uid"],
-                sponsor_preferred_name=item["sponsor_preferred_name"],
-                submission_value=item["submission_value"],
-                library_name=item["library_name"],
-            )
-            for item in items_dicts
-        ]
-        return GenericFilteringReturn(items=items, total=total)
 
-    def search_codelists_fulltext_by_term(
-        self,
-        search_string: str,
-        only_response_codelists: bool = False,
-        only_ordinal_codelists: bool = False,
-        match_whole_words: bool = False,
-        page_number: int = 1,
-        page_size: int = 20,
-    ) -> GenericFilteringReturn[CTCodelistCompact]:
-        items_dicts, total = (
-            self._repos.ct_codelist_aggregated_repository.search_fulltext_by_term(
-                search_string=search_string,
-                only_response_codelists=only_response_codelists,
-                only_ordinal_codelists=only_ordinal_codelists,
-                match_whole_words=match_whole_words,
-                page_number=page_number,
-                page_size=page_size,
+    def _get_search_scores(
+        self, search: str, search_mode: SearchMode, fields: list[str]
+    ) -> dict[str, float]:
+        repository = self._repos.ct_codelist_aggregated_repository
+        preferences = PreferencesRepository().get_global_preferences()
+        if search_mode == SearchMode.SEMANTIC:
+            return repository.search_semantic_scores(
+                embedding=embed_text(search),
+                max_results=preferences["semantic_search_max_results"],
             )
+        return repository.search_fulltext_scores(
+            search_string=search,
+            fields=fields,
+            max_results=preferences["fulltext_search_max_results"],
         )
-        items = [
-            CTCodelistCompact(
-                uid=item["uid"],
-                sponsor_preferred_name=item["sponsor_preferred_name"],
-                submission_value=item["submission_value"],
-                library_name=item["library_name"],
-            )
-            for item in items_dicts
-        ]
-        return GenericFilteringReturn(items=items, total=total)
 
     def get_sub_codelists_that_have_given_terms(
         self,
@@ -735,7 +803,40 @@ class CTCodelistService:
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
         include_ts_parameters: bool = True,
-    ) -> GenericFilteringReturn[CTCodelistTerm]:
+        search: str | None = None,
+        search_fields: str | None = None,
+        search_mode: SearchMode = SearchMode.CONTAINS,
+    ) -> GenericFilteringReturn[CTCodelistTermListItem]:
+        """
+        Returns the terms of a codelist matching the filters and the search.
+
+        :param search: If provided, only the terms found by the search are returned.
+        :param search_fields: Comma-separated keys of the fields to search, among those the schema
+            of the listing allows for the search mode. By default the fields searched by default.
+        :param search_mode: How to search. The ranked modes (`fulltext`, `semantic`) add a score to the
+            terms and order them by decreasing score, unless sort_by is provided.
+        """
+        fields: list[str] = []
+        if search:
+            fields = resolve_search_fields(
+                self.get_codelist_terms_table_schema(), search_mode, search_fields
+            )
+
+        scores: dict[str, float] | None = None
+        if search and search_mode in RANKED_SEARCH_MODES:
+            scores = self._get_term_search_scores(
+                search,
+                search_mode,
+                fields,
+                codelist_uid,
+                codelist_submission_value,
+                codelist_name,
+            )
+            if not scores:
+                return GenericFilteringReturn(items=[], total=0)
+
+        # The ranked search finds a small set of terms, so they are all fetched with the generic filtering and
+        # sorting, then paginated here: without explicit sorting they must be ordered by score
         all_aggregated_terms, count = (
             self._repos.ct_codelist_aggregated_repository.find_all_terms_aggregated_result(
                 package=package,
@@ -744,24 +845,77 @@ class CTCodelistService:
                 codelist_uid=codelist_uid,
                 codelist_submission_value=codelist_submission_value,
                 codelist_name=codelist_name,
-                total_count=total_count,
+                total_count=total_count if scores is None else True,
                 sort_by=sort_by,
                 filter_by=filter_by,
                 filter_operator=filter_operator,
-                page_number=page_number,
-                page_size=page_size,
+                page_number=page_number if scores is None else 1,
+                page_size=page_size if scores is None else 0,
                 include_ts_parameters=include_ts_parameters,
+                term_uids=list(scores) if scores is not None else None,
+                search_term=None if scores is not None or not search else search,
+                search_fields=None if scores is not None or not search else fields,
+                search_whole_words=search_mode == SearchMode.WORD,
             )
         )
 
         items = [
-            CTCodelistTerm.from_ct_codelist_term_ar(
+            CTCodelistTermListItem.from_ct_codelist_term_ar(
                 ct_codelist_term_ar, include_ts_parameters=include_ts_parameters
             )
             for ct_codelist_term_ar in all_aggregated_terms
         ]
 
-        return GenericFilteringReturn.create(items=items, total=count)
+        if scores is None:
+            return GenericFilteringReturn.create(items=items, total=count)
+
+        return finish_ranked_search(
+            items,
+            scores,
+            lambda item: item.term_uid,
+            sort_by,
+            page_number,
+            page_size,
+            total_count,
+        )
+
+    @staticmethod
+    def get_codelist_terms_table_schema() -> TableSchema:
+        return build_table_schema(
+            CTCodelistTermListItem,
+            disabled_search_modes=(
+                () if settings.embedding_enabled else (SearchMode.SEMANTIC,)
+            ),
+        )
+
+    def _get_term_search_scores(
+        self,
+        search: str,
+        search_mode: SearchMode,
+        fields: list[str],
+        codelist_uid: str | None,
+        codelist_submission_value: str | None,
+        codelist_name: str | None,
+    ) -> dict[str, float]:
+        repository = self._repos.ct_term_search_repository
+        preferences = PreferencesRepository().get_global_preferences()
+        if search_mode == SearchMode.SEMANTIC:
+            return repository.search_semantic_scores(
+                embedding=embed_text(search),
+                max_results=preferences["semantic_search_max_results"],
+                codelist_uid=codelist_uid,
+                codelist_submission_value=codelist_submission_value,
+                codelist_name=codelist_name,
+            )
+        return repository.search_fulltext_scores(
+            search_string=search,
+            fields=fields,
+            max_results=preferences["fulltext_search_max_results"],
+            listing=TermListing.CODELIST_TERMS,
+            codelist_uid=codelist_uid,
+            codelist_submission_value=codelist_submission_value,
+            codelist_name=codelist_name,
+        )
 
     def get_distinct_term_values_for_header(
         self,
@@ -818,6 +972,39 @@ class CTCodelistService:
             paired_names_codelist_attrs=names_attrs,
             paired_codes_codelist_name=codes_name,
             paired_codes_codelist_attrs=codes_attrs,
+        )
+
+    @ensure_transaction(db)
+    def update_catalogues(
+        self, codelist_uid: str, catalogues_input: CTCodelistCataloguesInput
+    ) -> CTCodelistCatalogues:
+        ct_cl_root = CTCodelistRoot.nodes.get_or_none(uid=codelist_uid)
+        NotFoundException.raise_if_not(ct_cl_root, "CT Codelist", codelist_uid)
+
+        library_name = ct_cl_root.has_library.single().name
+        BusinessLogicException.raise_if(
+            library_name != settings.sponsor_library_name,
+            msg=f"Catalogues can only be changed on codelists of the '{settings.sponsor_library_name}' library, "
+            f"but codelist '{codelist_uid}' belongs to the '{library_name}' library.",
+        )
+
+        catalogue_names = list(dict.fromkeys(catalogues_input.catalogue_names))
+        for catalogue_name in catalogue_names:
+            ValidationException.raise_if_not(
+                self._repos.ct_catalogue_repository.catalogue_exists(catalogue_name),
+                msg=f"Catalogue with Name '{catalogue_name}' doesn't exist.",
+            )
+
+        self._repos.ct_codelist_attribute_repository.set_catalogues(
+            codelist_uid, catalogue_names
+        )
+
+        return CTCodelistCatalogues(
+            codelist_uid=codelist_uid,
+            library_name=library_name,
+            catalogue_names=self._repos.ct_codelist_attribute_repository.get_catalogue_names_for_codelist(
+                codelist_uid
+            ),
         )
 
     def update_paired_codelists(
@@ -881,7 +1068,20 @@ class CTCodelistService:
         filter_by: dict[str, dict[str, Any]] | None = None,
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
-    ) -> GenericFilteringReturn[CTPairedCodelistTerm]:
+        search: str | None = None,
+        search_fields: str | None = None,
+        search_mode: SearchMode = SearchMode.CONTAINS,
+    ) -> GenericFilteringReturn[CTPairedCodelistTermListItem]:
+        """
+        Returns the terms of the given codelist and of its paired codelist matching the filters and the search.
+
+        :param codelist_uid: Uid of either codelist of the pair, the names or the codes codelist
+        :param search: If provided, only the terms found by the search are returned.
+        :param search_fields: Comma-separated keys of the fields to search, among those the schema
+            of the listing allows for the search mode. By default the fields searched by default.
+        :param search_mode: How to search. The ranked modes (`fulltext`, `semantic`) add a score to the
+            terms and order them by decreasing score, unless sort_by is provided.
+        """
         paired_codes_uid, paired_names_uid = (
             self._repos.ct_codelist_aggregated_repository.get_paired_codelist_uids(
                 codelist_uid
@@ -901,22 +1101,111 @@ class CTCodelistService:
             codes_codelist_uid = codelist_uid
             names_codelist_uid = paired_names_uid
 
+        fields: list[str] = []
+        if search:
+            fields = resolve_search_fields(
+                self.get_paired_codelist_terms_table_schema(),
+                search_mode,
+                search_fields,
+            )
+
+        scores: dict[str, float] | None = None
+        if search and search_mode in RANKED_SEARCH_MODES:
+            scores = self._get_paired_term_search_scores(
+                search, search_mode, fields, names_codelist_uid, codes_codelist_uid
+            )
+            if not scores:
+                return GenericFilteringReturn(items=[], total=0)
+
+        # The ranked search finds a small set of terms, so they are all fetched with the generic filtering and
+        # sorting, then paginated here: without explicit sorting they must be ordered by score
         all_paired_terms, count = (
             self._repos.ct_codelist_aggregated_repository.find_paired_codelist_terms(
                 names_codelist_uid=names_codelist_uid,
                 codes_codelist_uid=codes_codelist_uid,
                 sort_by=sort_by,
-                page_number=page_number,
-                page_size=page_size,
-                total_count=total_count,
+                page_number=page_number if scores is None else 1,
+                page_size=page_size if scores is None else 0,
+                total_count=total_count if scores is None else True,
                 filter_by=filter_by,
                 filter_operator=filter_operator,
+                term_uids=list(scores) if scores is not None else None,
+                search_term=None if scores is not None or not search else search,
+                search_fields=None if scores is not None or not search else fields,
+                search_whole_words=search_mode == SearchMode.WORD,
             )
         )
 
         items = [
-            CTPairedCodelistTerm.from_ct_paired_codelist_term_ar(paired_term_ar)
+            CTPairedCodelistTermListItem.from_ct_paired_codelist_term_ar(paired_term_ar)
             for paired_term_ar in all_paired_terms
         ]
 
-        return GenericFilteringReturn.create(items=items, total=count)
+        if scores is None:
+            return GenericFilteringReturn.create(items=items, total=count)
+
+        return finish_ranked_search(
+            items,
+            scores,
+            lambda item: item.term_uid,
+            sort_by,
+            page_number,
+            page_size,
+            total_count,
+        )
+
+    @staticmethod
+    def get_paired_codelist_terms_table_schema() -> TableSchema:
+        return build_table_schema(
+            CTPairedCodelistTermListItem,
+            disabled_search_modes=(
+                () if settings.embedding_enabled else (SearchMode.SEMANTIC,)
+            ),
+        )
+
+    def _get_paired_term_search_scores(
+        self,
+        search: str,
+        search_mode: SearchMode,
+        fields: list[str],
+        names_codelist_uid: str,
+        codes_codelist_uid: str,
+    ) -> dict[str, float]:
+        """
+        The ranked search of the terms of a codelist is limited to this codelist:
+        the terms of the pair are those found in either codelist, with their best score.
+        """
+        repository = self._repos.ct_term_search_repository
+        preferences = PreferencesRepository().get_global_preferences()
+        if search_mode == SearchMode.SEMANTIC:
+            # Only the name of the term is compared, the same in both codelists
+            embedding = embed_text(search)
+            max_results = preferences["semantic_search_max_results"]
+            return merge_best_scores(
+                (
+                    repository.search_semantic_scores(
+                        embedding=embedding,
+                        max_results=max_results,
+                        codelist_uid=uid,
+                    )
+                    for uid in (names_codelist_uid, codes_codelist_uid)
+                ),
+                # The nearest terms of the pair are among the nearest of either codelist
+                max_results=max_results,
+            )
+
+        names_fields, codes_fields = split_paired_term_search_fields(fields)
+        return merge_best_scores(
+            repository.search_fulltext_scores(
+                search_string=search,
+                fields=codelist_fields,
+                max_results=preferences["fulltext_search_max_results"],
+                listing=TermListing.CODELIST_TERMS,
+                codelist_uid=uid,
+            )
+            for uid, codelist_fields in (
+                (names_codelist_uid, names_fields),
+                (codes_codelist_uid, codes_fields),
+            )
+            if codelist_fields
+        )

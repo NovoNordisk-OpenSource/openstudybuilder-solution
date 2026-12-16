@@ -5,6 +5,7 @@ import pytest
 from common.exceptions import ValidationException
 from standards_import.services.pairing_service import (
     classify,
+    derive_catalogue_from_sheet,
     pair_entries,
     read_sheet,
     value_at,
@@ -250,3 +251,16 @@ def test_read_sheet_refuses_a_sheet_without_the_required_columns():
 
 def test_an_empty_sheet_yields_nothing_rather_than_failing():
     assert read_sheet(FakeSheet("S", [])) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "sheet_name, expected",
+    [
+        ("SDTM Paired Codelist Metadata", "SDTM CT"),
+        ("ADaM Paired Codelist Metadata", "ADAM CT"),
+        ("  SDTM Paired Codelist Metadata  ", "SDTM CT"),
+        ("Sheet1", None),
+    ],
+)
+def test_the_catalogue_is_read_from_the_sheet_title(sheet_name, expected):
+    assert derive_catalogue_from_sheet(sheet_name) == expected

@@ -1,3 +1,4 @@
+import io
 from logging import getLogger
 from typing import Any
 
@@ -72,19 +73,19 @@ class StudyObjectivesService:
         return self._build_standard_html(tree)
 
     # Not used but kept for future layout
-    def get_condensed_docx(self, study_uid) -> DocxBuilder:
+    def get_condensed_docx(self, study_uid) -> io.BytesIO:
         selection = self._get_all_selection(study_uid)
         root = self._build_condensed_tree(selection)
-        return self._build_condensed_docx(root)
+        return self._build_condensed_docx(root).get_document_stream()
 
     def get_standard_docx(
         self, study_uid, study_value_version: str | None = None
-    ) -> DocxBuilder:
+    ) -> io.BytesIO:
         selection = self._get_all_selection(
             study_uid, study_value_version=study_value_version
         )
         tree = self._build_tree(selection)
-        return self._build_standard_docx(tree)
+        return self._build_standard_docx(tree).get_document_stream()
 
     @staticmethod
     def _build_tree(selection) -> dict[Any, Any]:

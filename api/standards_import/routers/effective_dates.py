@@ -7,10 +7,15 @@ from fastapi import APIRouter, BackgroundTasks, Path, status
 
 from common.auth import rbac
 from common.auth.dependencies import security
+from common.models.iso_dates import ISO_8601_DATE
 from standards_import.common import NOT_FOUND_RESPONSES
 from standards_import.models.jobs import Job
 from standards_import.models.packages import AnalysisSummary, EffectiveDateSummary
-from standards_import.services import analysis_service, staging_service
+from standards_import.services import (
+    analysis_service,
+    sponsor_impact_service,
+    staging_service,
+)
 
 router = APIRouter(prefix="/effective-dates", tags=["Effective dates"])
 
@@ -36,7 +41,7 @@ def get_effective_dates() -> list[EffectiveDateSummary]:
     summary="Get one CDISC release",
 )
 def get_effective_date(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
 ) -> EffectiveDateSummary:
     return staging_service.get_effective_date(effective_date)
 
@@ -53,6 +58,11 @@ job to follow; the release's status is `ANALYZING` until it finishes, then `ANAL
 or `BLOCKED`. `GET /effective-dates/{effective_date}/analysis` reads the outcome once
 it has — or `GET /jobs/{uid}` to follow the job itself.
 
+Whatever the analysis leaves open, it goes straight on to the sponsor impact assessment,
+as a second job started on its own: the release is then `ASSESSING` until that one
+finishes too. Concepts with an open item are left out of that run and reported as
+skipped. An analysis that fails stops there.
+
 Call this once every file of the release has been uploaded — a release analysed while
 files are still missing will be grouped against an incomplete set of catalogues.
 
@@ -64,11 +74,16 @@ already running.
 Nothing is written to the MDR database here.""",
 )
 def analyse_effective_date(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
     background_tasks: BackgroundTasks,
 ) -> Job:
     job = analysis_service.start_analysis(effective_date)
-    background_tasks.add_task(analysis_service.run_analysis, job.uid, effective_date)
+    background_tasks.add_task(
+        sponsor_impact_service.run_analysis_then_assessment,
+        job.uid,
+        effective_date,
+        job.author_id,
+    )
     return job
 
 
@@ -84,6 +99,6 @@ def analyse_effective_date(
 analysis that found nothing to disagree about, and the two must not be confused.""",
 )
 def get_analysis(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
 ) -> AnalysisSummary:
     return analysis_service.get_summary(effective_date)

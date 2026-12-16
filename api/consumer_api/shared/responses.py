@@ -120,7 +120,7 @@ class PaginatedResponseWithStudyVersion[T](PaginatedResponse[T]):
     def from_input(
         cls,
         request: Request,
-        study_version: dict[str, Any],
+        study_version: dict[str, Any] | None,
         sort_by: str,
         sort_order: str,
         page_size: int,
@@ -138,11 +138,16 @@ class PaginatedResponseWithStudyVersion[T](PaginatedResponse[T]):
             query_param_names=query_param_names,
         )
 
-        it.study_version = StudyVersionSimple.from_input(
-            version_status=study_version.get("version_status"),
-            version_number=study_version.get("version_number"),
-            version_started_at=convert_to_datetime(study_version["version_started_at"]),
-            version_ended_at=convert_to_datetime(study_version.get("version_ended_at")),
-        )
+        if study_version is not None:
+            it.study_version = StudyVersionSimple.from_input(
+                version_status=study_version.get("version_status"),
+                version_number=study_version.get("version_number"),
+                version_started_at=convert_to_datetime(
+                    study_version["version_started_at"]
+                ),
+                version_ended_at=convert_to_datetime(
+                    study_version.get("version_ended_at")
+                ),
+            )
 
         return it

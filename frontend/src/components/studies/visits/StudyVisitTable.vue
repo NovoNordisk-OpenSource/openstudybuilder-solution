@@ -122,6 +122,7 @@
       "
       :headers="headers"
       :default-headers="defaultColumns"
+      :lock-column-order="editMode"
       :items="studyVisits"
       item-value="uid"
       class="mt-6"
@@ -394,7 +395,7 @@
             />
             <v-select
               v-model="item.visit_window_unit_uid"
-              :items="epochsStore.studyTimeUnits"
+              :items="timeUnitOptions(item.visit_window_unit_uid)"
               item-title="name"
               item-value="uid"
               class="cellWidth"
@@ -462,7 +463,7 @@
             ].indexOf(item.visit_class) !== -1
           "
           v-model="item.visit_window_unit_uid"
-          :items="epochsStore.studyTimeUnits"
+          :items="timeUnitOptions(item.visit_window_unit_uid)"
           item-title="name"
           item-value="uid"
           class="cellWidth"
@@ -560,7 +561,7 @@
         >
           <v-select
             v-model="item.time_unit_uid"
-            :items="epochsStore.studyTimeUnits"
+            :items="timeUnitOptions(item.time_unit_uid)"
             item-title="name"
             item-value="uid"
             class="cellWidth"
@@ -760,6 +761,7 @@ import StudyVisitsTimeline from './StudyVisitsTimeline.vue'
 import ConfirmDialog from '@/components/tools/ConfirmDialog.vue'
 import CTTermDisplay from '@/components/tools/CTTermDisplay.vue'
 import visitConstants from '@/constants/visits'
+import unitConstants from '@/constants/units'
 import filteringParameters from '@/utils/filteringParameters'
 import StudyVisitsDuplicateForm from './StudyVisitsDuplicateForm.vue'
 import studyEpochsApi from '@/api/studyEpochs'
@@ -1121,6 +1123,21 @@ const anchorVisits = computed(() => {
       visitConstants.SUBCLASS_ANCHOR_VISIT_IN_GROUP_OF_SUBV
   )
 })
+const timeUnits = computed(() =>
+  epochsStore.studyTimeUnits.filter((unit) =>
+    unitConstants.VISIT_TIME_UNIT_NAMES.includes(unit.name?.toLowerCase())
+  )
+)
+// Keeps a row's current unit in its list, so a visit saved with another unit
+// (day, week, year) still shows its name instead of the raw uid.
+function timeUnitOptions(currentUnitUid) {
+  const current = epochsStore.studyTimeUnits.find(
+    (unit) => unit.uid === currentUnitUid
+  )
+  return current && !timeUnits.value.includes(current)
+    ? [...timeUnits.value, current]
+    : timeUnits.value
+}
 // Pending edits: what the unsaved bar is shown for.
 const hasUnsavedEdits = computed(() => editMode.value && editedVisits.size > 0)
 const studyEpochs = computed(() => {
@@ -1465,24 +1482,7 @@ function fetchStudyVisits(filters, options, filtersUpdated) {
   epochsStore.fetchFilteredStudyVisits(params)
 }
 
-async function addNewVisitRow() {
-  if (studyEpochs.value.length === 0) {
-    const options = {
-      type: 'warning',
-      cancelLabel: t('_global.cancel'),
-      agreeLabel: t('StudyVisitForm.add_epoch'),
-      redirect: {
-        name: 'StudyStructure',
-        params: { tab: 'epochs' },
-      },
-    }
-    if (
-      !(await confirmRef.value.open(t('StudyVisitForm.create_epoch'), options))
-    ) {
-      return
-    }
-    return
-  }
+function addNewVisitRow() {
   const newVisit = {
     study_epoch_uid: null,
     visit_type: null,

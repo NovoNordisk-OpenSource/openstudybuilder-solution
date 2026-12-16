@@ -1,4 +1,7 @@
 import logging
+from io import BytesIO
+
+from docx import Document
 
 from clinical_mdr_api.models.concepts.compound import Compound
 from clinical_mdr_api.models.concepts.compound_alias import CompoundAlias
@@ -21,12 +24,16 @@ from clinical_mdr_api.services.studies.study_interventions import (
     StudyInterventionsService,
 )
 from clinical_mdr_api.tests.integration.utils.utils import CT_CODELIST_UIDS, TestUtils
+from clinical_mdr_api.tests.utils.checks import (
+    assert_response_content_type,
+    assert_response_status_code,
+)
 
 log = logging.getLogger(__name__)
 
 
 def test_get_table(
-    tst_study, study_epochs, study_arms, study_elements, study_design_cells
+    api_client, tst_study, study_epochs, study_arms, study_elements, study_design_cells
 ):
     # Create CT Terms
     catalogue_name = "SDTM CT"
@@ -219,3 +226,18 @@ def test_get_table(
     # assert ct_term_delivery_device.sponsor_preferred_name in table.rows[6].cells[1].text
     # assert ct_term_dispenser.sponsor_preferred_name in table.rows[6].cells[1].text
     assert table.rows[6].cells[1].text == table.rows[6].cells[2].text
+
+    # The DOCX endpoint renders the same table
+    response = api_client.get(f"/studies/{tst_study.uid}/interventions.docx")
+    assert_response_status_code(response, 200)
+    assert_response_content_type(
+        response,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    docx_tables = Document(BytesIO(response.content)).tables
+    assert len(docx_tables) == 1, "DOCX document must have exactly one table"
+    assert len(docx_tables[0].columns) == 3, "Incorrect number of DOCX columns"
+    assert len(docx_tables[0].rows) == sum(
+        1 for row in table.rows if not row.hide
+    ), "Incorrect number of DOCX rows"
+    assert docx_tables[0].cell(0, 1).text == study_arms[0].name, "arm name mismatch"

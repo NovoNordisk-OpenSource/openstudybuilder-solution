@@ -5,6 +5,7 @@ from neomodel import db
 from clinical_mdr_api.domain_repositories._utils.helpers import (
     acquire_write_lock_study_value,
 )
+from clinical_mdr_api.domain_repositories._utils.transactions import ensure_transaction
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_codelist_attributes_repository import (
     CTCodelistAttributesRepository,
 )
@@ -20,7 +21,6 @@ from clinical_mdr_api.domains.study_definition_aggregates.study_metadata import 
     StudyStatus,
 )
 from clinical_mdr_api.repositories._utils import calculate_total_count_from_query_result
-from clinical_mdr_api.services._utils import ensure_transaction
 from common.auth.user import user
 from common.config import settings
 from common.utils import (
@@ -295,7 +295,7 @@ class StudyVersionRepository:
         WITH study_value, all_versions, max_date,
         head([v IN all_versions WHERE coalesce(v.end_date, v.start_date) = max_date]) as latest_version
 
-        WITH study_value, max_date, latest_version, apoc.coll.sort([v IN all_versions | v.status]) as all_statuses
+        WITH study_value, max_date, latest_version, coll.sort([v IN all_versions | v.status]) as all_statuses
     
         OPTIONAL MATCH (user:User)
         WHERE user.user_id = latest_version.author_id

@@ -1,4 +1,4 @@
-@REQ_ID:1070679
+@REQ_ID:novo-osb-urs-sponsor-ct-for-cdisc-ct
 Feature: Library - Code Lists - Trial Summary Parameters - Logic
 
     As a user, I want to verify that Trial Summary Parameters can be created, read, and updated correctly.

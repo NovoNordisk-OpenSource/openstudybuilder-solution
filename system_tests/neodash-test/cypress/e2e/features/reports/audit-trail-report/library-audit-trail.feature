@@ -1,6 +1,5 @@
-@REQ_ID:1370753
+@REQ_ID:novo-osb-urs-audit-trail
 @neodash_tests
-
 Feature: Audit Trail Report - Library Audit Trail
 
     As a user, I want to keep track of database changes made to libraries in a dashboard

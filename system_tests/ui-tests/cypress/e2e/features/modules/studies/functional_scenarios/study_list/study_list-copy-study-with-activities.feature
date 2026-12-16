@@ -1,4 +1,4 @@
-@REQ_ID:987736 @development_only
+@REQ_ID:novo-osb-urs-create-study-definition @development_only
 Feature: Studies - Study List - Copy Study - Study activities and schedules
 
     As a user, I want to clone a study including study activity groupings, study activities, instances, and activity schedules.

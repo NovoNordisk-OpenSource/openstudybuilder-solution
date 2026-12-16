@@ -8,8 +8,15 @@ from clinical_mdr_api import utils
 from clinical_mdr_api.domain_repositories._utils.helpers import (
     acquire_write_lock_study_value,
 )
+from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_codelist_attributes_repository import (
+    CTCodelistAttributesRepository,
+)
 from clinical_mdr_api.domain_repositories.generic_repository import (
     _manage_versioning_with_relations,
+)
+from clinical_mdr_api.domain_repositories.models.controlled_terminology import (
+    CTTermContext,
+    CTTermRoot,
 )
 from clinical_mdr_api.domain_repositories.models.study import StudyRoot, StudyValue
 from clinical_mdr_api.domain_repositories.models.study_audit_trail import (
@@ -22,9 +29,11 @@ from clinical_mdr_api.domain_repositories.models.study_selections import (
     StudyArm,
     StudyBranchArm,
     StudyCohort,
+    StudyDesignPopulation,
 )
 from clinical_mdr_api.domains.enums import StudyDesignClassEnum
 from clinical_mdr_api.domains.study_selections.study_selection_cohort import (
+    StudyCohortType,
     StudySelectionCohortAR,
     StudySelectionCohortVO,
 )
@@ -60,8 +69,13 @@ class SelectionHistoryCohort:
     cohort_code: str | None
     cohort_description: str | None
     cohort_number_of_subjects: int | None
+    cohort_type: StudyCohortType
     branch_arm_roots: list[str] | None
     arm_roots: list[str] | None
+    design_population_uid: str | None
+    design_population_name: str | None
+    data_response_value_uid: str | None
+    data_response_value_name: str | None
     # Study selection Versioning
     start_date: datetime.datetime
     author_id: str
@@ -73,7 +87,6 @@ class SelectionHistoryCohort:
 
 
 class StudySelectionCohortRepository:
-
     def _retrieves_all_data(
         self,
         study_uid: str | None = None,
@@ -140,7 +153,7 @@ class StudySelectionCohortRepository:
                 sv: sv
             })
             YIELD value
-            WITH DISTINCT value.bars.uid AS branch_arm_uid, value.ars AS ars, sr, sar, is_cohort_stepper_defined
+            WITH DISTINCT value.bars.uid AS branch_arm_uid, value.ars AS ars, sr, sv, sar, is_cohort_stepper_defined
             ORDER BY ars.order
 
             CALL (branch_arm_uid) {
@@ -177,6 +190,7 @@ class StudySelectionCohortRepository:
             YIELD value
             WITH DISTINCT 
                 sr,
+                sv,
                 sar,
                 collect(DISTINCT value.study_arm.uid) AS arm_root_uids, 
                 sum(study_branch_arm.number_of_subjects) as branch_sum, 
@@ -199,8 +213,35 @@ class StudySelectionCohortRepository:
                 sar.short_name AS cohort_short_name,
                 sar.cohort_code AS cohort_code,
                 sar.description AS cohort_description,
+                sar.cohort_type AS cohort_type,
                 sar.order AS order,
-                sar.accepted_version AS accepted_version,                
+                sar.accepted_version AS accepted_version,
+                head([
+                    (sar)-[:STUDY_COHORT_HAS_DESIGN_POPULATION]->(linked:StudyDesignPopulation)
+                    WHERE (sv)-[:HAS_STUDY_DESIGN_POPULATION]->(linked)
+                    | {
+                        uid: linked.uid,
+                        name: linked.name,
+                        is_updated: coalesce(head([
+                            (linked)-[:STUDY_DESIGN_POPULATION_HAS_ACTIVITY_INSTANCE]->(aiv:ActivityInstanceValue)
+                                <-[:HAS_VERSION]-(air:ActivityInstanceRoot)
+                            | NOT (air)-[:LATEST_FINAL]->(aiv)
+                        ]), false)
+                    }
+                ]) AS design_population,
+                head([
+                    (sar)-[:HAS_DATA_RESPONSE_VALUE]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(term:CTTermRoot)
+                    | term.uid
+                ]) AS data_response_value_uid,
+                head([
+                    (sar)-[:HAS_DATA_RESPONSE_VALUE]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(:CTTermRoot)
+                        -[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[:LATEST]->(name_value:CTTermNameValue)
+                    | name_value.name
+                ]) AS data_response_value_name,
+                head([
+                    (sar)-[:HAS_DATA_RESPONSE_VALUE]->(:CTTermContext)-[:HAS_SELECTED_CODELIST]->(codelist:CTCodelistRoot)
+                    | codelist.uid
+                ]) AS data_response_value_codelist_uid,
                 CASE is_cohort_stepper_defined
                     WHEN true THEN branch_sum
                     ELSE sar.number_of_subjects
@@ -227,9 +268,34 @@ class StudySelectionCohortRepository:
                 short_name=selection["cohort_short_name"],
                 code=selection["cohort_code"],
                 description=selection["cohort_description"],
+                cohort_type=StudyCohortType(
+                    selection["cohort_type"] or StudyCohortType.GENERAL
+                ),
                 study_selection_uid=selection["study_selection_uid"],
                 branch_arm_root_uids=selection["branch_arm_root_uids"],
                 arm_root_uids=selection["arm_root_uids"],
+                design_population_uid=(selection["design_population"] or {}).get("uid"),
+                design_population_name=(selection["design_population"] or {}).get(
+                    "name"
+                ),
+                design_population_updated=bool(
+                    (selection["design_population"] or {}).get("is_updated")
+                ),
+                data_response_value_uid=(
+                    selection["data_response_value_uid"]
+                    if selection["design_population"]
+                    else None
+                ),
+                data_response_value_name=(
+                    selection["data_response_value_name"]
+                    if selection["design_population"]
+                    else None
+                ),
+                data_response_value_codelist_uid=(
+                    selection["data_response_value_codelist_uid"]
+                    if selection["design_population"]
+                    else None
+                ),
                 number_of_subjects=selection["number_of_subjects"],
                 start_date=convert_to_datetime(value=selection["start_date"]),
                 accepted_version=selection["accepted_version"],
@@ -451,6 +517,7 @@ class StudySelectionCohortRepository:
             short_name=selection.short_name,
             cohort_code=selection.code,
             description=selection.description,
+            cohort_type=selection.cohort_type.value,
             number_of_subjects=selection.number_of_subjects,
         ).save()
 
@@ -486,12 +553,48 @@ class StudySelectionCohortRepository:
                     study_branch_arm_root
                 )
 
+        if selection.design_population_uid:
+            study_design_population = (
+                latest_study_value_node.has_study_design_population.get_or_none(
+                    uid=selection.design_population_uid
+                )
+            )
+            NotFoundException.raise_if(
+                study_design_population is None,
+                "Study Design Population",
+                selection.design_population_uid,
+            )
+            study_cohort_selection_node.has_design_population.connect(
+                study_design_population
+            )
+
+        if selection.data_response_value_uid:
+            data_response_value = CTTermRoot.nodes.get_or_none(
+                uid=selection.data_response_value_uid
+            )
+            NotFoundException.raise_if(
+                data_response_value is None,
+                "CT Term",
+                selection.data_response_value_uid,
+            )
+            study_cohort_selection_node.has_data_response_value.connect(
+                CTCodelistAttributesRepository().get_or_create_selected_term(
+                    data_response_value,
+                    codelist_uid=selection.data_response_value_codelist_uid,
+                )
+            )
+
         _manage_versioning_with_relations(
             study_root=study_root,
             action_type=type(audit_node),
             before=before_node,
             after=study_cohort_selection_node,
-            exclude_relationships=[StudyArm, StudyBranchArm],
+            exclude_relationships=[
+                StudyArm,
+                StudyBranchArm,
+                StudyDesignPopulation,
+                CTTermContext,
+            ],
             author_id=selection.author_id,
         )
 
@@ -545,8 +648,16 @@ class StudySelectionCohortRepository:
                 all_sc.short_name AS cohort_short_name,
                 all_sc.cohort_code AS cohort_code,
                 all_sc.description AS cohort_description,
+                all_sc.cohort_type AS cohort_type,
                 all_sc.order AS order,
-                all_sc.accepted_version AS accepted_version,                
+                all_sc.accepted_version AS accepted_version,
+                head([(all_sc)-[:STUDY_COHORT_HAS_DESIGN_POPULATION]->(linked:StudyDesignPopulation) | {uid: linked.uid, name: linked.name}]) AS design_population,
+                head([(all_sc)-[:HAS_DATA_RESPONSE_VALUE]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(term:CTTermRoot) | term.uid]) AS data_response_value_uid,
+                head([
+                    (all_sc)-[:HAS_DATA_RESPONSE_VALUE]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(:CTTermRoot)
+                        -[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[:LATEST]->(name_value:CTTermNameValue)
+                    | name_value.name
+                ]) AS data_response_value_name,
                 CASE branch_sum
                     WHEN 0 THEN all_sc.number_of_subjects
                     ELSE branch_sum 
@@ -578,9 +689,16 @@ class StudySelectionCohortRepository:
                     cohort_short_name=res["cohort_short_name"],
                     cohort_code=res["cohort_code"],
                     cohort_description=res["cohort_description"],
+                    cohort_type=StudyCohortType(
+                        res["cohort_type"] or StudyCohortType.GENERAL
+                    ),
                     cohort_number_of_subjects=res["number_of_subjects"],
                     branch_arm_roots=res["branch_arm_root_uids"],
                     arm_roots=res["arm_root_uids"],
+                    design_population_uid=(res["design_population"] or {}).get("uid"),
+                    design_population_name=(res["design_population"] or {}).get("name"),
+                    data_response_value_uid=res["data_response_value_uid"],
+                    data_response_value_name=res["data_response_value_name"],
                     start_date=convert_to_datetime(value=res["start_date"]),
                     author_id=res["author_id"],
                     change_type=change_type,

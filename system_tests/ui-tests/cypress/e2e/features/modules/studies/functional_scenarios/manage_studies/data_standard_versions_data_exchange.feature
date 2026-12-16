@@ -1,4 +1,4 @@
-@REQ_ID:2866939
+@REQ_ID:novo-osb-urs-study-data-standard-versions
 @pending_implementation
 Feature: Studies - Manage Studies - Data Standard Versions - Data Exchange
 

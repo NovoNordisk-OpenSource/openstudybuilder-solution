@@ -66,7 +66,7 @@ class UnitDefinitionRepository(ConceptGenericRepository[UnitDefinitionAR]):
             // Stable sort key matching the distinct library names shown in the UI.
             // term_library, not library: library is already bound to the unit's own
             // library here, and reusing it would only match terms from that library.
-            apoc.coll.sort(apoc.coll.toSet(
+            coll.sort(coll.distinct(
                 [(concept_value)-[:HAS_CT_UNIT]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(term_root)<-[:CONTAINS_TERM]-(term_library:Library)
                     | term_library.name]
             )) AS ct_unit_library_names,
@@ -269,7 +269,7 @@ class UnitDefinitionRepository(ConceptGenericRepository[UnitDefinitionAR]):
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     unit_dim_node,
                     codelist_submission_value=settings.unit_dimension_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             value_node.has_ct_dimension.connect(selected_term_node)
@@ -291,7 +291,7 @@ class UnitDefinitionRepository(ConceptGenericRepository[UnitDefinitionAR]):
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     unit_subset_node,
                     codelist_submission_value=settings.unit_subset_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             value_node.has_unit_subset.connect(selected_term_node)

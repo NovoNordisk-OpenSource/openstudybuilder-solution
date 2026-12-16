@@ -435,6 +435,13 @@ class AnalysisSummary(BaseModel):
     ]
 
 
+class SkippedMembership(BaseModel):
+    """One term in one codelist that an assessment left out."""
+
+    codelist_id: str
+    term_id: str
+
+
 class SponsorImpactSummary(BaseModel):
     """What this release would mean for the sponsor-defined content already in MDR."""
 
@@ -460,6 +467,31 @@ class SponsorImpactSummary(BaseModel):
             "the shipped rules"
         ),
     ] = {}
+    skipped_codelists: Annotated[
+        list[str],
+        Field(
+            description="Codelists left out because a CDISC review item about them is "
+            "still open, or decided but not yet applied by a re-analysis. Nothing was "
+            "compared for them, which is not the same as nothing colliding"
+        ),
+    ] = []
+    skipped_terms: Annotated[
+        list[str],
+        Field(description="Terms left out for the same reason, in every codelist"),
+    ] = []
+    skipped_memberships: Annotated[
+        list[SkippedMembership],
+        Field(
+            description="Single terms in single codelists left out for the same reason"
+        ),
+    ] = []
+    skipped_count: Annotated[
+        int,
+        Field(
+            description="Codelists, terms and memberships left out. Above zero means "
+            "this assessment is partial and the import will not accept the release"
+        ),
+    ] = 0
     checked_codelists: Annotated[
         int,
         Field(
@@ -503,6 +535,20 @@ class SponsorImpactSummary(BaseModel):
     ] = 0
 
 
+class CatalogueFindingCounts(BaseModel):
+    """Review items touching one catalogue's codelists."""
+
+    catalogue: Annotated[
+        str, Field(description="Catalogue name, for example `SDTM CT`")
+    ]
+    open: Annotated[
+        int, Field(description="Still to be decided. Blocks import while above zero.")
+    ] = 0
+    informational: Annotated[
+        int, Field(description="Not blocking import, still to be acknowledged")
+    ] = 0
+
+
 class EffectiveDateSummary(BaseModel):
     """State of one CDISC release in the staging database."""
 
@@ -517,6 +563,14 @@ class EffectiveDateSummary(BaseModel):
             "than this means the assessment no longer describes the release"
         ),
     ] = None
+    assessment_skipped_count: Annotated[
+        int,
+        Field(
+            description="Concepts the last sponsor impact assessment left out because "
+            "their staged values were still provisional. Above zero means it was "
+            "partial; settle what is open and re-analyse, which assesses again"
+        ),
+    ] = 0
     imported_at: datetime | None = None
     open_inconsistency_count: int = 0
     pairing_files: Annotated[
@@ -534,6 +588,27 @@ class EffectiveDateSummary(BaseModel):
             "what a re-upload replaces. Purely informational — zero blocks nothing."
         ),
     ] = 0
+    pairing_catalogue_names: Annotated[
+        list[str],
+        Field(
+            description="Catalogues a paired-codelist workbook has been uploaded for, "
+            "read from the titles of the sheets in it. A workbook whose sheet titles "
+            "do not name a catalogue is counted in `pairing_files` but not listed here."
+        ),
+    ] = []
+    changelog_catalogue_names: Annotated[
+        list[str],
+        Field(description="The catalogues counted in `changelog_catalogues`, by name."),
+    ] = []
+    catalogue_findings: Annotated[
+        list[CatalogueFindingCounts],
+        Field(
+            description="Open and informational review items per catalogue. A finding "
+            "that spans several catalogues counts under each, so these do not add up "
+            "to `open_inconsistency_count`. Only filled in on `GET "
+            "/effective-dates/{effective_date}`."
+        ),
+    ] = []
 
 
 class ConceptType(StrEnum):

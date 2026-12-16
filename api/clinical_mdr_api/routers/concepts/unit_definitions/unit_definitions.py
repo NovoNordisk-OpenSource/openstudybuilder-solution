@@ -19,6 +19,7 @@ from common.auth import rbac
 from common.auth.dependencies import security
 from common.config import settings
 from common.models.error import ErrorResponse
+from common.models.iso_dates import ISO_8601_DATETIME
 
 # Prefixed with "/concepts/unit-definitions"
 router = APIRouter()
@@ -206,6 +207,7 @@ def get_by_uid(
     unit_definition_uid: Annotated[str, UnitDefinitionUID],
     at_specified_date_time: Annotated[
         datetime | None,
+        ISO_8601_DATETIME,
         Query(
             description="If specified, the latest/newest representation of the unit definition at this point in time is returned.\n"
             "The point in time needs to be specified in ISO 8601 format including the timezone, e.g.: "

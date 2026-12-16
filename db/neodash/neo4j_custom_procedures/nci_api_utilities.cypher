@@ -1,5 +1,5 @@
 CALL apoc.custom.declareProcedure('nci_get_concept_code_from_term(term::STRING) :: (code::STRING)','with $term as term
-with apoc.text.replace(term," ","%20") as term
+with string.regexReplace(term," ","%20") as term
 CALL apoc.load.json("https://api-evsrest.nci.nih.gov/api/v1/concept/ncit/search?fromRecord=0&include=minimal&pageSize=10&term="+term+"&type=match&value=term")YIELD value
 return value.concepts[0].code as code')
 

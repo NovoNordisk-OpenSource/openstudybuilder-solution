@@ -1,4 +1,4 @@
-@REQ_ID:New
+@REQ_ID:novo-osb-urs-support-usdm
 Feature: Support compatibility with DDF/USDM API standard
 
     Background: Test user must be able to call the OpenStudyBuilder API and test data exist

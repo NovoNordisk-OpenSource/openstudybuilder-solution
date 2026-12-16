@@ -36,6 +36,8 @@ jobs:
       # config adds to sys.path to resolve clinical_mdr_api) is present
       # alongside verifications/.
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
         with:
@@ -52,32 +54,6 @@ jobs:
             echo "::error::uv.lock is out of date. Run 'uv lock' locally and commit the result."
             exit 1
           fi
-
-      # ---- SBOM check ------------------------------------------------------
-      - name: Generate SBOM
-        id: sbom
-        run: |
-          uv run poe build-sbom
-          if git diff --exit-code sbom.md; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish SBOM artifact
-        if: steps.sbom.outputs.changed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: verifications-sbom
-          path: verifications/sbom.md
-          if-no-files-found: warn
-
-      - name: Fail if SBOM changed
-        if: steps.sbom.outputs.changed == 'true'
-        run: |
-          echo "::error::SBOM (sbom.md) is out of date. Regenerate it locally and commit the changes."
-          git --no-pager diff sbom.md
-          exit 1        
 
       - name: Black format check
         run: uv run poe black --check .

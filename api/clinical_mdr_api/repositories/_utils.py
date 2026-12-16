@@ -2,7 +2,7 @@ import functools
 import inspect
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from enum import Enum
 from typing import Annotated, Any
@@ -45,6 +45,18 @@ log = logging.getLogger(__name__)
 # Lucene special characters that need to be escaped: + - && || ! ( ) { } [ ] ^ " ~ * ? : \ /
 LUCENE_SPECIAL_CHARS = r'+-&|!(){}[]^"~*?:\/'
 LUCENE_ESCAPE_REGEX = re.compile(f"([{re.escape(LUCENE_SPECIAL_CHARS)}])")
+
+
+def whole_words_regex(search_string: str) -> str:
+    """
+    Builds the regular expression matching, case-insensitively, a text that contains the search string
+    delimited by non-word characters or by the boundaries of the text.
+
+    :param search_string: The raw search string from user input, taken literally
+    :return: Regular expression to use with the Cypher `=~` operator, which matches the whole text
+    """
+    quoted = search_string.replace("\\E", "\\E\\\\E\\Q")
+    return rf"(?is).*(?<![\p{{L}}\p{{N}}_])\Q{quoted}\E(?![\p{{L}}\p{{N}}_]).*"
 
 
 def escape_lucene_special_chars(search_string: str) -> str:
@@ -600,6 +612,10 @@ class CypherQueryBuilder:
         format_filter_sort_keys: Callable | None = None,
         union_match_clause: str | None = None,
         one_element_extra: bool = False,
+        search_term: str | None = None,
+        search_properties: list[str] | None = None,
+        search_whole_words: bool = False,
+        search_list_properties: Iterable[str] | None = None,
     ):
         if wildcard_properties_list is None:
             wildcard_properties_list = []
@@ -618,6 +634,10 @@ class CypherQueryBuilder:
         self.return_model = return_model
         self.wildcard_properties_list = wildcard_properties_list
         self.format_filter_sort_keys = format_filter_sort_keys
+        self.search_term = search_term
+        self.search_properties = search_properties or []
+        self.search_whole_words = search_whole_words
+        self.search_list_properties = frozenset(search_list_properties or [])
         self.filter_clause = ""
         self.sort_clause = ""
         self.pagination_clause = ""
@@ -627,7 +647,9 @@ class CypherQueryBuilder:
         if filter_by is not None:
             filter_by.elements = validate_filter_by_dict(filter_by=filter_by.elements)
 
-        if filter_by and len(self.filter_by.elements) > 0:
+        if (
+            filter_by and len(self.filter_by.elements) > 0
+        ) or self.build_search_predicate():
             self.build_filter_clause()
         if self.page_size > 0:
             self.build_pagination_clause()
@@ -736,11 +758,56 @@ class CypherQueryBuilder:
                     f"any(attr in {_alias} WHERE toLower(attr.name) {_parsed_operator} ${_query_param_name})"
                 )
 
+    def build_search_predicate(self) -> str | None:
+        """
+        Case-insensitive search of the search term in any of the search properties,
+        as substring or, if search_whole_words, as whole words only.
+        The properties are Cypher expressions (e.g. `value_node_name.name`), not user input.
+        The predicate is always AND-ed with the filters, whatever the filter operator.
+        """
+        if not self.search_term or not self.search_properties:
+            return None
+        for search_property in self.search_properties:
+            ValidationException.raise_if_not(
+                filter_sort_valid_keys_re.fullmatch(search_property),
+                msg=f"Invalid search field: {search_property}",
+            )
+        if self.search_whole_words:
+            self.parameters["search_pattern"] = whole_words_regex(self.search_term)
+            predicates = [
+                (
+                    f"any(item IN {search_property} WHERE item =~ $search_pattern)"
+                    if search_property in self.search_list_properties
+                    else f"toString({search_property}) =~ $search_pattern"
+                )
+                for search_property in self.search_properties
+            ]
+        else:
+            self.parameters["search_term"] = self.search_term.lower()
+            predicates = [
+                (
+                    f"any(item IN {search_property} WHERE toLower(item) CONTAINS $search_term)"
+                    if search_property in self.search_list_properties
+                    else f"toLower(toString({search_property})) CONTAINS $search_term"
+                )
+                for search_property in self.search_properties
+            ]
+        return f"({' OR '.join(predicates)})"
+
+    def _join_with_search_predicate(self, filter_predicates: list[str]) -> str:
+        filters = f" {self.filter_operator.value.upper()} ".join(filter_predicates)
+        search_predicate = self.build_search_predicate()
+        if not search_predicate:
+            return filters
+        if not filter_predicates:
+            return search_predicate
+        return f"({filters}) AND {search_predicate}"
+
     def build_filter_clause(self) -> None:
         _filter_clause = "WHERE "
         filter_predicates = []
 
-        for key in self.filter_by.elements:
+        for key in self.filter_by.elements if self.filter_by else []:
             _alias = key
             if key != "*" and not filter_sort_valid_keys_re.fullmatch(key):
                 raise ValueError(f"Invalid filter key: {key}")
@@ -1074,9 +1141,8 @@ class CypherQueryBuilder:
                 filter_predicates.append(_predicate)
 
         # Set clause
-        self.filter_clause = (
-            _filter_clause
-            + f" {self.filter_operator.value.upper()} ".join(list(filter_predicates))
+        self.filter_clause = _filter_clause + self._join_with_search_predicate(
+            filter_predicates
         )
 
     def build_pagination_clause(self) -> None:
@@ -1220,7 +1286,7 @@ class CypherQueryBuilder:
             alias_clause = header_alias
         _return_header_clause = f"""WITH DISTINCT {alias_clause} AS
         {_escaped_header_alias} ORDER BY {_escaped_header_alias} LIMIT {page_size}
-        RETURN apoc.coll.toSet(apoc.coll.flatten(collect(DISTINCT {_escaped_header_alias}))) AS values"""
+        RETURN coll.distinct(coll.flatten(collect(DISTINCT {_escaped_header_alias}))) AS values"""
 
         return f"{self.match_clause} {_with_alias_clause} {self.filter_clause} {_return_header_clause}"
 

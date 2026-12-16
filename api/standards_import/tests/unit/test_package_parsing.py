@@ -6,6 +6,7 @@ import pytest
 from common.exceptions import ValidationException
 from standards_import.repositories import staging_repository
 from standards_import.services.staging_service import (
+    build_effective_date_summary,
     flatten_links,
     parse_package,
     validate_flat_properties,
@@ -203,3 +204,33 @@ def test_the_release_summary_counts_workbooks_not_pairing_rows():
         assert "RETURN DISTINCT p.source_file" in query
         assert "AS pairing_files" in query
         assert ":StagedPairing) } AS" not in query
+
+
+def test_the_release_summary_names_the_catalogues_of_its_workbooks_and_changelogs():
+    summary = build_effective_date_summary(
+        {
+            "effective_date": "2025-09-26",
+            "status": "ANALYZED",
+            "pairing_files": 2,
+            "pairing_sources": [
+                "SDTM Paired Codelist Metadata",
+                "ADaM Paired Codelist Metadata",
+                "Sheet1",
+            ],
+            "changelog_catalogues": 2,
+            "changelog_catalogue_names": ["SDTM CT", "ADAM CT"],
+        },
+        [],
+    )
+
+    assert summary.pairing_catalogue_names == ["ADAM CT", "SDTM CT"]
+    assert summary.changelog_catalogue_names == ["ADAM CT", "SDTM CT"]
+
+
+def test_a_release_without_workbooks_names_no_catalogues():
+    summary = build_effective_date_summary(
+        {"effective_date": "2025-09-26", "status": "FILES_STAGED"}, []
+    )
+
+    assert summary.pairing_catalogue_names == []
+    assert summary.changelog_catalogue_names == []

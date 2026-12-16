@@ -629,7 +629,7 @@ class StudySelectionCompoundRepository:
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     type_of_treatment_node,
                     codelist_submission_value=settings.type_of_treatment_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
 
@@ -654,7 +654,7 @@ class StudySelectionCompoundRepository:
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     null_value_reason_node,
                     codelist_submission_value=settings.null_flavor_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
 

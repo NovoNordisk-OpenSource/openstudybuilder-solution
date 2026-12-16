@@ -19,6 +19,7 @@ MDR_MIGRATION_SNOMED = load_env("MDR_MIGRATION_SNOMED")
 MDR_MIGRATION_MED_RT = load_env("MDR_MIGRATION_MED_RT")
 MDR_MIGRATION_UNII = load_env("MDR_MIGRATION_UNII")
 MDR_MIGRATION_UCUM = load_env("MDR_MIGRATION_UCUM")
+MDR_MIGRATION_MEDDRA = load_env("MDR_MIGRATION_MEDDRA")
 
 
 # ---------------------------------------------------------------
@@ -105,6 +106,22 @@ UCUM_DEFINITION_MAPPER = {
     }
 }
 
+# MedDRA VERSIONS DEFINITION
+MEDDRA_DEFINITION_MAPPER = {
+    "MedDRA": lambda row, headers: {
+        "path": "/dictionaries/terms",
+        "body": {
+            "name": row[headers.index("SPONSOR_NAME")],
+            "name_sentence_case": row[headers.index("SPONSOR_NAME_SENTENCE_CASE")],
+            "definition": row[headers.index("DEFINITION")] or "TBD",
+            "abbreviation": None,
+            "dictionary_id": row[headers.index("TERM_SUBMVAL")],
+            "codelist_uid": None,
+            "library_name": "MedDRA",
+        },
+    }
+}
+
 
 class Dictionaries(BaseImporter):
     logging_name = "dictionaries"
@@ -118,6 +135,7 @@ class Dictionaries(BaseImporter):
             ("MED-RT", True),
             ("UNII", True),
             ("UCUM", True),
+            ("MedDRA", True),
             ("User Defined", True),
             ("Requested", True),
             ("Archived", False),
@@ -343,6 +361,12 @@ class Dictionaries(BaseImporter):
             mappings=UCUM_DEFINITION_MAPPER,
             codelist_name="UCUM",
             encoding="iso-8859-1",
+        )
+        self.migrate_simple_dictionary_term(
+            library="MedDRA",
+            file_env_variable=MDR_MIGRATION_MEDDRA,
+            mappings=MEDDRA_DEFINITION_MAPPER,
+            codelist_name="MedDRA Versions",
         )
         self.migrate_substances(
             library="UNII",

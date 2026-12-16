@@ -11,6 +11,11 @@ from clinical_mdr_api.domains.controlled_terminologies.ct_term_name import (
     TSParameterRequiredLevel,
 )
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import (
+    FilterKind,
+    SearchRole,
+    table_field,
+)
 from clinical_mdr_api.models.utils import BaseModel, PatchInputModel
 
 __all__ = ["TSParameterCardinality", "TSParameterRequiredLevel"]
@@ -106,7 +111,14 @@ class CTTermName(BaseModel):
         list[str], Field(json_schema_extra={"remove_from_wildcard": True})
     ] = Field(default_factory=list)
 
-    sponsor_preferred_name: Annotated[str, Field()]
+    sponsor_preferred_name: Annotated[
+        str,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.DEFAULT, fulltext=True, semantic=True
+            )
+        ),
+    ]
 
     sponsor_preferred_name_sentence_case: Annotated[str, Field()]
 
@@ -114,12 +126,16 @@ class CTTermName(BaseModel):
         None
     )
     start_date: Annotated[
-        datetime | None, Field(json_schema_extra={"nullable": True})
+        datetime | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.RANGE, nullable=True)),
     ] = None
     end_date: Annotated[
         datetime | None, Field(json_schema_extra={"nullable": True})
     ] = None
-    status: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    status: Annotated[
+        str | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
+    ] = None
     version: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
     change_description: Annotated[
         str | None, Field(json_schema_extra={"nullable": True})

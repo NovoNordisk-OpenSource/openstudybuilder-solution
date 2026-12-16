@@ -17,7 +17,10 @@ from clinical_mdr_api.services._meta_repository import MetaRepository
 from clinical_mdr_api.services.studies.study_activity_selection_base import (
     StudyActivitySelectionBaseService,
 )
-from common.exceptions import BusinessLogicException, ValidationException
+from clinical_mdr_api.services.studies.study_protocol_soa_layout import (
+    StudyProtocolSoaLayoutService,
+)
+from common.exceptions import BusinessLogicException
 
 
 class StudySoAGroupService(
@@ -107,20 +110,32 @@ class StudySoAGroupService(
         study_selection: StudySoAGroupVO,
         previous_study_selection: StudySoAGroupVO,
     ):
-        pass
+        shown = bool(study_selection.show_soa_group_in_protocol_flowchart)
+        if shown == bool(previous_study_selection.show_soa_group_in_protocol_flowchart):
+            return
+        # The Protocol SoA rows stay in place, see StudyProtocolSoaMergedSoaGroups
+        StudyProtocolSoaLayoutService().soa_group_visibility_changed(
+            study_uid=study_selection.study_uid,
+            study_soa_group_uid=study_selection.study_selection_uid,
+            shown=shown,
+        )
+
+    def _patch_changes_nothing(
+        self,
+        request_object: StudySoAGroupEditInput,
+        current_object: StudySoAGroupVO,
+    ) -> bool:
+        # Already shown or hidden, as one of several merged into one Protocol SoA row may be
+        return (
+            request_object.show_soa_group_in_protocol_flowchart
+            == current_object.show_soa_group_in_protocol_flowchart
+        )
 
     def _patch_prepare_new_value_object(
         self,
         request_object: StudySoAGroupEditInput,
         current_object: StudySoAGroupVO,
     ) -> StudySoAGroupVO:
-        ValidationException.raise_if(
-            request_object.show_soa_group_in_protocol_flowchart
-            == current_object.show_soa_group_in_protocol_flowchart,
-            msg=f"The StudySoAGroup is already set to be "
-            f"{'visible' if request_object.show_soa_group_in_protocol_flowchart else 'not visible'}' in the protocol flowchart",
-        )
-
         return StudySoAGroupVO.from_input_values(
             study_uid=current_object.study_uid,
             soa_group_term_uid=current_object.soa_group_term_uid,

@@ -83,7 +83,7 @@ class DatasetScenarioRepository(StandardDataModelRepository[DatasetScenarioAPIMo
             standard_value.label AS label,
             head([(standard_root)<-[:HAS_DATASET_SCENARIO]-(catalogue:DataModelCatalogue) | catalogue.name]) AS catalogue_name,
             {ordinal:has_dataset_scenario.ordinal, uid:dataset_root.uid} AS dataset,
-            apoc.coll.toSet([(standard_value)<-[:HAS_DATASET_SCENARIO]-
+            coll.distinct([(standard_value)<-[:HAS_DATASET_SCENARIO]-
                 (:DatasetInstance)<-[:HAS_DATASET]-(data_model_ig_value:DataModelIGValue) 
                 | data_model_ig_value.name]) AS data_model_ig_names
         """

@@ -1,4 +1,4 @@
-@REQ_ID:1074254
+@REQ_ID:novo-osb-urs-manage-study-design-structure
 Feature: Studies - Define Study - Study Structure - Arms, Branches, Cohorts, Elements, Design Matrix - E2E verification
 
     As a system user,

@@ -7,6 +7,9 @@ from neomodel import db
 from clinical_mdr_api.domain_repositories.concepts.activities.activity_repository import (
     ActivityRepository,
 )
+from clinical_mdr_api.domain_repositories.preferences_repository import (
+    PreferencesRepository,
+)
 from clinical_mdr_api.domains.concepts.activities.activity import (
     ActivityAR,
     ActivityGroupingVO,
@@ -28,6 +31,7 @@ from clinical_mdr_api.models.concepts.activities.activity import (
     ActivityGrouping,
     ActivityInstanceCompact,
     ActivityInstanceGroupingCompact,
+    ActivityListItem,
     ActivityOverview,
     ActivityRequestRejectInput,
     ActivityVersion,
@@ -38,6 +42,11 @@ from clinical_mdr_api.models.concepts.activities.activity_instance import (
     ActivityInstanceDetail,
     ActivityInstanceGrouping,
     ActivityInstanceGroupingsEditInput,
+)
+from clinical_mdr_api.models.table_schema import (
+    SearchMode,
+    TableSchema,
+    build_table_schema,
 )
 from clinical_mdr_api.models.utils import GenericFilteringReturn
 from clinical_mdr_api.services._utils import ensure_transaction, is_library_editable
@@ -61,6 +70,26 @@ class ActivityService(ConceptGenericService[ActivityAR, Activity]):
     aggregate_class = ActivityAR
     version_class = ActivityVersion
     repository_interface = ActivityRepository
+
+    @staticmethod
+    def get_table_schema() -> TableSchema:
+        return build_table_schema(
+            ActivityListItem,
+            search_modes=(SearchMode.CONTAINS, SearchMode.WORD, SearchMode.FULLTEXT),
+        )
+
+    def _get_search_scores(
+        self, search: str, search_mode: SearchMode
+    ) -> dict[str, float]:
+        preferences = PreferencesRepository().get_global_preferences()
+        return self._repos.activity_search_repository.search_activity_scores(
+            search, preferences["fulltext_search_max_results"]
+        )
+
+    def _transform_aggregate_root_to_list_item(
+        self, item_ar: ActivityAR
+    ) -> ActivityListItem:
+        return ActivityListItem.from_activity_ar(activity_ar=item_ar)
 
     def _transform_aggregate_root_to_pydantic_model(
         self,

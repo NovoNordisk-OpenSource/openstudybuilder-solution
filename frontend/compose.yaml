@@ -7,6 +7,8 @@ services:
         PORT: ${UI_PORT:-8080}
       context: .
       dockerfile: Dockerfile
+      additional_contexts:
+        sbom_sources: ..
     ports:
       - '5005:5005'
     environment:
@@ -18,4 +20,6 @@ services:
       OAUTH_METADATA_URL: '${OAUTH_METADATA_URL:-}'
       OAUTH_API_APP_ID: '${OAUTH_API_APP_ID:-}'
       OAUTH_UI_APP_ID: '${OAUTH_UI_APP_ID:-}'
+      IDLE_TIMEOUT_ENABLED: '${IDLE_TIMEOUT_ENABLED:-}'
+      IDLE_TIMEOUT_MINUTES: '${IDLE_TIMEOUT_MINUTES:-}'
       APPINSIGHTS_DISABLE: 'true'

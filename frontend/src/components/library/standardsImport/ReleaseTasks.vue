@@ -203,6 +203,7 @@ const BUSY_STATUSES = ['ANALYZING', 'ASSESSING']
 const stage = computed(() =>
   releaseStage(props.release, {
     pendingDecisions: props.pendingDecisions,
+    openConflicts: openCount('ANALYSIS'),
     canImport: !!props.importReadiness?.can_import,
   })
 )
@@ -339,12 +340,11 @@ const importInProgress = computed(
   () => props.importRunning || props.release?.status === 'IMPORTING'
 )
 
-// The same refusals as the API's `guard_assessable`.
+// The same refusals as the API's `guard_assessable`. Open CDISC conflicts are not one:
+// the concepts they are about are left out of the run and the rest is assessed.
 const assessmentRunnable = computed(
   () =>
     analysed.value &&
-    !openCdiscConflicts.value &&
-    !props.pendingDecisions &&
     !props.locked &&
     !assessmentInProgress.value &&
     !importInProgress.value &&
@@ -355,11 +355,10 @@ const assessmentText = computed(() => {
   if (props.release?.status === 'ASSESSING') {
     return t('StandardsImport.sponsor_impact_task_running')
   }
-  if (openCdiscConflicts.value) {
-    return t('StandardsImport.sponsor_impact_task_blocked')
-  }
-  if (props.pendingDecisions) {
-    return t('StandardsImport.sponsor_impact_task_needs_verification')
+  if (props.release?.assessment_skipped_count) {
+    return t('StandardsImport.sponsor_impact_task_partial', {
+      count: props.release.assessment_skipped_count,
+    })
   }
   return assessmentCurrent.value
     ? t('StandardsImport.sponsor_impact_task_done')
@@ -483,10 +482,7 @@ const cdiscSection = computed(() => ({
 const assessmentSection = computed(() => ({
   key: 'assessment',
   title: t('StandardsImport.section_sponsor_impact'),
-  available:
-    analysed.value &&
-    ((!openCdiscConflicts.value && !props.pendingDecisions) ||
-      !!props.release.assessed_at),
+  available: analysed.value,
   // In the header like the analysis, and for the same reason. Kept at the import
   // step: sponsor data can change while the release waits for approval.
   action: {

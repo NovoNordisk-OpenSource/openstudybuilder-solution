@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-concept-definitions
 
 Feature: Library - Concepts - Activities - Activity Subgroup Overview Page
     As a user, I want to verify that the Activity Subgroup Overview Page in the Concepts Library, can display correctly.
@@ -88,24 +88,9 @@ Feature: Library - Concepts - Activities - Activity Subgroup Overview Page
         And The linked activity is found in the Acivities table with status 'Final' and version '2.0'
         And The linked group is found in the Groups table with status 'Final' and version '1.0'
 
-    @pending_implementation
-    Scenario: [Table][Search][Negative case] User must be able to search not existing group and table will be correctly filtered
-        When User searches for non-existing item in 'Activity group' table
-        Then The Activities groups table is empty
-
     Scenario: [Table][Search][Negative case] User must be able to search not existing activity and table will be correctly filtered
         When User searches for non-existing item in 'Activities' table
         Then The Activities table is empty
-
-    @pending_implementation
-    Scenario: [Table][Search][Postive case] User must be able to search groups connected to subgroup
-        And Overview page for subgroup created via API is opened
-        Then Subgroup overview page is opened
-        And User searches for group in linked Activity Group table
-        Then 1 result is present in the 'Activity group' table
-        And Group name is present in first row of the Activity Group table
-        And User searches for group by using partial name in linked Activity Group table
-        Then 2 result is present in the 'Activity group' table
 
     Scenario: [Table][Search][Postive case] User must be able to search created activities connected to subgroup
         And [API] Activity is created
@@ -118,12 +103,6 @@ Feature: Library - Concepts - Activities - Activity Subgroup Overview Page
         And User searches for activity by using partial name in linked Activities table
         Then 2 result is present in the 'Activities' table
 
-    @pending_implementation
-    Scenario: [Table][Search][Case sensitivity] User must be able to search item ignoring case sensitivity in group table
-        And User searches for group by using lowecased name in linked Activity Group table
-        Then 1 result is present in the 'Activity group' table
-        And Group name is present in first row of the Activity Group table
-
     Scenario: [Table][Search][Case sensitivity] User must be able to search item ignoring case sensitivity in activities table
         And User searches for activity by using lowecased name in linked Activities table
         Then 1 result is present in the 'Activities' table
@@ -131,17 +110,6 @@ Feature: Library - Concepts - Activities - Activity Subgroup Overview Page
 
     @manual_test
     Scenario: [Table][Pagination] Verify that the pagination works in both Activity group and Activities table
-        When I select 5 rows per page from dropdown list in the Activity group table
-        Then The Activity group table should be displayed with 5 rows per page
-        When I click on the next page button in the Activity group table
-        Then The Activities table should display the next page within 5 rows per page
-        When I select 5 rows per page from dropdown list in the Activities table
-        Then The Activities table should be displayed with 5 rows per page
-        When I click on the next page button in the Activities table
-        Then The Activities table should display the next page within 5 rows per page
 
     @manual_test
     Scenario: [Table][Export] Verify export functionality work in both Activity group and Activities table
-        And The free text search field works in both Activity group and Activities table
-        And The Export functionality works in both Activity group and Activities table
-        And The Filter functionality works in both Activity group and Activities table

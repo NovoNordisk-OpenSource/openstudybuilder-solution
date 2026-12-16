@@ -1,5 +1,5 @@
-@REQ_ID:1741028
-
+@REQ_ID:novo-osb-urs-status-versioning-study-definition
+@neodash_tests
 Feature: Study Metadata Comparison - ReadMe
 
     As a user, I want to compare metadata for two studies or two study versions in a dashboard
@@ -13,3 +13,5 @@ Feature: Study Metadata Comparison - ReadMe
         Then The following set of neoDash reports are displayed
             | report |
             | Guide  |
+        And The panel 'Guide' displays 'comparing study metadata'
+        And The panel 'Guide' displays 'Select Studies'

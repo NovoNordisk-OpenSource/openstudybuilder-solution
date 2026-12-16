@@ -19,7 +19,7 @@ const term = (uid, name, order) => ({
   order,
 })
 
-const question = (text) => [{ text_type: 'osb:Question', language: 'en', text }]
+const question = (text) => [{ text_type: 'Question', language: 'en', text }]
 
 function item(uid, version, name, extra = {}) {
   return {
@@ -277,13 +277,28 @@ export const crfHandlers = [
     method: 'POST',
     regex: /^\/odms\/metadata\/xmls\/parse$/,
     respond: ({ clone }) => {
+      // Arrays the parse response schema requires on every form, group and item
+      const odmLists = {
+        translated_texts: [],
+        aliases: [],
+        vendor_elements: [],
+        vendor_attributes: [],
+        vendor_element_attributes: [],
+      }
+      const ref = (uid, mandatory) => ({
+        uid,
+        mandatory,
+        order_number: 1,
+        vendor: { attributes: [] },
+      })
       const fileItem = (oid, name, extra = {}) => ({
-        ref: { mandatory: 'No', order_number: 1 },
-        item: item(oid, 'file', name, { oid, ...extra }),
+        ref: ref(oid, 'No'),
+        item: item(oid, 'file', name, { ...odmLists, oid, ...extra }),
       })
       const forms = [
         {
           form: {
+            ...odmLists,
             uid: 'F.VS',
             version: 'file',
             name: 'Vital Signs',
@@ -291,8 +306,10 @@ export const crfHandlers = [
           },
           groups: [
             {
-              ref: { mandatory: 'Yes', order_number: 1 },
+              ref: ref('IG.VS', 'Yes'),
               group: {
+                ...odmLists,
+                sdtm_domains: [],
                 uid: 'IG.VS',
                 version: 'file',
                 name: 'Vital Signs',

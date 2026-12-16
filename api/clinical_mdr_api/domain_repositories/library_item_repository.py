@@ -33,6 +33,7 @@ from clinical_mdr_api.domain_repositories.models.generic import (
     VersionValue,
 )
 from clinical_mdr_api.domains.syntax_templates.template import InstantiationCountsVO
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemAggregateRootBase,
     LibraryItemMetadataVO,
@@ -44,7 +45,6 @@ from clinical_mdr_api.repositories._utils import (
     cached_skip_on,
     sb_clear_cache,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
 from clinical_mdr_api.utils import convert_to_plain, validate_dict
 from common.config import settings
 from common.exceptions import (
@@ -349,8 +349,11 @@ class LibraryItemRepositoryImplBase(
         changes_possible = self._are_changes_possible(
             versioned_object, previous_versioned_object
         )
-        new_version_needed = self._is_new_version_necessary(versioned_object, value)
-        if (changes_possible and new_version_needed) or force_new_value_node:
+        # Only compare data when changes are possible: the comparison queries the
+        # database, and on approve or inactivate its result would be ignored.
+        if (
+            changes_possible and self._is_new_version_necessary(versioned_object, value)
+        ) or force_new_value_node:
             # Creating nev value object if necessary
             new_value = self._get_or_create_value(
                 root, versioned_object, force_new_value_node
@@ -1082,15 +1085,25 @@ class LibraryItemRepositoryImplBase(
     def _get_value_with_version_number(
         self, root: VersionRoot, version: str, status: LibraryItemStatus | None = None
     ) -> tuple[VersionValue | None, VersionRelationship | None]:
-        matching_value = root.get_value_for_version(version)
-        active_relationship: VersionRelationship | None = None
-        active_value: VersionValue | None = None
-        if matching_value is not None:
-            active_relationship = root.get_relation_for_version(version)
-            active_value = matching_value
-
-        if active_relationship is None:
+        # Same selection as VersionRoot.get_relation_for_version, but through the
+        # repository's relation keys: CT name and attributes roots do not extend
+        # VersionRoot, and some repositories use another HAS_VERSION relation.
+        has_version, *_ = self._get_version_relation_keys(root)
+        matching_values = has_version.match(version=version)
+        if not matching_values:
             return None, None
+        active_value = matching_values[0]
+
+        matching = [
+            rel
+            for rel in has_version.all_relationships(active_value)
+            if rel.version == version
+        ]
+        without_end = [rel for rel in matching if rel.end_date is None]
+        if without_end:
+            active_relationship = max(without_end, key=lambda rel: rel.start_date)
+        else:
+            active_relationship = max(matching, key=lambda rel: rel.end_date)
 
         if status is not None and active_relationship.status != status.value:
             return None, None
@@ -1306,7 +1319,7 @@ class LibraryItemRepositoryImplBase(
             WITH otr
             MATCH (otr)-[v:HAS_VERSION]->()
             WHERE v.end_date IS NULL
-            SET v.end_date = datetime(apoc.date.toISO8601(datetime().epochSeconds, 's'))
+            SET v.end_date = datetime.fromepoch(datetime().epochSeconds, 0)
             """,
             {"uid": uid},
         )
@@ -2129,7 +2142,7 @@ class LibraryItemRepositoryImplBase(
                         params[param_variable] = value
                         fields_generic.append(f"""
 CASE
-    WHEN apoc.meta.cypher.isType({cypher_name}, "STRING") THEN toLower(toString({cypher_name})) {operator} toLower(toString(${param_variable}))
+    WHEN {cypher_name} IS :: STRING NOT NULL THEN toLower(toString({cypher_name})) {operator} toLower(toString(${param_variable}))
     ELSE {cypher_name} {operator} ${param_variable}
 END
 """)
@@ -2182,7 +2195,7 @@ END
                         params[param_variable] = value
                         fields_non_generic.append(f"""
 CASE
-    WHEN apoc.meta.cypher.isType({mapping[filter_name]}, "STRING") THEN toLower(toString({mapping[filter_name]})) {operator} toLower(toString(${param_variable}))
+    WHEN {mapping[filter_name]} IS :: STRING NOT NULL THEN toLower(toString({mapping[filter_name]})) {operator} toLower(toString(${param_variable}))
     ELSE {mapping[filter_name]} {operator} ${param_variable}
 END
 """)
@@ -2912,16 +2925,17 @@ END
                             }], ['major_version', 'minor_version', 'start_date']))
                     }
                     ] as activity_groupings,
-                    apoc.coll.toSet(apoc.coll.sort([(library:Library)-[:CONTAINS_CONCEPT]->(root)-[:HAS_VERSION]->(:ActivityValue)
+                    coll.distinct(coll.sort([(library:Library)-[:CONTAINS_CONCEPT]->(root)-[:HAS_VERSION]->(:ActivityValue)
                         <-[:HAS_SELECTED_ACTIVITY]-(sa:StudyActivity)<-[:HAS_STUDY_ACTIVITY]-(study_value:StudyValue)
                         WHERE library.name="Requested" AND NOT (sa)-[:BEFORE]-() AND NOT (sa)--(:Delete) |
-                        COALESCE(study_value.study_id_prefix, '') + "-" + COALESCE(study_value.study_number, '') +
-                        CASE
-                            WHEN study_value.study_subpart_acronym IS NOT NULL
-                                AND study_value.study_subpart_acronym <> ''
-                            THEN "-" + study_value.study_subpart_acronym
-                            ELSE ""
-                        END])) AS used_by_studies
+                        s"{COALESCE(study_value.study_id_prefix, '')}-{COALESCE(study_value.study_number, '')}{
+                            CASE
+                                WHEN study_value.study_subpart_acronym IS NOT NULL
+                                    AND study_value.study_subpart_acronym <> ''
+                                THEN '-' + study_value.study_subpart_acronym
+                                ELSE ''
+                            END
+                        }"])) AS used_by_studies
                 RETURN activity_groupings, used_by_studies
             }
         """
@@ -2941,7 +2955,7 @@ END
         match_stmt = """
             CALL(root) {
                 WITH *,
-                apoc.coll.toSet([(root)-[:LATEST]->(concept_value)<-[:HAS_SELECTED_SUBGROUP]-(activity_grouping:ActivityGrouping)-[:HAS_SELECTED_GROUP]->(activity_group_value:ActivityGroupValue)<-[has_version:HAS_VERSION]-
+                coll.distinct([(root)-[:LATEST]->(concept_value)<-[:HAS_SELECTED_SUBGROUP]-(activity_grouping:ActivityGrouping)-[:HAS_SELECTED_GROUP]->(activity_group_value:ActivityGroupValue)<-[has_version:HAS_VERSION]-
                     (activity_group_root:ActivityGroupRoot) |
                     {
                         uid:activity_group_root.uid,

@@ -6,191 +6,223 @@
     :help-items="helpItems"
     :form-observer-getter="getObserver"
     :edit-data="editData"
+    single-step-stepper
     help-text=""
     custom-actions
     @close="close"
   >
-    <template #[`step.method`]>
+    <template #[`step.branches`]>
       <div class="label mb-4">
-        {{ $t('StudyBranchArms.select_method') }}
+        {{ $t('StudyBranchArms.set_branches_for_study') }}
       </div>
-      <v-radio-group v-model="creationMethod">
-        <v-radio
-          :label="$t('StudyBranchArms.create_from_scratch')"
-          :value="methods.SCRATCH"
-          data-cy="create-from-scratch"
-        />
-        <v-radio
-          :label="$t('StudyBranchArms.select_from_studies')"
-          :value="methods.SELECT"
-          data-cy="select-from-studies"
-        />
-      </v-radio-group>
-      <v-form ref="selectStudyForm">
-        <v-row v-if="creationMethod === methods.SELECT">
-          <v-col cols="6">
-            <StudySelectorField
-              v-model="selectedSourceStudy"
-              :data="studies"
-              :loading="studiesLoading"
-            />
-          </v-col>
-        </v-row>
-      </v-form>
-    </template>
-    <template #[`step.details`]>
-      <v-form ref="observer">
-        <v-row>
-          <v-col cols="12">
-            <v-autocomplete
-              v-model="form.arm_uid"
-              :label="$t('StudyBranchArms.study_arm')"
-              data-cy="study-arm"
-              :items="arms"
-              item-title="name"
-              item-value="arm_uid"
-              :rules="[formRules.required]"
-              clearable
-              :disabled="isEdit"
-              class="required"
-            />
-          </v-col>
-        </v-row>
-        <v-row>
-          <v-col cols="12">
-            <v-text-field
-              v-model="form.name"
-              :label="$t('StudyBranchArms.branch_arm_name')"
-              data-cy="study-branch-arm-name"
-              :rules="[formRules.required, formRules.max(form.name, 200)]"
-              clearable
-              class="required"
-            />
-          </v-col>
-        </v-row>
-        <v-row>
-          <v-col cols="12">
-            <v-text-field
-              v-model="form.short_name"
-              :label="$t('StudyBranchArms.branch_arm_short_name')"
-              data-cy="study-branch-arm-short-name"
-              :rules="[formRules.required, formRules.max(form.short_name, 20)]"
-              clearable
-              class="required"
-            />
-          </v-col>
-        </v-row>
-        <v-row>
-          <v-col cols="12">
-            <v-text-field
-              v-model="form.randomization_group"
-              :label="$t('StudyBranchArms.randomisation_group')"
-              data-cy="study-branch-arm-randomisation-group"
-              clearable
-              :rules="[formRules.max(form.randomization_group, 20)]"
-              @blur="enableBranchCode"
-            />
-          </v-col>
-        </v-row>
-        <v-row>
-          <v-col cols="12">
-            <v-text-field
-              v-model="form.code"
-              :label="$t('StudyBranchArms.code')"
-              data-cy="study-branch-arm-code"
-              :rules="codeRules"
-              clearable
-              :disabled="!branchCodeEnable && !isEdit"
-            />
-          </v-col>
-        </v-row>
-        <v-row>
-          <v-col cols="12">
-            <v-text-field
-              v-model="form.number_of_subjects"
-              :disabled="!form.arm_uid"
-              :label="$t('StudyBranchArms.nuber_of_subjects')"
-              data-cy="study-branch-arm-planned-number-of-subjects"
-              :rules="[
-                formRules.min_value(form.number_of_subjects, 1),
-                numberOfSubjectsMaxValueRule(
-                  form.number_of_subjects,
-                  findMaxNuberOfSubjects()
-                ),
-              ]"
-              type="number"
-              clearable
-            />
-          </v-col>
-        </v-row>
-        <v-row>
-          <v-col cols="12">
-            <v-text-field
-              v-model="form.description"
-              :label="$t('_global.description')"
-              data-cy="study-branch-arm-description"
-              clearable
-            />
-          </v-col>
-        </v-row>
-      </v-form>
-    </template>
-    <template #[`step.selectBranches`]>
-      <div class="label mb-4">
-        {{ $t('StudyBranchArms.selected_branches') }}
+      <!-- Kept outside branchesForm: these fields only feed the rows below and
+           must not take part in the step validation -->
+      <div class="text-body-large font-weight-bold text-nnTrueBlue mb-2">
+        {{ $t('StudyBranchArms.select_from_studies') }}
       </div>
-      <v-data-table
-        data-cy="selected-branches-table"
-        :headers="selectedBranchHeaders"
-        :items="selectedBranches"
-      >
-        <template #[`item.actions`]="{ item }">
-          <v-btn
-            icon="mdi-delete-outline"
-            color="red"
-            variant="text"
-            data-cy="remove-selected-branch"
-            @click="unselectBranch(item)"
+      <v-row style="max-width: 80%" class="mb-2">
+        <v-col cols="4">
+          <StudySelectorField
+            v-model="selectedSourceStudy"
+            data-cy="source-study"
+            :data="studies"
+            :loading="studiesLoading"
+            bg-color="white"
+            color="nnBaseBlue"
+            base-color="nnBaseBlue"
+            hide-details
           />
-        </template>
-      </v-data-table>
-    </template>
-    <template #[`step.selectBranches.after`]>
-      <p class="text-grey text-body-large font-weight-bold mb-0 ml-3">
-        {{ $t('StudyBranchArms.copy_instructions') }}
-      </p>
-      <v-col cols="12" class="pt-0 mt-0">
-        <v-data-table
-          data-cy="source-branches-table"
-          :headers="sourceBranchHeaders"
-          :items="sourceStudyBranches"
-          :loading="sourceBranchesLoading"
+        </v-col>
+        <v-col cols="6">
+          <v-autocomplete
+            v-model="pickedSourceBranches"
+            data-cy="source-branch-arms"
+            :label="$t('StudyBranchArms.source_branches')"
+            :items="sourceStudyBranches"
+            item-title="name"
+            item-value="branch_arm_uid"
+            :item-props="getSourceBranchProps"
+            :loading="sourceBranchesLoading"
+            :disabled="!selectedSourceStudy || sourceBranchesLoading"
+            :no-data-text="
+              sourceStudyBranches.length
+                ? undefined
+                : $t('StudyBranchArms.no_branches_in_study')
+            "
+            bg-color="white"
+            color="nnBaseBlue"
+            base-color="nnBaseBlue"
+            return-object
+            multiple
+            chips
+            closable-chips
+            clearable
+            hide-details
+          />
+        </v-col>
+        <v-col cols="2" class="d-flex align-center">
+          <v-btn
+            class="secondary-btn text-none"
+            data-cy="add-source-branch-arms"
+            variant="outlined"
+            prepend-icon="mdi-plus"
+            rounded="xl"
+            :disabled="!pickedSourceBranches.length"
+            @click="addSourceBranches"
+          >
+            {{ $t('_global.add') }}
+          </v-btn>
+        </v-col>
+      </v-row>
+      <v-divider class="my-4" />
+      <v-form ref="branchesForm">
+        <div class="text-body-large font-weight-bold text-nnTrueBlue mb-2">
+          {{ $t('_global.create_new') }}
+        </div>
+        <v-btn
+          class="secondary-btn text-none mb-4"
+          data-cy="branch-arm-push"
+          variant="outlined"
+          prepend-icon="mdi-plus"
+          rounded="xl"
+          @click="rows.unshift({})"
         >
-          <template #[`header.actions`]>
-            <v-checkbox
-              v-model="selectAllSourceBranches"
-              :title="$t('_global.select_all')"
-              :disabled="!sourceStudyBranches.length"
-              density="compact"
-              hide-details
-              data-cy="select-all-source-branches"
-              @update:model-value="toggleSelectAllSourceBranches"
-            />
-          </template>
-          <template #[`item.actions`]="{ item }">
-            <v-btn
-              :data-cy="$t('StudySelectionTable.copy_item')"
-              icon="mdi-content-copy"
-              size="small"
-              variant="text"
-              :color="isBranchSelected(item) ? '' : 'primary'"
-              :disabled="isBranchSelected(item)"
-              :title="$t('StudySelectionTable.copy_item')"
-              @click="selectBranch(item)"
-            />
-          </template>
-        </v-data-table>
-      </v-col>
+          {{ $t('StudyBranchArms.add_branch') }}
+        </v-btn>
+        <v-sheet
+          v-for="(row, index) in rows"
+          :key="getRowKey(row)"
+          color="nnLightBlue100"
+          rounded="xl"
+          style="max-width: 80%"
+          class="mb-4 px-4 py-4"
+          border="sm"
+        >
+          <v-row>
+            <v-col cols="4">
+              <v-autocomplete
+                v-model="row.arm_uid"
+                :label="$t('StudyBranchArms.study_arm')"
+                data-cy="study-arm"
+                :items="arms"
+                item-title="name"
+                item-value="arm_uid"
+                :rules="[formRules.required]"
+                bg-color="white"
+                color="nnBaseBlue"
+                base-color="nnBaseBlue"
+                clearable
+                class="required"
+              />
+            </v-col>
+            <v-col cols="4">
+              <v-text-field
+                v-model="row.name"
+                :label="$t('StudyBranchArms.branch_arm_name')"
+                data-cy="study-branch-arm-name"
+                :rules="[
+                  formRules.required,
+                  (value) => formRules.max(value, 200),
+                ]"
+                bg-color="white"
+                color="nnBaseBlue"
+                base-color="nnBaseBlue"
+                clearable
+                class="required"
+              />
+            </v-col>
+            <v-col cols="3">
+              <v-text-field
+                v-model="row.short_name"
+                :label="$t('StudyBranchArms.branch_arm_short_name')"
+                data-cy="study-branch-arm-short-name"
+                :rules="[
+                  formRules.required,
+                  (value) => formRules.max(value, 20),
+                ]"
+                bg-color="white"
+                color="nnBaseBlue"
+                base-color="nnBaseBlue"
+                clearable
+                class="required"
+              />
+            </v-col>
+            <v-col cols="1">
+              <v-btn
+                color="error"
+                data-cy="remove-branch-arm"
+                class="text-none"
+                variant="flat"
+                @click="removeRow(index)"
+              >
+                {{ $t('_global.remove') }}
+              </v-btn>
+            </v-col>
+          </v-row>
+          <v-row>
+            <v-col cols="4">
+              <div style="display: flex">
+                <v-text-field
+                  v-model="row.randomization_group"
+                  :label="$t('StudyBranchArms.randomisation_group')"
+                  data-cy="study-branch-arm-randomisation-group"
+                  :rules="[(value) => formRules.max(value, 20)]"
+                  class="mr-1"
+                  bg-color="white"
+                  color="nnBaseBlue"
+                  base-color="nnBaseBlue"
+                  clearable
+                  @blur="enableRowCode(row)"
+                />
+                <v-text-field
+                  v-model="row.code"
+                  :label="$t('StudyBranchArms.code')"
+                  data-cy="study-branch-arm-code"
+                  :rules="[(value) => formRules.max(value, 20)]"
+                  :disabled="!isRowCodeEnabled(row)"
+                  class="ml-1"
+                  bg-color="white"
+                  color="nnBaseBlue"
+                  base-color="nnBaseBlue"
+                  clearable
+                />
+              </div>
+            </v-col>
+            <v-col cols="4">
+              <v-text-field
+                v-model="row.description"
+                :label="$t('_global.description')"
+                data-cy="study-branch-arm-description"
+                bg-color="white"
+                color="nnBaseBlue"
+                base-color="nnBaseBlue"
+                clearable
+              />
+            </v-col>
+            <v-col cols="3">
+              <v-text-field
+                v-model="row.number_of_subjects"
+                :disabled="!row.arm_uid"
+                :label="$t('StudyBranchArms.nuber_of_subjects')"
+                data-cy="study-branch-arm-planned-number-of-subjects"
+                :rules="[
+                  (value) => formRules.min_value(value, 1),
+                  (value) =>
+                    numberOfSubjectsMaxValueRule(
+                      value,
+                      getArmMaxSubjects(row.arm_uid)
+                    ),
+                ]"
+                type="number"
+                bg-color="white"
+                color="nnBaseBlue"
+                base-color="nnBaseBlue"
+                clearable
+              />
+            </v-col>
+          </v-row>
+        </v-sheet>
+      </v-form>
     </template>
     <template #customActions>
       <v-btn
@@ -206,18 +238,6 @@
       </v-btn>
       <v-spacer />
       <v-btn
-        v-if="stepper && stepper.currentStep > 1"
-        class="secondary-btn"
-        variant="outlined"
-        width="120px"
-        rounded="xl"
-        :loading="loading"
-        data-cy="previous-stepper"
-        @click="previousStep()"
-      >
-        {{ $t('_global.previous') }}
-      </v-btn>
-      <v-btn
         class="mr-2"
         color="secondary"
         variant="flat"
@@ -227,7 +247,7 @@
         :disabled="checkContinueDisabled"
         @click="primaryAction()"
       >
-        {{ continueLabel }}
+        {{ $t('_global.save') }}
       </v-btn>
     </template>
   </HorizontalStepperForm>
@@ -235,19 +255,15 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, reactive, ref, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import armsApi from '@/api/arms'
+import cohortsApi from '@/api/cohorts'
 import study from '@/api/study'
 import HorizontalStepperForm from '@/components/tools/HorizontalStepperForm.vue'
 import StudySelectorField from '@/components/studies/StudySelectorField.vue'
 import ConfirmDialog from '@/components/tools/ConfirmDialog.vue'
 import { useStudiesGeneralStore } from '@/stores/studies-general'
-
-const methods = {
-  SCRATCH: 'scratch',
-  SELECT: 'select',
-}
 
 const { t } = useI18n()
 const formRules = inject('formRules')
@@ -255,10 +271,6 @@ const notificationHub = inject('notificationHub')
 const studiesGeneralStore = useStudiesGeneralStore()
 
 const props = defineProps({
-  editedBranchArm: {
-    type: Object,
-    default: () => ({}),
-  },
   arms: {
     type: Array,
     default: () => [],
@@ -270,139 +282,59 @@ const selectedStudy = studiesGeneralStore.selectedStudy
 
 const stepper = ref()
 const confirm = ref()
-const observer = ref()
-const selectStudyForm = ref()
+const branchesForm = ref()
 
-const form = ref({})
 const editData = ref({})
 const helpItems = ref([])
-const branchCodeEnable = ref(false)
-const codeRules = ref([])
-const selectedArm = ref({})
 const loading = ref(false)
 
-const creationMethod = ref(methods.SCRATCH)
+// The new, unsaved branch arms, created together on save
+const rows = ref([{}])
+const codeEnabledRowKeys = reactive(new Set())
 const studies = ref([])
 const studiesLoading = ref(false)
 const selectedSourceStudy = ref(null)
 const sourceStudyBranches = ref([])
 const sourceBranchesLoading = ref(false)
-const selectedBranches = ref([])
-const selectAllSourceBranches = ref(false)
+const pickedSourceBranches = ref([])
 
-const isEdit = computed(() => Object.keys(props.editedBranchArm).length !== 0)
+const title = t('StudyBranchArms.add_branch')
+const steps = [{ name: 'branches', title }]
 
-const selectedBranchHeaders = [
-  { title: '', key: 'actions', width: '1%' },
-  { title: t('Study.study_id'), key: 'study_id' },
-  { title: t('StudyBranchArms.arm_name'), key: 'arm_name' },
-  { title: t('StudyBranchArms.name'), key: 'name' },
-  { title: t('StudyBranchArms.short_name'), key: 'short_name' },
-]
-const sourceBranchHeaders = selectedBranchHeaders
+const checkContinueDisabled = computed(() => rows.value.length === 0)
 
-const detailsStep = {
-  name: 'details',
-  title: t('StudyBranchArms.branch_details'),
-}
-const methodStep = { name: 'method', title: t('StudyBranchArms.select_method') }
-const selectStep = {
-  name: 'selectBranches',
-  title: t('StudyBranchArms.select_branches'),
-}
-
-const steps = computed(() => {
-  if (isEdit.value) {
-    return [detailsStep]
-  }
-  if (creationMethod.value === methods.SELECT) {
-    return [methodStep, selectStep]
-  }
-  return [methodStep, detailsStep]
+onMounted(() => {
+  // Load the studies branch arms may be copied from (all but the current).
+  studiesLoading.value = true
+  study
+    .getAllList()
+    .then((resp) => {
+      studies.value = resp.data.filter((item) => item.uid !== selectedStudy.uid)
+    })
+    .finally(() => {
+      studiesLoading.value = false
+    })
 })
 
-const currentStepName = computed(() => {
-  const step = stepper.value ? stepper.value.currentStep : 1
-  return steps.value[step - 1] ? steps.value[step - 1].name : ''
-})
-
-const continueLabel = computed(() => {
-  switch (currentStepName.value) {
-    case 'method':
-      return t('_global.continue')
-    default:
-      return t('_global.save')
-  }
-})
-
-const checkContinueDisabled = computed(() => {
-  if (
-    currentStepName.value === 'method' &&
-    creationMethod.value === methods.SELECT &&
-    !selectedSourceStudy.value
-  ) {
-    return true
-  }
-  if (
-    currentStepName.value === 'selectBranches' &&
-    selectedBranches.value.length === 0
-  ) {
-    return true
-  }
-  return false
-})
-
-const title = computed(() =>
-  isEdit.value
-    ? t('StudyBranchArms.edit_branch')
-    : t('StudyBranchArms.add_branch')
-)
-
-onMounted(async () => {
-  if (isEdit.value) {
-    const resp = await armsApi.getStudyBranchArm(
-      selectedStudy.uid,
-      props.editedBranchArm.branch_arm_uid
-    )
-    form.value = JSON.parse(JSON.stringify(resp.data))
-    form.value.arm_uid = resp.data.arm_root.arm_uid
-    editData.value = JSON.parse(JSON.stringify(form.value))
-  } else {
-    // Load the studies a branch arm may be copied from (all but the current).
-    studiesLoading.value = true
-    study
-      .getAllList()
-      .then((resp) => {
-        studies.value = resp.data.filter(
-          (item) => item.uid !== selectedStudy.uid
-        )
-      })
-      .finally(() => {
-        studiesLoading.value = false
-      })
-  }
-})
-
-// Keep the form store (used by the stepper's cancel guard) in sync with edits.
+// Keeps the form store (used by the stepper's cancel guard) in sync with the
+// rows. Blank rows and blank fields are left out, so an untouched form, or one
+// whose input was cleared again, closes without asking.
 watch(
-  form,
+  rows,
   (value) => {
-    if (!isEdit.value) {
-      editData.value = JSON.parse(JSON.stringify(value))
+    editData.value = {
+      rows: value.filter((row) => !isBlankRow(row)).map(getFilledFields),
     }
   },
   { immediate: true, deep: true }
 )
 
-function getObserver(step) {
-  const name = steps.value[step - 1] ? steps.value[step - 1].name : ''
-  if (name === 'method') {
-    return selectStudyForm.value
-  }
-  if (name === 'details') {
-    return observer.value
-  }
-  return undefined
+watch(selectedSourceStudy, () => {
+  loadSourceStudyBranches()
+})
+
+function getObserver() {
+  return branchesForm.value
 }
 
 // This rule is same as max_value generic rule but with custom message
@@ -419,272 +351,268 @@ function numberOfSubjectsMaxValueRule(value, max) {
   return result || t('StudyBranchArms.number_of_subjects_exceeds')
 }
 
-function enableBranchCode() {
-  if (!branchCodeEnable.value) {
-    form.value.code = form.value.randomization_group
-    branchCodeEnable.value = true
-    codeRules.value = [
-      (v) =>
-        (v && v.length <= 20) ||
-        t('_errors.max_length_reached', { length: '20' }),
-    ]
-  }
-}
-
-function findMaxNuberOfSubjects() {
-  selectedArm.value = props.arms.find((e) => e.arm_uid === form.value.arm_uid)
-  return selectedArm.value ? selectedArm.value.number_of_subjects : 0
+function getArmMaxSubjects(armUid) {
+  const arm = props.arms.find((item) => item.arm_uid === armUid)
+  return arm ? arm.number_of_subjects : 0
 }
 
 async function primaryAction() {
   if (!(await stepper.value.validateStepObserver(stepper.value.currentStep))) {
     return
   }
-  if (currentStepName.value === 'method') {
-    if (creationMethod.value === methods.SELECT) {
-      await loadSourceStudyBranches()
-    }
-    stepper.value.currentStep += 1
-    return
+  createBranches()
+}
+
+// New rows are added at the top, so an index would hand every existing row's
+// field state (validation, focus) to its neighbour; key each row by identity.
+// toRaw gives a row the same key before and after it joins the reactive list.
+const rowKeys = new WeakMap()
+let nextRowKey = 0
+function getRowKey(row) {
+  const target = toRaw(row)
+  if (!rowKeys.has(target)) {
+    rowKeys.set(target, nextRowKey++)
   }
-  if (currentStepName.value === 'selectBranches') {
-    createSelectedBranches()
-    return
-  }
-  // details step
-  if (isEdit.value) {
-    edit()
-  } else {
-    create()
+  return rowKeys.get(target)
+}
+
+function isBlankValue(value) {
+  return value === null || value === undefined || value === ''
+}
+
+// A row nobody has filled in, such as the placeholder the form starts with
+function isBlankRow(row) {
+  return Object.values(row).every(isBlankValue)
+}
+
+function getFilledFields(row) {
+  return Object.fromEntries(
+    Object.entries(row).filter(([, value]) => !isBlankValue(value))
+  )
+}
+
+function toNumberOrNull(value) {
+  return isBlankValue(value) ? null : Number(value)
+}
+
+function removeRow(index) {
+  rows.value.splice(index, 1)
+}
+
+// The code stays disabled until leaving the randomisation group pre-fills it
+function enableRowCode(row) {
+  const key = getRowKey(row)
+  if (!codeEnabledRowKeys.has(key)) {
+    row.code = row.randomization_group
+    codeEnabledRowKeys.add(key)
   }
 }
 
-function previousStep() {
-  stepper.value.currentStep -= 1
-}
-
-async function create() {
-  notificationHub.clearErrors()
-  loading.value = true
-
-  let armNumberOfSubjects = 0
-  ;(
-    await armsApi.getAllBranchesForArm(selectedStudy.uid, form.value.arm_uid)
-  ).data.forEach((el) => {
-    armNumberOfSubjects += el.number_of_subjects
-  })
-  if (
-    selectedArm.value.number_of_subjects <
-    parseInt(armNumberOfSubjects, 10) +
-      parseInt(form.value.number_of_subjects, 10)
-  ) {
-    const options = {
-      type: 'warning',
-      cancelLabel: t('_global.cancel'),
-      agreeLabel: t('_global.save_anyway'),
-    }
-    if (
-      !(await confirm.value.open(
-        t('StudyBranchArms.subjects_exceeded'),
-        options
-      ))
-    ) {
-      loading.value = false
-      return
-    }
-  }
-  armsApi
-    .createBranchArm(selectedStudy.uid, form.value)
-    .then(() => {
-      notificationHub.add({ msg: t('StudyBranchArms.branch_created') })
-      close()
-    })
-    .finally(() => {
-      loading.value = false
-    })
-}
-
-async function edit() {
-  notificationHub.clearErrors()
-  loading.value = true
-
-  let armNumberOfSubjects = 0
-  ;(
-    await armsApi.getAllBranchesForArm(selectedStudy.uid, form.value.arm_uid)
-  ).data.forEach((el) => {
-    armNumberOfSubjects +=
-      el.branch_arm_uid === props.editedBranchArm.branch_arm_uid
-        ? 0
-        : el.number_of_subjects
-  })
-  if (
-    selectedArm.value.number_of_subjects <
-    parseInt(armNumberOfSubjects, 10) +
-      parseInt(form.value.number_of_subjects, 10)
-  ) {
-    const options = {
-      type: 'warning',
-      cancelLabel: t('_global.cancel'),
-      agreeLabel: t('_global.save_anyway'),
-    }
-    if (
-      !(await confirm.value.open(
-        t('StudyBranchArms.subjects_exceeded'),
-        options
-      ))
-    ) {
-      loading.value = false
-      return
-    }
-  }
-  armsApi
-    .editBranchArm(
-      selectedStudy.uid,
-      props.editedBranchArm.branch_arm_uid,
-      form.value
-    )
-    .then(() => {
-      notificationHub.add({ msg: t('StudyBranchArms.branch_updated') })
-      close()
-    })
-    .finally(() => {
-      loading.value = false
-    })
+function isRowCodeEnabled(row) {
+  return codeEnabledRowKeys.has(getRowKey(row))
 }
 
 async function loadSourceStudyBranches() {
-  selectedBranches.value = []
+  pickedSourceBranches.value = []
   sourceStudyBranches.value = []
-  selectAllSourceBranches.value = false
-  if (!selectedSourceStudy.value) {
+  const sourceStudy = selectedSourceStudy.value
+  if (!sourceStudy) {
+    sourceBranchesLoading.value = false
     return
   }
-  const studyId =
-    selectedSourceStudy.value.id ??
-    selectedSourceStudy.value.current_metadata?.identification_metadata
-      ?.study_id
+  // page_size 0 returns every branch arm rather than the API's default first
+  // page
+  const params = { study_uid: sourceStudy.uid, page_size: 0 }
   sourceBranchesLoading.value = true
-  await armsApi
-    .getAllBranchArms(selectedSourceStudy.value.uid, {
-      study_uid: selectedSourceStudy.value.uid,
-    })
-    .then((resp) => {
-      sourceStudyBranches.value = resp.data.items.map((branch) => ({
-        ...branch,
-        study_id: studyId,
-        arm_name: branch.arm_root?.name ?? '',
-      }))
-    })
-    .finally(() => {
+  try {
+    const resp = await armsApi.getAllBranchArms(sourceStudy.uid, params)
+    // Drop a late response for a study that is no longer selected
+    if (selectedSourceStudy.value?.uid === sourceStudy.uid) {
+      sourceStudyBranches.value = resp.data.items
+    }
+  } catch (error) {
+    // The error toast is already shown by the API interceptor
+    console.error(error)
+  } finally {
+    if (selectedSourceStudy.value?.uid === sourceStudy.uid) {
       sourceBranchesLoading.value = false
-    })
-}
-
-function isBranchSelected(branch) {
-  return selectedBranches.value.some(
-    (item) => item.branch_arm_uid === branch.branch_arm_uid
-  )
-}
-function selectBranch(branch) {
-  if (!isBranchSelected(branch)) {
-    selectedBranches.value.push(branch)
+    }
   }
 }
-function unselectBranch(branch) {
-  selectedBranches.value = selectedBranches.value.filter(
-    (item) => item.branch_arm_uid !== branch.branch_arm_uid
-  )
-  // Removing an item means the selection is no longer "all".
-  selectAllSourceBranches.value = false
-}
-// "Select all" mirrors every available source branch arm into the selection.
-// When active, createSelectedBranches() copies the whole source study at once.
-function toggleSelectAllSourceBranches(value) {
-  selectedBranches.value = value ? [...sourceStudyBranches.value] : []
-}
 
-// Resolve the arm a copied branch should attach to: reuse a same-named arm
-// already in the current study, otherwise copy the source arm over.
-async function resolveTargetArmUid(sourceArm, armUidMap) {
-  if (!sourceArm) {
+// A copied branch arm is attached to the current study's arm of the same name
+// as its parent arm in the source study, or to none when there is no such arm
+function findCurrentStudyArmUid(sourceArm) {
+  if (!sourceArm?.name) {
     return null
   }
-  if (armUidMap.has(sourceArm.arm_uid)) {
-    return armUidMap.get(sourceArm.arm_uid)
-  }
-  const existing = props.arms.find((arm) => arm.name === sourceArm.name)
-  if (existing) {
-    armUidMap.set(sourceArm.arm_uid, existing.arm_uid)
-    return existing.arm_uid
-  }
-  const { data: fullArm } = await armsApi.getStudyArm(
-    selectedSourceStudy.value.uid,
-    sourceArm.arm_uid
-  )
-  const { data: createdArm } = await armsApi.create(selectedStudy.uid, {
-    arm_type_uid: fullArm.arm_type ? fullArm.arm_type.term_uid : null,
-    name: fullArm.name,
-    short_name: fullArm.short_name,
-    label: fullArm.label,
-    code: fullArm.code,
-    description: fullArm.description,
-    arm_colour: fullArm.arm_colour,
-    randomization_group: fullArm.randomization_group,
-    number_of_subjects: fullArm.number_of_subjects,
-  })
-  armUidMap.set(sourceArm.arm_uid, createdArm.arm_uid)
-  return createdArm.arm_uid
+  const arm = props.arms.find((item) => item.name === sourceArm.name)
+  return arm ? arm.arm_uid : null
 }
 
-async function createSelectedBranches() {
-  if (!selectedBranches.value.length) {
+// A source branch arm counts as already on the list when a row has the same
+// parent arm and the same name or short_name. Such branch arms cannot be
+// picked, to avoid creating duplicates.
+function isBranchOnList(branch) {
+  const armUid = findCurrentStudyArmUid(branch.arm_root)
+  return rows.value.some((row) => {
+    if ((row.arm_uid || null) !== armUid) {
+      return false
+    }
+    return row.name === branch.name || row.short_name === branch.short_name
+  })
+}
+
+function getSourceBranchProps(branch) {
+  return {
+    subtitle: branch.arm_root?.name,
+    disabled: isBranchOnList(branch),
+  }
+}
+
+// Adds the picked branch arms at the top as new, unsaved rows. They are edited
+// like any other row and created by createBranches(). The source study's
+// identifiers are deliberately not copied, and no arm is created: a row whose
+// parent arm has no namesake in this study is left without one, so the
+// required rule makes the user pick it.
+function addSourceBranches() {
+  const newRows = pickedSourceBranches.value
+    // Re-checked here, since a row may have been edited after the pick
+    .filter((branch) => !isBranchOnList(branch))
+    .map((branch) => ({
+      arm_uid: findCurrentStudyArmUid(branch.arm_root),
+      name: branch.name,
+      short_name: branch.short_name,
+      randomization_group: branch.randomization_group,
+      code: branch.code,
+      number_of_subjects: branch.number_of_subjects,
+      description: branch.description,
+    }))
+  // The study stays selected so more of its branch arms can be added
+  pickedSourceBranches.value = []
+  if (!newRows.length) {
     return
   }
+  // A copied row already has its code, so it is editable from the start
+  newRows.forEach((row) => codeEnabledRowKeys.add(getRowKey(row)))
+  rows.value = [...newRows, ...rows.value.filter((row) => !isBlankRow(row))]
+}
+
+function getCreateInput(row) {
+  return {
+    arm_uid: row.arm_uid,
+    name: row.name,
+    short_name: row.short_name,
+    randomization_group: row.randomization_group,
+    code: row.code,
+    number_of_subjects: toNumberOrNull(row.number_of_subjects),
+    description: row.description,
+  }
+}
+
+// One check for the whole list: for each parent arm, the subjects of its
+// existing branch arms plus those of the new rows must not exceed the arm's.
+// Resolves to false when the user declines to save anyway.
+async function confirmSubjectsWithinArms() {
+  const newSubjectsByArm = new Map()
+  for (const row of rows.value) {
+    const subjects = toNumberOrNull(row.number_of_subjects)
+    if (subjects) {
+      newSubjectsByArm.set(
+        row.arm_uid,
+        (newSubjectsByArm.get(row.arm_uid) ?? 0) + subjects
+      )
+    }
+  }
+  const totals = await Promise.all(
+    [...newSubjectsByArm].map(async ([armUid, newSubjects]) => {
+      const resp = await armsApi.getAllBranchesForArm(selectedStudy.uid, armUid)
+      const existingSubjects = resp.data.reduce(
+        (sum, branch) => sum + (Number(branch.number_of_subjects) || 0),
+        0
+      )
+      return { armUid, subjects: existingSubjects + newSubjects }
+    })
+  )
+  const exceeded = totals.some(
+    ({ armUid, subjects }) => Number(getArmMaxSubjects(armUid)) < subjects
+  )
+  if (!exceeded) {
+    return true
+  }
+  const options = {
+    type: 'warning',
+    cancelLabel: t('_global.cancel'),
+    agreeLabel: t('_global.save_anyway'),
+  }
+  return confirm.value.open(t('StudyBranchArms.subjects_exceeded'), options)
+}
+
+// study-branch-arms/batch answers with one entry per operation, in order. For
+// a POST, 201 means created, while 200 means the API skipped the row because
+// its arm already has a branch arm with that name or short name (the entry's
+// notification says which). A row that was not created stays on the list to be
+// fixed, so it is reported like a failure. Returns the rows that were created.
+function getCreatedRows(savedRows, results) {
+  const createdRows = []
+  savedRows.forEach((row, index) => {
+    const result = results?.[index]
+    if (result?.response_code === 201) {
+      createdRows.push(row)
+      if (result.notification) {
+        notificationHub.add({ msg: result.notification, type: 'warning' })
+      }
+      return
+    }
+    notificationHub.add({
+      msg:
+        result?.notification ||
+        result?.content?.message ||
+        t('StudyBranchArms.branch_not_created', { name: row.name }),
+      type: 'error',
+      timeout: 0,
+    })
+  })
+  return createdRows
+}
+
+async function createBranches() {
   notificationHub.clearErrors()
   loading.value = true
   try {
-    // When every available branch arm is selected, let the backend copy the
-    // whole source study (arms included) in a single call.
-    if (selectAllSourceBranches.value) {
-      await armsApi.copyBranchArmsFromStudy(
-        selectedStudy.uid,
-        selectedSourceStudy.value.uid
-      )
-      notificationHub.add({ msg: t('StudyBranchArms.branch_created') })
+    if (!(await confirmSubjectsWithinArms())) {
+      return
+    }
+    // Created top to bottom, in the order shown
+    const savedRows = [...rows.value]
+    const payload = savedRows.map((row) => ({
+      method: 'POST',
+      content: getCreateInput(row),
+    }))
+    const resp = await cohortsApi.branchesBatchActions(
+      selectedStudy.uid,
+      payload
+    )
+    const createdRows = getCreatedRows(savedRows, resp.data)
+    if (createdRows.length) {
+      notificationHub.add({
+        msg:
+          createdRows.length === 1
+            ? t('StudyBranchArms.branch_created')
+            : t('StudyBranchArms.branches_created', {
+                count: createdRows.length,
+              }),
+      })
+    }
+    if (createdRows.length === savedRows.length) {
       close()
       return
     }
-    // Copy the arm each branch arm belongs to (deduplicated within the batch),
-    // then create the branch arms attached to their copied arm.
-    const armUidMap = new Map()
-    for (const branch of selectedBranches.value) {
-      await resolveTargetArmUid(branch.arm_root, armUidMap)
-    }
-    // Create each branch independently and report the per-item outcome so a
-    // single failure neither aborts the others nor masks the error.
-    const results = await Promise.allSettled(
-      selectedBranches.value.map((branch) =>
-        armsApi.createBranchArm(selectedStudy.uid, {
-          arm_uid: armUidMap.get(branch.arm_root?.arm_uid),
-          name: branch.name,
-          short_name: branch.short_name,
-          randomization_group: branch.randomization_group,
-          code: branch.code,
-          number_of_subjects: branch.number_of_subjects,
-          description: branch.description,
-        })
-      )
-    )
-    const failures = results.filter((r) => r.status === 'rejected')
-    const created = results.length - failures.length
-    if (created > 0) {
-      notificationHub.add({
-        msg: t('StudyBranchArms.branches_created', { count: created }),
-      })
-    }
-    if (failures.length === 0) {
-      close()
-    }
+    // The created rows are saved now; the rest stay to be corrected
+    rows.value = rows.value.filter((row) => !createdRows.includes(row))
+  } catch (error) {
+    // The error toast is already shown by the API interceptor
+    console.error(error)
   } finally {
     loading.value = false
   }

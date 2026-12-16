@@ -1,4 +1,4 @@
-@REQ_ID:1070679
+@REQ_ID:novo-osb-urs-sponsor-ct-for-cdisc-ct
 Feature: Library - Code Lists - Sponsor CT Packages
 
     Background: User must be logged in

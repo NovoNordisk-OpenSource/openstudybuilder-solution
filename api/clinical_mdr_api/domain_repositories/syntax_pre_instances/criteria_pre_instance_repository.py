@@ -134,7 +134,7 @@ class CriteriaPreInstanceRepository(
             selected_term_node = CTCodelistAttributesRepository().get_or_create_selected_term(
                 self._get_category(category.term_uid),
                 codelist_submission_value=settings.syntax_criteria_category_cl_submval,
-                catalogue_name=settings.sdtm_ct_catalogue_name,
+                catalogue_name=settings.osb_ct_catalogue_name,
             )
             root.has_category.connect(selected_term_node)
 
@@ -142,7 +142,7 @@ class CriteriaPreInstanceRepository(
             selected_term_node = CTCodelistAttributesRepository().get_or_create_selected_term(
                 self._get_category(sub_category.term_uid),
                 codelist_submission_value=settings.syntax_criteria_sub_category_cl_submval,
-                catalogue_name=settings.sdtm_ct_catalogue_name,
+                catalogue_name=settings.osb_ct_catalogue_name,
             )
             root.has_subcategory.connect(selected_term_node)
 

@@ -52,6 +52,9 @@ export default {
     }
     return repository.get(`${resource}/codelists`, { params })
   },
+  getCodelistsTableSchema() {
+    return repository.get(`${resource}/codelists/table-schema`)
+  },
   getCodelistNames(codelistUid) {
     return repository.get(`${resource}/codelists/${codelistUid}/names`)
   },
@@ -94,6 +97,12 @@ export default {
   },
   updatePairedCodelists(codelistUid, data) {
     return repository.patch(`${resource}/codelists/${codelistUid}/paired`, data)
+  },
+  updateCodelistCatalogues(codelistUid, data) {
+    return repository.patch(
+      `${resource}/codelists/${codelistUid}/catalogues`,
+      data
+    )
   },
   getTermCodelists(termUid) {
     return repository.get(`${resource}/terms/${termUid}/codelists`)

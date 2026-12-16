@@ -391,6 +391,9 @@ def test_flowchart_html(
     if layout in (SoALayout.PROTOCOL, SoALayout.PROTOCOL_LAB_TABLE):
         service.propagate_hidden_rows(soa_table.rows)
         service.remove_hidden_rows(soa_table)
+        # Layout alterations from _flowchart_to_html
+        if layout == SoALayout.PROTOCOL:
+            service.add_protocol_section_column(soa_table)
 
     # Layout alterations from get_study_flowchart_html and get_flowchart_table
     else:

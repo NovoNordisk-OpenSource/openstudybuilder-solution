@@ -9,6 +9,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
+from clinical_mdr_api.tests.fixtures.embeddings import *  # noqa: F403
 from common.auth.dependencies import dummy_access_token_claims, dummy_auth_object
 from common.config import settings
 

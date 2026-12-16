@@ -27,7 +27,7 @@ WORKDIR /app
 # Copy all files from the build context (current directory) into the container's /app directory,
 # owned by the non-root user: uv creates its virtualenv at ./.venv (inside /app), unlike Pipenv
 # which stored venvs outside the project directory, so /app must be writable by $USER.
-COPY ./ ./
+COPY --chown=$USER:$USER ./ ./
 
 # Begin the production stage
 FROM common-stage AS prod-stage
@@ -65,6 +65,20 @@ ARG BUILD_COMMIT
 ENV BUILD_NUMBER="$BUILD_NUMBER" \
     BUILD_BRANCH="$BUILD_BRANCH" \
     BUILD_COMMIT="$BUILD_COMMIT"
+
+# Optionally bake the semantic-search embedding model into the image, so the first request
+# does not have to download it from the Hugging Face Hub. Enable with
+# --build-arg PRELOAD_EMBEDDING_MODEL=true. Keep EMBEDDING_MODEL_NAME equal to the runtime
+# setting (common/config.py), otherwise the baked model is not the one that gets loaded.
+ARG PRELOAD_EMBEDDING_MODEL=false
+ARG EMBEDDING_MODEL_NAME=NeuML/pubmedbert-base-embeddings-matryoshka
+ENV HF_HOME="/home/$USER/.cache/huggingface"
+RUN if [ "$PRELOAD_EMBEDDING_MODEL" = "true" ]; then \
+        echo "Downloading embedding model $EMBEDDING_MODEL_NAME" 1>&2 \
+        && uv run --no-sync python -c \
+            "import os; from sentence_transformers import SentenceTransformer; SentenceTransformer(os.environ['EMBEDDING_MODEL_NAME'])" \
+        ; \
+    fi
 
 # Expose port 8000 for the Uvicorn application
 EXPOSE $UVICORN_PORT

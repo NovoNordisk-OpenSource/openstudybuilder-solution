@@ -414,6 +414,29 @@ class CTCodelistGenericRepository[AggregateRootType](
     @sb_clear_cache(
         caches=["cache_store_item_by_uid", "cache_store_term_by_uid_and_submval"]
     )
+    def set_catalogues(self, codelist_uid: str, catalogue_names: list[str]) -> None:
+        """
+        Make the HAS_CODELIST relationships of the CTCodelistRoot match the given
+        catalogue names: links to other catalogues are removed, missing ones are created.
+        """
+        query = """
+            MATCH (codelist_root:CTCodelistRoot {uid: $codelist_uid})
+            OPTIONAL MATCH (old_catalogue:CTCatalogue)-[old_link:HAS_CODELIST]->(codelist_root)
+            WHERE NOT old_catalogue.name IN $catalogue_names
+            DELETE old_link
+            WITH DISTINCT codelist_root
+            UNWIND $catalogue_names AS catalogue_name
+            MATCH (catalogue:CTCatalogue {name: catalogue_name})
+            MERGE (catalogue)-[:HAS_CODELIST]->(codelist_root)
+        """
+        db.cypher_query(
+            query,
+            {"codelist_uid": codelist_uid, "catalogue_names": catalogue_names},
+        )
+
+    @sb_clear_cache(
+        caches=["cache_store_item_by_uid", "cache_store_term_by_uid_and_submval"]
+    )
     def add_term(
         self,
         codelist_uid: str,

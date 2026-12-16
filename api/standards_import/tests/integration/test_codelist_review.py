@@ -21,7 +21,7 @@ from standards_import.repositories import (
 )
 from standards_import.services import import_service, inconsistency_service
 from standards_import.tests.integration.packages import codelist, package, term
-from standards_import.tests.integration.sponsor_data import add_sponsor_term
+from standards_import.tests.integration.sponsor_data import add_sponsor_term, add_user
 
 FIRST = "2025-09-26"
 SECOND = "2026-03-27"
@@ -137,6 +137,21 @@ class TestDashboard:
         assert dashboard.review.reviewed == 0
         assert dashboard.review.stale == 0
 
+    def test_review_progress_per_catalogue_counts_a_shared_codelist_on_each(
+        self, release
+    ):
+        import_first(release)
+        bring_in_second(release)
+        release.review(SECOND, "C3")
+
+        dashboard = release.dashboard(SECOND)
+
+        # C1 ships in both catalogues, C3 only in SDTM.
+        assert [
+            (stats.catalogue, stats.in_scope, stats.reviewed, stats.not_reviewed)
+            for stats in dashboard.catalogue_review
+        ] == [("SDTM CT", 2, 1, 1), ("SEND CT", 1, 0, 1)]
+
 
 class TestCodelistList:
     def test_in_scope_excludes_a_codelist_nothing_changed_on(self, release):
@@ -242,6 +257,22 @@ class TestCodelistDetail:
 
         assert release.codelist(SECOND, "C2").changes == []
 
+    def test_a_codelist_lists_the_sponsor_terms_mdr_holds_in_it(self, release):
+        import_first(release)
+        bring_in_second(release)
+        add_user("alice", "Alice Archer")
+        add_sponsor_term("C1", "SPONSOR1", "Widget", "WIDGET", author="alice")
+
+        with_terms = release.codelist(SECOND, "C1")
+        without_terms = release.codelist(SECOND, "C2")
+
+        assert [
+            (t.concept_id, t.name, t.submission_value, t.last_changed_by)
+            for t in with_terms.sponsor_terms
+        ] == [("SPONSOR1", "Widget", "WIDGET", "Alice Archer")]
+        assert with_terms.sponsor_terms[0].last_changed_at is not None
+        assert without_terms.sponsor_terms == []
+
     def test_an_unchanged_codelist_still_reports_its_current_attributes(self, release):
         import_first(release)
         bring_in_second(release)
@@ -320,9 +351,12 @@ class TestCodelistDetail:
             release.dashboard("2099-01-01")
 
 
-def drop_one_of_two_memberships(release):
+def drop_one_of_two_memberships(release, change_first_codelist=False):
     """T5 sits in both C1 and C2 in MDR, then only in C1 — the release changes which
-    codelists hold it without dropping it, the case `DELETED` must not swallow."""
+    codelists hold it without dropping it, the case `DELETED` must not swallow.
+
+    C1 itself is untouched unless `change_first_codelist` adds a new term to it, which
+    is what makes it something that can be marked reviewed."""
 
     release.upload(
         package(
@@ -344,12 +378,64 @@ def drop_one_of_two_memberships(release):
             "SDTM CT",
             SECOND,
             [
-                codelist("C1", "Test Codelist", "TESTCL", terms=[term("T5", "E")]),
+                codelist(
+                    "C1",
+                    "Test Codelist",
+                    "TESTCL",
+                    terms=[term("T5", "E")]
+                    + ([term("T6", "F")] if change_first_codelist else []),
+                ),
                 codelist("C2", "Stable Codelist", "STBL", terms=[]),
             ],
         )
     )
     return release.analyse(SECOND)
+
+
+class TestNothingToReview:
+    def test_an_untouched_codelist_has_nothing_to_review_and_cannot_be_marked(
+        self, release
+    ):
+        import_first(release)
+        bring_in_second(release)
+
+        assert release.codelist(SECOND, "C2").review.status.value == (
+            "NOTHING_TO_REVIEW"
+        )
+        with pytest.raises(ValidationException, match="nothing to review"):
+            release.review(SECOND, "C2")
+
+    def test_a_changed_codelist_is_still_up_for_review(self, release):
+        import_first(release)
+        bring_in_second(release)
+
+        assert release.codelist(SECOND, "C3").review.status.value == "NOT_REVIEWED"
+
+
+class TestCatalogueFilter:
+    def test_codelists_are_narrowed_to_the_ones_the_catalogue_ships(self, release):
+        import_first(release)
+        bring_in_second(release)
+
+        def ids(catalogue):
+            page = release.codelists(
+                SECOND, show="all", catalogue=catalogue, page_size=0
+            )
+            return {row.codelist_id for row in page.items}
+
+        assert ids("SDTM CT") == {"C1", "C2", "C3"}
+        assert ids("SEND CT") == {"C1"}
+
+    def test_terms_follow_their_codelists_the_dropped_one_included(self, release):
+        """T10 is only in C3, which SEND does not ship; T2 has left C1 but still
+        counts under both catalogues that ship it."""
+
+        import_first(release)
+        bring_in_second(release)
+
+        page = release.terms(SECOND, catalogue="SEND CT", page_size=0)
+
+        assert {row.concept_id for row in page.items} == {"T1", "T2", "T4"}
 
 
 class TestReleaseTerms:
@@ -472,7 +558,7 @@ class TestReleaseTerms:
         """There is no per-term mark to set — marking C1 is what makes its terms read
         reviewed, and a term in an unmarked codelist stays `NOT_REVIEWED`."""
 
-        drop_one_of_two_memberships(release)
+        drop_one_of_two_memberships(release, change_first_codelist=True)
         for item in release.findings(SECOND, status="OPEN"):
             release.resolve(item.uid, strategy="IGNORE")
 

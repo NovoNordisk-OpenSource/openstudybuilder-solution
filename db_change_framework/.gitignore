@@ -1,0 +1,24 @@
+# Local env
+.env
+.venv/
+venv/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+src/*.egg-info/
+
+# Test / coverage output
+.pytest_cache/
+test_coverage/
+reports/
+.coverage
+htmlcov/
+
+# Change-log output produced by running batches/tests
+correction_change_logs/
+
+# Python bytecode
+__pycache__/
+*.py[cod]

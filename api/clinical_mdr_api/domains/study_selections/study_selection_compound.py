@@ -5,7 +5,7 @@ from typing import Any, Self
 
 from clinical_mdr_api.domains.concepts.medicinal_product import MedicinalProductAR
 from clinical_mdr_api.domains.controlled_terminologies.utils import CtTermInfo
-from clinical_mdr_api.services.user_info import UserInfoService
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.utils import normalize_string
 from common import exceptions
 

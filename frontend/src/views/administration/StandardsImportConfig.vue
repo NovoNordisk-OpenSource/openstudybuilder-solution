@@ -82,6 +82,10 @@
           </template>
           <template #bottom></template>
         </v-data-table>
+
+        <v-divider class="my-6" />
+
+        <ResolutionRulesTable class="mx-4 mb-4" />
       </v-card-text>
     </v-card>
   </div>
@@ -91,6 +95,7 @@
 import { inject, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import configApi from '@/api/standardsImport/config'
+import ResolutionRulesTable from '@/components/library/standardsImport/ResolutionRulesTable.vue'
 
 const { t } = useI18n()
 const notificationHub = inject('notificationHub')

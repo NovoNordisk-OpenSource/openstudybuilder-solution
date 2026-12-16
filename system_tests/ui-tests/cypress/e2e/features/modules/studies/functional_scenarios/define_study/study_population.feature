@@ -1,4 +1,4 @@
-@REQ_ID:1074255
+@REQ_ID:novo-osb-urs-study-population
 Feature: Studies - Define Study - Study Population
 
     Background: User is logged in and study has been selected

@@ -156,6 +156,11 @@ class SponsorModelSchemaInterpreter:
             parsed = None
         return cls(schema_version, library_name, parsed)
 
+    @staticmethod
+    def evict_cached(library_name: str, schema_version: int) -> None:
+        """Forget a cached interpreter, e.g. after its schema's publishing was rolled back."""
+        _INTERPRETER_CACHE.pop((library_name, schema_version), None)
+
     @classmethod
     def for_schema_string(
         cls,

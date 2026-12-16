@@ -1,4 +1,4 @@
-@REQ_ID:1074260
+@REQ_ID:novo-osb-urs-study-data-specification
 Feature: Maintaining Study Operational SOA in OpenStudyBuilder API
 
     Background: Test user must be able to call the OpenStudyBuilder API and test data exist

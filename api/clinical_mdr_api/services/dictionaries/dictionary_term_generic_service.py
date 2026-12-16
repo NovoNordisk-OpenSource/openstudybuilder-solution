@@ -16,6 +16,12 @@ from clinical_mdr_api.models.dictionaries.dictionary_term import (
     DictionaryTerm,
     DictionaryTermVersion,
 )
+from clinical_mdr_api.models.table_schema import (
+    SearchMode,
+    TableSchema,
+    build_table_schema,
+    resolve_search_fields,
+)
 from clinical_mdr_api.models.utils import GenericFilteringReturn
 from clinical_mdr_api.repositories._utils import FilterOperator
 from clinical_mdr_api.services._meta_repository import MetaRepository
@@ -99,6 +105,12 @@ class DictionaryTermGenericService(ABC):
         )
         return item
 
+    @staticmethod
+    def get_table_schema() -> TableSchema:
+        return build_table_schema(
+            DictionaryTerm, search_modes=(SearchMode.CONTAINS, SearchMode.WORD)
+        )
+
     @db.transaction
     def get_all_dictionary_terms(
         self,
@@ -109,7 +121,24 @@ class DictionaryTermGenericService(ABC):
         filter_by: dict[str, dict[str, Any]] | None = None,
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
+        search: str | None = None,
+        search_fields: str | None = None,
+        search_mode: SearchMode = SearchMode.CONTAINS,
     ) -> GenericFilteringReturn[DictionaryTerm]:
+        """
+        Returns the terms of a dictionary codelist matching the filters and the search.
+
+        :param search: If provided, only the terms found by the search are returned.
+        :param search_fields: Comma-separated keys of the fields to search, among those the schema
+            of the listing allows for the search mode. By default the fields searched by default.
+        :param search_mode: How to search: `contains` (case-insensitive substring) or `word` (whole words only).
+        """
+        fields: list[str] = []
+        if search:
+            fields = resolve_search_fields(
+                self.get_table_schema(), search_mode, search_fields
+            )
+
         item_ars, total = self.repository.find_all(
             codelist_uid=codelist_uid,
             sort_by=sort_by,
@@ -118,6 +147,9 @@ class DictionaryTermGenericService(ABC):
             page_number=page_number,
             page_size=page_size,
             total_count=total_count,
+            search_term=search,
+            search_fields=fields,
+            search_whole_words=search_mode == SearchMode.WORD,
         )
 
         items = [

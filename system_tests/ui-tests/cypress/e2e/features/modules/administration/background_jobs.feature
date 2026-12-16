@@ -1,4 +1,4 @@
-@REQ_ID:2866954
+@REQ_ID:novo-osb-nfr-system-configuration
 Feature: Administration - Background Jobs
 
     Background: User is logged in

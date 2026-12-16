@@ -8,10 +8,14 @@ from clinical_mdr_api.domains.biomedical_concepts.activity_instance_class import
     ActivityInstanceClassAR,
 )
 from clinical_mdr_api.domains.biomedical_concepts.activity_item_class import (
+    ActivityInstanceClassActivityItemClassRelVO,
     ActivityItemClassAR,
 )
 from clinical_mdr_api.domains.concepts.activities.activity import ActivityGroupingVO
-from clinical_mdr_api.domains.concepts.activities.activity_item import ActivityItemVO
+from clinical_mdr_api.domains.concepts.activities.activity_item import (
+    ActivityItemVO,
+    has_overlapping_sdtmig_ranges,
+)
 from clinical_mdr_api.domains.concepts.concept_base import ConceptARBase, ConceptVO
 from clinical_mdr_api.domains.enums import LibraryItemStatus, ObjectAction
 from clinical_mdr_api.domains.versioned_object_aggregate import (
@@ -59,6 +63,14 @@ class ActivityInstanceAttributesVO(ConceptVO):
     activity_instance_class_uid: str
     activity_instance_class_name: str | None
     activity_items: list[ActivityItemVO]
+    default_number_of_decimals: int | None = None
+    adam_param: str | None = None
+    adam_conv_unit_param_code: str | None = None
+    adam_conv_unit_param: str | None = None
+    conv_unit_topic_code: str | None = None
+    derivation_specification: str | None = None
+    derivation_data_model_catalogue: str | None = None
+    derived_from_activity_instance_uids: list[str] | None = None
 
     @classmethod
     def from_repository_values(
@@ -82,6 +94,14 @@ class ActivityInstanceAttributesVO(ConceptVO):
         activity_instance_class_uid: str,
         activity_instance_class_name: str | None,
         activity_items: list[ActivityItemVO],
+        default_number_of_decimals: int | None = None,
+        adam_param: str | None = None,
+        adam_conv_unit_param_code: str | None = None,
+        adam_conv_unit_param: str | None = None,
+        conv_unit_topic_code: str | None = None,
+        derivation_specification: str | None = None,
+        derivation_data_model_catalogue: str | None = None,
+        derived_from_activity_instance_uids: list[str] | None = None,
     ) -> Self:
         return cls(
             nci_concept_id=nci_concept_id,
@@ -103,6 +123,14 @@ class ActivityInstanceAttributesVO(ConceptVO):
             is_legacy_usage=is_legacy_usage,
             is_derived=is_derived,
             legacy_description=legacy_description,
+            default_number_of_decimals=default_number_of_decimals,
+            adam_param=adam_param,
+            adam_conv_unit_param_code=adam_conv_unit_param_code,
+            adam_conv_unit_param=adam_conv_unit_param,
+            conv_unit_topic_code=conv_unit_topic_code,
+            derivation_specification=derivation_specification,
+            derivation_data_model_catalogue=derivation_data_model_catalogue,
+            derived_from_activity_instance_uids=derived_from_activity_instance_uids,
             activity_items=activity_items if activity_items is not None else [],
         )
 
@@ -217,7 +245,7 @@ class ActivityInstanceAttributesVO(ConceptVO):
             BusinessLogicException.raise_if(
                 activity_item_class is not None
                 and activity_item_class.name == settings.domain_activity_item_class_name
-                and len(activity_item.ct_terms) > 1,
+                and has_overlapping_sdtmig_ranges(activity_item.ct_terms),
                 msg="An Activity Item of the 'domain' Activity Item Class must not be linked to more than one CT Term.",
             )
             for unit in activity_item.unit_definitions:
@@ -231,7 +259,7 @@ class ActivityInstanceAttributesVO(ConceptVO):
                     msg="An ActivityItem with 'is_activity_instance_id_specific' set to true must not have a ct_codelist.",
                 )
                 BusinessLogicException.raise_if(
-                    len(activity_item.ct_terms) > 1,
+                    has_overlapping_sdtmig_ranges(activity_item.ct_terms),
                     msg="An ActivityItem with 'is_activity_instance_id_specific' set to true must not have more than one ct_term.",
                 )
                 BusinessLogicException.raise_if(
@@ -249,11 +277,17 @@ class ActivityInstanceAttributesVO(ConceptVO):
 
         # Validate that all mandatory Activity Item Classes for the selected
         # Activity Instance Class are present in the create input just if strict_mode is True
+        # A derived instance is only bound by the mandatory classes flagged for derivation
+        def is_required(rel: ActivityInstanceClassActivityItemClassRelVO) -> bool:
+            return rel.mandatory and (
+                rel.is_for_derived if self.is_derived else rel.is_for_collected
+            )
+
         if strict_mode:
             required_item_class_uids = {
                 rel.uid
                 for rel in activity_instance_class.activity_instance_class_vo.activity_item_classes
-                if rel.mandatory
+                if is_required(rel)
             }
             selected_item_class_uids = {
                 activity_item.activity_item_class_uid
@@ -304,7 +338,7 @@ class ActivityInstanceAttributesVO(ConceptVO):
                     parent_required_item_class_uids = {
                         rel.uid
                         for rel in parent_class.activity_instance_class_vo.activity_item_classes
-                        if rel.mandatory
+                        if is_required(rel)
                     }
                     # Check that parent mandatory items are selected with CT terms or unit definitions
                     # (i.e., they exist in activity_items AND have CT terms or unit definitions)
@@ -516,6 +550,14 @@ class ActivityInstanceVO(ConceptVO):
         activity_instance_class_name: str | None,
         activity_items: list[ActivityItemVO],
         activity_name: str | None = None,
+        default_number_of_decimals: int | None = None,
+        adam_param: str | None = None,
+        adam_conv_unit_param_code: str | None = None,
+        adam_conv_unit_param: str | None = None,
+        conv_unit_topic_code: str | None = None,
+        derivation_specification: str | None = None,
+        derivation_data_model_catalogue: str | None = None,
+        derived_from_activity_instance_uids: list[str] | None = None,
     ) -> Self:
         attributes_vo = ActivityInstanceAttributesVO.from_repository_values(
             nci_concept_id=nci_concept_id,
@@ -534,6 +576,14 @@ class ActivityInstanceVO(ConceptVO):
             is_legacy_usage=is_legacy_usage,
             is_derived=is_derived,
             legacy_description=legacy_description,
+            default_number_of_decimals=default_number_of_decimals,
+            adam_param=adam_param,
+            adam_conv_unit_param_code=adam_conv_unit_param_code,
+            adam_conv_unit_param=adam_conv_unit_param,
+            conv_unit_topic_code=conv_unit_topic_code,
+            derivation_specification=derivation_specification,
+            derivation_data_model_catalogue=derivation_data_model_catalogue,
+            derived_from_activity_instance_uids=derived_from_activity_instance_uids,
             activity_instance_class_uid=activity_instance_class_uid,
             activity_instance_class_name=activity_instance_class_name,
             activity_items=activity_items if activity_items is not None else [],

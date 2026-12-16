@@ -20,6 +20,7 @@ from common.auth import rbac
 from common.auth.dependencies import security
 from common.config import settings
 from common.models.error import ErrorResponse
+from common.models.iso_dates import ISO_8601_DATETIME
 
 # Prefixed with "/listings"
 router = APIRouter()
@@ -142,6 +143,7 @@ def get_all_activities_report(
     request: Request,  # request is actually required by the allow_exports decorator
     at_specified_date_time: Annotated[
         datetime | None,
+        ISO_8601_DATETIME,
         Query(
             description="Optional parameter to specify the retrieve the status of the MDR at a specific timepoint, "
             "ISO Format with timezone, compatible with Neo4j e.g. 2021-01-01T09:00:00Z",

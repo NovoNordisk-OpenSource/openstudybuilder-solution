@@ -2,12 +2,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Self
 
-from clinical_mdr_api.domain_repositories.models._utils import convert_to_datetime
 from clinical_mdr_api.domains.controlled_terminologies.ct_term_name import (
     TSParameterCardinality,
     TSParameterRequiredLevel,
 )
 from clinical_mdr_api.domains.versioned_object_aggregate import LibraryItemStatus
+from common.utils import convert_to_datetime
 
 
 @dataclass(frozen=True)

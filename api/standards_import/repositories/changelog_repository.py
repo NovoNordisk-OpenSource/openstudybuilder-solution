@@ -245,6 +245,38 @@ def get_changelog_for_codelist(
     )
 
 
+def get_changelog_subjects(
+    session: StagingSession, package_date: str
+) -> dict[str, set[str]]:
+    """What a release's changelog is about, in one read, for the review lists.
+
+    `concept_ids` are the `nci_code`s of the entries that carry one: a term, or a
+    codelist that was named by its own code. `codelist_short_names` are those of the
+    entries with no code at all, which is what marks an entry as being about its whole
+    codelist. Which row an entry belongs on is then a lookup, not a query per row.
+
+    Read live, not kept in the review snapshot: a changelog is uploaded independently of
+    the analysis, and nothing it does clears the snapshot.
+    """
+
+    records = run_query(
+        session,
+        """
+        MATCH (:EffectiveDateImport {effective_date: $package_date})
+              -[:HAS_CHANGELOG_ENTRY]->(e:ChangelogEntry)
+        RETURN COLLECT(DISTINCT e.nci_code) AS concept_ids,
+               COLLECT(DISTINCT CASE WHEN e.nci_code IS NULL
+                                     THEN e.codelist_short_name END) AS codelist_short_names
+        """,
+        parameters={"package_date": package_date},
+    )
+    record = records[0] if records else {}
+    return {
+        "concept_ids": set(record.get("concept_ids") or []),
+        "codelist_short_names": set(record.get("codelist_short_names") or []),
+    }
+
+
 def get_changelog_for_term(
     session: StagingSession, package_date: str, concept_id: str
 ) -> list[dict[str, Any]]:

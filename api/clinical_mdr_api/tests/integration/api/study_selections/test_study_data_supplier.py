@@ -83,14 +83,14 @@ def test_data(api_client):
         extensible=True,
         approve=True,
         submission_value="DATA_SUPPLIER_TYPE",
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
     )
     supplier_type = TestUtils.create_ct_term(
         codelist_uid=supplier_type_codelist.codelist_uid,
         sponsor_preferred_name_sentence_case="type",
         sponsor_preferred_name="Type",
         order=1,
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
         effective_date=datetime(2020, 3, 25, tzinfo=UTC),
         approve=True,
     )
@@ -99,7 +99,7 @@ def test_data(api_client):
         sponsor_preferred_name_sentence_case="type2",
         sponsor_preferred_name="Type2",
         order=2,
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
         effective_date=datetime(2020, 3, 25, tzinfo=UTC),
         approve=True,
     )
@@ -494,7 +494,7 @@ def test_get_audit_trail_of_specific_study_data_supplier_of_specific_study(api_c
 
 
 def test_update_data_supplier_of_specific_study(api_client):
-    response = api_client.put(
+    response = api_client.patch(
         f"studies/{study.uid}/study-data-suppliers/StudyDataSupplier_000001",
         json={
             "data_supplier_uid": data_suppliers[1].uid,
@@ -563,7 +563,7 @@ def test_create_data_supplier_with_blinded_flag(api_client):
 def test_update_blinded_flag_via_put(api_client):
     """Test that blinded flag is saved when updating a supplier via PUT"""
     # First ensure StudyDataSupplier_000001 exists and set blinded=True
-    response = api_client.put(
+    response = api_client.patch(
         f"studies/{study.uid}/study-data-suppliers/StudyDataSupplier_000001",
         json={
             "data_supplier_uid": data_suppliers[1].uid,
@@ -578,7 +578,7 @@ def test_update_blinded_flag_via_put(api_client):
     assert rs["change_type"] == "Edit"
 
     # Now set it back to False
-    response = api_client.put(
+    response = api_client.patch(
         f"studies/{study.uid}/study-data-suppliers/StudyDataSupplier_000001",
         json={
             "data_supplier_uid": data_suppliers[1].uid,
@@ -944,7 +944,7 @@ def test_study_data_supplier_type_version_selecting_ct_package(api_client):
         == supplier_type.sponsor_preferred_name
     )
 
-    response = api_client.put(
+    response = api_client.patch(
         f"/studies/{study.uid}/study-data-suppliers/{study_selection_uid_study_standard_test}",
         json={
             "data_supplier_uid": data_suppliers[1].uid,
@@ -1047,3 +1047,334 @@ def test_reordering_after_deleting_data_supplier_of_specific_study(api_client):
     assert rs["items"][2]["study_data_supplier_uid"] == "StudyDataSupplier_000005"
     assert rs["items"][2]["study_data_supplier_order"] == 3
     assert rs["items"][2]["change_type"] == "Edit"
+
+
+def test_audit_trail_and_blinded_flag_are_kept_on_edit_and_reorder(api_client):
+    response = api_client.get(f"studies/{study.uid}/study-data-suppliers")
+    assert_response_status_code(response, 200)
+    before = {
+        item["study_data_supplier_uid"]: item for item in response.json()["items"]
+    }
+    first, second = response.json()["items"][:2]
+    uid = first["study_data_supplier_uid"]
+
+    response = api_client.patch(
+        f"studies/{study.uid}/study-data-suppliers/{uid}",
+        json={
+            "data_supplier_uid": first["data_supplier_uid"],
+            "study_data_supplier_type_uid": first["study_data_supplier_type"][
+                "term_uid"
+            ],
+            "blinded": True,
+        },
+    )
+    assert_response_status_code(response, 200)
+    assert response.json()["blinded"] is True
+
+    response = api_client.patch(
+        f"studies/{study.uid}/study-data-suppliers/{uid}/order",
+        json={"new_order": second["study_data_supplier_order"]},
+    )
+    assert_response_status_code(response, 200)
+    assert response.json()["blinded"] is True
+    assert response.json()["study_data_supplier_order"] == 2
+
+    response = api_client.get(f"studies/{study.uid}/study-data-suppliers")
+    assert_response_status_code(response, 200)
+    after = {item["study_data_supplier_uid"]: item for item in response.json()["items"]}
+    assert after[uid]["blinded"] is True
+    assert after[uid]["study_data_supplier_type"] == first["study_data_supplier_type"]
+    # The shifted selection keeps its flag and type
+    shifted = after[second["study_data_supplier_uid"]]
+    assert shifted["blinded"] == second["blinded"]
+    assert shifted["study_data_supplier_type"] == second["study_data_supplier_type"]
+    assert shifted["study_data_supplier_order"] == 1
+    assert before.keys() == after.keys()
+
+    response = api_client.get(
+        f"studies/{study.uid}/study-data-suppliers/{uid}/audit-trail"
+    )
+    assert_response_status_code(response, 200)
+    # The query returns one row per CT package of the study, so rows repeat
+    versions = list(
+        dict.fromkeys(
+            (
+                item["end_date"],
+                item["blinded"],
+                item["study_data_supplier_order"],
+                item["change_type"],
+            )
+            for item in response.json()
+        )
+    )
+    # Newest first: every superseded version is closed, only the latest is open
+    assert versions[0] == (None, True, second["study_data_supplier_order"], "Edit")
+    assert all(version[0] is not None for version in versions[1:])
+    assert versions[1][1:] == (True, first["study_data_supplier_order"], "Edit")
+
+
+def test_duplicate_and_unknown_data_suppliers_are_rejected(
+    api_client,
+):
+    url = f"studies/{study.uid}/study-data-suppliers"
+    response = api_client.get(url)
+    assert_response_status_code(response, 200)
+    existing = {
+        item["study_data_supplier_uid"]: item for item in response.json()["items"]
+    }
+
+    response = api_client.post(
+        url, json={"data_supplier_uid": "DataSupplier_NonExistent"}
+    )
+    assert_response_status_code(response, 400)
+
+    # Same library supplier and type as an existing selection, type omitted
+    duplicate = next(iter(existing.values()))
+    response = api_client.post(
+        url,
+        json={
+            "data_supplier_uid": duplicate["data_supplier_uid"],
+            "study_data_supplier_type_uid": duplicate["study_data_supplier_type"][
+                "term_uid"
+            ],
+        },
+    )
+    assert_response_status_code(response, 400)
+
+
+def test_unknown_type_is_rejected(api_client):
+    response = api_client.get(f"studies/{study.uid}/study-data-suppliers")
+    item = response.json()["items"][0]
+    response = api_client.patch(
+        f"studies/{study.uid}/study-data-suppliers/{item['study_data_supplier_uid']}",
+        json={
+            "data_supplier_uid": item["data_supplier_uid"],
+            "study_data_supplier_type_uid": "CTTerm_NonExistent",
+        },
+    )
+    assert_response_status_code(response, 404)
+
+
+def test_sync_without_changes_does_not_add_audit_entries(api_client):
+    url = f"studies/{study.uid}/study-data-suppliers"
+
+    def audit_entries():
+        response = api_client.get(f"{url}/audit-trail")
+        assert_response_status_code(response, 200)
+        return {
+            (i["study_data_supplier_uid"], i["start_date"], i["change_type"])
+            for i in response.json()
+        }
+
+    items = api_client.get(url).json()["items"]
+    entries = audit_entries()
+    response = api_client.put(
+        f"{url}/sync",
+        json={
+            "suppliers": [
+                {
+                    "data_supplier_uid": i["data_supplier_uid"],
+                    "study_data_supplier_type_uid": i["study_data_supplier_type"][
+                        "term_uid"
+                    ],
+                }
+                for i in items
+            ]
+        },
+    )
+    assert_response_status_code(response, 200)
+    assert audit_entries() == entries
+
+
+def test_changing_type_via_put_replaces_the_type_link(api_client):
+    url = f"studies/{study.uid}/study-data-suppliers"
+    items = api_client.get(url).json()["items"]
+    taken = {
+        (i["data_supplier_uid"], i["study_data_supplier_type"]["term_uid"])
+        for i in items
+    }
+    item, new_type = next(
+        (i, t)
+        for i in items
+        for t in (supplier_type, supplier_type2)
+        if (i["data_supplier_uid"], t.term_uid) not in taken
+    )
+    uid = item["study_data_supplier_uid"]
+    response = api_client.patch(
+        f"{url}/{uid}",
+        json={
+            "data_supplier_uid": item["data_supplier_uid"],
+            "study_data_supplier_type_uid": new_type.term_uid,
+        },
+    )
+    assert_response_status_code(response, 200)
+    assert response.json()["study_data_supplier_type"]["term_uid"] == new_type.term_uid
+    # exactly one type link on the current version
+    rs, _ = db.cypher_query(
+        """
+        MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(:StudyValue)
+        -[:HAS_STUDY_DATA_SUPPLIER]->(s:StudyDataSupplier {uid: $uid})
+        RETURN size([(s)-[:HAS_STUDY_DATA_SUPPLIER_TYPE]->() | 1]),
+               size([(s)-[:HAS_DATA_SUPPLIER]->() | 1])
+        """,
+        {"study_uid": study.uid, "uid": uid},
+    )
+    assert rs == [[1, 1]]
+
+
+def graph_violations(study_uid: str) -> list[str]:
+    def q(query: str) -> list[list[Any]]:
+        return db.cypher_query(query, {"study_uid": study_uid})[0]
+
+    found: list[str] = []
+    checks = {
+        "node without exactly one AFTER action": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:AUDIT_TRAIL]->(a:StudyAction)-[:AFTER]->(n:StudyDataSupplier)
+            WITH n, count(DISTINCT a) AS c WHERE c <> 1 RETURN n.uid""",
+        "action without exactly one AUDIT_TRAIL": """
+            MATCH (a:StudyAction)-[:AFTER|BEFORE]->(n:StudyDataSupplier)
+            WHERE EXISTS { MATCH (:StudyRoot {uid: $study_uid})-[:AUDIT_TRAIL]->(a) }
+            AND COUNT { (:StudyRoot)-[:AUDIT_TRAIL]->(a) } <> 1 RETURN n.uid""",
+        "Create with BEFORE or Edit/Delete without exactly one BEFORE": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:AUDIT_TRAIL]->(a:StudyAction)-[:AFTER]->(n:StudyDataSupplier)
+            WITH a, n, COUNT { (a)-[:BEFORE]->() } AS b
+            WHERE (a:Create AND b <> 0) OR ((a:Edit OR a:Delete) AND b <> 1) RETURN n.uid""",
+        "BEFORE and AFTER nodes have different uid": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:AUDIT_TRAIL]->(a:StudyAction)-[:BEFORE]->(b:StudyDataSupplier)
+            MATCH (a)-[:AFTER]->(n:StudyDataSupplier) WHERE b.uid <> n.uid RETURN n.uid""",
+        "version has more than one successor": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:AUDIT_TRAIL]->(a:StudyAction)-[:BEFORE]->(b:StudyDataSupplier)
+            WITH b, count(DISTINCT a) AS c WHERE c > 1 RETURN b.uid""",
+        "uid without exactly one head (live node or tombstone)": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:AUDIT_TRAIL]->(:StudyAction)-[:AFTER]->(n:StudyDataSupplier)
+            WHERE NOT EXISTS { MATCH (n)<-[:BEFORE]-() }
+            WITH n.uid AS uid, count(n) AS heads WHERE heads <> 1 RETURN uid""",
+        "superseded node still linked from the latest StudyValue": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(sv:StudyValue)-[:HAS_STUDY_DATA_SUPPLIER]->(n:StudyDataSupplier)
+            WHERE EXISTS { MATCH (n)<-[:BEFORE]-() } RETURN n.uid""",
+        "tombstone linked from the latest StudyValue": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(:StudyValue)-[:HAS_STUDY_DATA_SUPPLIER]->(n:StudyDataSupplier)
+            WHERE EXISTS { MATCH (n)<-[:AFTER]-(:Delete) } RETURN n.uid""",
+        "live node without exactly one supplier value/type/study link": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(:StudyValue)-[:HAS_STUDY_DATA_SUPPLIER]->(n:StudyDataSupplier)
+            WHERE COUNT { (n)-[:HAS_DATA_SUPPLIER]->(:DataSupplierValue) } <> 1
+            OR COUNT { (n)-[:HAS_STUDY_DATA_SUPPLIER_TYPE]->(:CTTermContext) } <> 1
+            OR COUNT { (:StudyValue)-[:HAS_STUDY_DATA_SUPPLIER]->(n) WHERE true } < 1
+            RETURN n.uid""",
+        "head tombstone lost supplier value or type": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:AUDIT_TRAIL]->(:Delete)-[:AFTER]->(n:StudyDataSupplier)
+            WHERE NOT EXISTS { MATCH (n)-[:HAS_DATA_SUPPLIER]->(:DataSupplierValue) }
+            OR NOT EXISTS { MATCH (n)-[:HAS_STUDY_DATA_SUPPLIER_TYPE]->(:CTTermContext) } RETURN n.uid""",
+        "live node with unset accepted_version, order or invalid order": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(:StudyValue)-[:HAS_STUDY_DATA_SUPPLIER]->(n:StudyDataSupplier)
+            WHERE n.accepted_version IS NULL OR n.order IS NULL OR n.order < 1 RETURN n.uid""",
+        "activity instance of the latest value points at a non-live node": """
+            MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(sv:StudyValue)-[:HAS_STUDY_ACTIVITY_INSTANCE]->(i)-[:HAS_STUDY_DATA_SUPPLIER]->(n:StudyDataSupplier)
+            WHERE NOT EXISTS { MATCH (sv)-[:HAS_STUDY_DATA_SUPPLIER]->(n) } RETURN n.uid""",
+        "orphan StudyAction node": """
+            MATCH (a:StudyAction)-[:AFTER|BEFORE]->(n:StudyDataSupplier)
+            WHERE NOT EXISTS { MATCH (:StudyRoot)-[:AUDIT_TRAIL]->(a) } RETURN n.uid""",
+    }
+    for name, query in checks.items():
+        rows = q(query)
+        if rows:
+            found.append(f"{name}: {sorted({r[0] for r in rows})}")
+
+    live = q("""
+        MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(:StudyValue)-[:HAS_STUDY_DATA_SUPPLIER]->(n:StudyDataSupplier)
+        OPTIONAL MATCH (n)-[:HAS_DATA_SUPPLIER]->(:DataSupplierValue)<-[:LATEST]-(r:DataSupplierRoot)
+        OPTIONAL MATCH (n)-[:HAS_STUDY_DATA_SUPPLIER_TYPE]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(t:CTTermRoot)
+        RETURN n.uid, n.order, r.uid, t.uid ORDER BY n.order""")
+    if [r[1] for r in live] != list(range(1, len(live) + 1)):
+        found.append(f"live orders are not contiguous: {[r[1] for r in live]}")
+    if len({(r[2], r[3]) for r in live}) != len(live):
+        found.append(f"duplicate live supplier/type pairs: {live}")
+    if any(r[2] is None for r in live):
+        found.append("live node does not point at the LATEST supplier value")
+    return found
+
+
+def test_graph_is_consistent_after_all_scenarios(api_client):
+    url = f"studies/{study.uid}/study-data-suppliers"
+
+    def verify(step: str):
+        assert graph_violations(study.uid) == [], step
+
+    verify("initial state of the shared study")
+    response = api_client.put(f"{url}/sync", json={"suppliers": []})
+    assert_response_status_code(response, 200)
+    verify("after emptying the study")
+
+    # Create with and without explicit type, same supplier twice with different types
+    created = []
+    for payload in (
+        {"data_supplier_uid": data_suppliers[0].uid},
+        {
+            "data_supplier_uid": data_suppliers[1].uid,
+            "study_data_supplier_type_uid": supplier_type2.term_uid,
+            "blinded": True,
+        },
+        {
+            "data_supplier_uid": data_suppliers[0].uid,
+            "study_data_supplier_type_uid": supplier_type2.term_uid,
+        },
+    ):
+        response = api_client.post(url, json=payload)
+        assert_response_status_code(response, 201)
+        created.append(response.json()["study_data_supplier_uid"])
+        verify("after create")
+
+    # Edit: blinded only, then supplier+type change (refresh branch), repeated edits
+    items = {
+        i["study_data_supplier_uid"]: i for i in api_client.get(url).json()["items"]
+    }
+    first = items[created[0]]
+    for payload in (
+        {"data_supplier_uid": first["data_supplier_uid"], "blinded": False},
+        {
+            "data_supplier_uid": data_suppliers[1].uid,
+            "study_data_supplier_type_uid": supplier_type.term_uid,
+            "blinded": True,
+        },
+        {"data_supplier_uid": data_suppliers[1].uid, "blinded": False},
+    ):
+        response = api_client.patch(f"{url}/{created[0]}", json=payload)
+        assert_response_status_code(response, 200)
+        verify("after edit")
+
+    # Reorder: to the front, to the end, back
+    count = len(api_client.get(url).json()["items"])
+    for new_order in (1, count, 1):
+        response = api_client.patch(
+            f"{url}/{created[1]}/order", json={"new_order": new_order}
+        )
+        assert_response_status_code(response, 200)
+        verify(f"after reorder to {new_order}")
+
+    # Delete from the middle, the first and the last
+    for index in (1, 0, -1):
+        uid = api_client.get(url).json()["items"][index]["study_data_supplier_uid"]
+        response = api_client.delete(f"{url}/{uid}")
+        assert_response_status_code(response, 204)
+        verify("after delete")
+
+    # Sync: add, change blinded, remove, repeat unchanged
+    current = [
+        {
+            "data_supplier_uid": i["data_supplier_uid"],
+            "study_data_supplier_type_uid": i["study_data_supplier_type"]["term_uid"],
+        }
+        for i in api_client.get(url).json()["items"]
+    ]
+    desired = [
+        {**current[0], "blinded": True} if current else None,
+        {
+            "data_supplier_uid": data_suppliers[0].uid,
+            "study_data_supplier_type_uid": supplier_type2.term_uid,
+        },
+    ]
+    desired = [d for d in desired if d]
+    for payload in (desired, desired, [desired[-1]], []):
+        response = api_client.put(f"{url}/sync", json={"suppliers": payload})
+        assert_response_status_code(response, 200)
+        verify("after sync")

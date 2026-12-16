@@ -4,6 +4,7 @@ from typing import Any
 
 from neomodel import db
 
+from clinical_mdr_api.domain_repositories._utils.transactions import ensure_transaction
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_codelist_attributes_repository import (
     CTCodelistAttributesRepository,
 )
@@ -45,7 +46,6 @@ from clinical_mdr_api.models.odms.item import (
     OdmItemCodelist,
     OdmItemParentGroup,
 )
-from clinical_mdr_api.services._utils import ensure_transaction
 from clinical_mdr_api.utils import db_result_to_list
 from common.config import settings
 from common.exceptions import NotFoundException
@@ -74,10 +74,11 @@ class ItemRepository(OdmGenericRepository[OdmItemAR]):
 
                 CALL (aiv) {{
                     MATCH (aiv)-[:CONTAINS_ACTIVITY_ITEM]->(domain_ai:ActivityItem)<-[:HAS_ACTIVITY_ITEM]-(:ActivityItemClassRoot)-[:LATEST]->(:ActivityItemClassValue {{name: "domain"}})
-                    MATCH (domain_ai)-[:HAS_CT_TERM]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(ctr:CTTermRoot)
+                    MATCH (domain_ai)-[domain_ct_term_rel:HAS_CT_TERM]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(ctr:CTTermRoot)
                     <-[:HAS_TERM_ROOT]-(cct:CTCodelistTerm)-[:HAS_TERM]-(:CTCodelistRoot)-[:HAS_ATTRIBUTES_ROOT]->(:CTCodelistAttributesRoot)
                     -[:LATEST]->(ctcav:CTCodelistAttributesValue {{submission_value: "{settings.stdm_domain_cl_submval}"}})
                     MATCH (ctr)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[:LATEST]->(ctnv:CTTermNameValue)
+                    WHERE domain_ct_term_rel.to_sdtmig_version IS NULL
                     RETURN COLLECT(DISTINCT {{
                         submission_value: cct.submission_value,
                         name: ctnv.name
@@ -486,10 +487,11 @@ class ItemRepository(OdmGenericRepository[OdmItemAR]):
                 CALL (aiv) {{
                     MATCH (aiv)-[:CONTAINS_ACTIVITY_ITEM]->(domain_ai:ActivityItem)<-[:HAS_ACTIVITY_ITEM]-(:ActivityItemClassRoot)-[:LATEST]->(:ActivityItemClassValue {{name: "domain"}})
                     MATCH (domain_ai)<-[:HAS_ACTIVITY_ITEM]-(:ActivityItemClassRoot)-[:LATEST]->(:ActivityItemClassValue {{name: "domain"}})
-                    MATCH (domain_ai)-[:HAS_CT_TERM]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(ctr:CTTermRoot)
+                    MATCH (domain_ai)-[domain_ct_term_rel:HAS_CT_TERM]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(ctr:CTTermRoot)
                     <-[:HAS_TERM_ROOT]-(cct:CTCodelistTerm)-[:HAS_TERM]-(:CTCodelistRoot)-[:HAS_ATTRIBUTES_ROOT]->(:CTCodelistAttributesRoot)
                     -[:LATEST]->(ctcav:CTCodelistAttributesValue {{submission_value: "{settings.stdm_domain_cl_submval}"}})
                     MATCH (ctr)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[:LATEST]->(ctnv:CTTermNameValue)
+                    WHERE domain_ct_term_rel.to_sdtmig_version IS NULL
                     RETURN COLLECT(DISTINCT {{
                         submission_value: cct.submission_value,
                         name: ctnv.name
@@ -554,11 +556,11 @@ class ItemRepository(OdmGenericRepository[OdmItemAR]):
             """
             + """
             WITH *,
-            apoc.coll.toSet([unit_definition in unit_definitions | unit_definition.uid]) AS unit_definition_uids,
-            apoc.coll.toSet([term in terms | term.uid]) AS term_uids,
-            apoc.coll.toSet([vendor_element in vendor_elements | vendor_element.uid]) AS vendor_element_uids,
-            apoc.coll.toSet([vendor_attribute in vendor_attributes | vendor_attribute.uid]) AS vendor_attribute_uids,
-            apoc.coll.toSet([vendor_element_attribute in vendor_element_attributes | vendor_element_attribute.uid]) AS vendor_element_attribute_uids
+            coll.distinct([unit_definition in unit_definitions | unit_definition.uid]) AS unit_definition_uids,
+            coll.distinct([term in terms | term.uid]) AS term_uids,
+            coll.distinct([vendor_element in vendor_elements | vendor_element.uid]) AS vendor_element_uids,
+            coll.distinct([vendor_attribute in vendor_attributes | vendor_attribute.uid]) AS vendor_attribute_uids,
+            coll.distinct([vendor_element_attribute in vendor_element_attributes | vendor_element_attribute.uid]) AS vendor_element_attribute_uids
             """
         )
 

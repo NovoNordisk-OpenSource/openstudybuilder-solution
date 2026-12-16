@@ -70,8 +70,7 @@ def get_study_interventions_docx(
     study_uid: Annotated[str, StudyUID],
 ) -> StreamingResponse:
     StudyService().check_if_study_exists(study_uid)
-    docx = StudyInterventionsService().get_docx(study_uid)
-    stream = docx.get_document_stream()
+    stream = StudyInterventionsService().get_docx(study_uid)
     size = stream.seek(0, os.SEEK_END)
     stream.seek(0)
     return StreamingResponse(

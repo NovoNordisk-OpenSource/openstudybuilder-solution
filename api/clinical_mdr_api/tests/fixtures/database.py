@@ -197,6 +197,10 @@ def temp_database_populated(request, temp_database: str) -> TempDatabasePopulate
             name=settings.adam_ct_catalogue_name
         ).save().contains_catalogue.connect(cdisc)
 
+        CTCatalogue(
+            name=settings.osb_ct_catalogue_name
+        ).save().contains_catalogue.connect(cdisc)
+
     unit_dimensions = []
     unit_dimension_codelist = TestUtils.create_ct_codelist(
         name="Unit Dimension",
@@ -204,7 +208,7 @@ def temp_database_populated(request, temp_database: str) -> TempDatabasePopulate
         extensible=True,
         approve=True,
         submission_value="UNITDIM",
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
     )
     unit_dimension_term = TestUtils.create_ct_term(
         codelist_uid=unit_dimension_codelist.codelist_uid,
@@ -220,7 +224,7 @@ def temp_database_populated(request, temp_database: str) -> TempDatabasePopulate
         extensible=True,
         approve=True,
         submission_value="UNITSUBS",
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
     )
     unit_subset_term = TestUtils.create_ct_term(
         codelist_uid=unit_subset_codelist.codelist_uid,

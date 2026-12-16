@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+  applyColumnOrder,
+  isReorderable,
   mergeLayoutForSave,
   normalizeLayoutEntry,
+  resolveColumnOrder,
   resolveVisibleKeys,
 } from '../../src/stores/column-layout.js'
 
@@ -161,4 +164,154 @@ test('save upgrades a legacy array entry', () => {
       known: ['name', 'gone', 'status', 'note'],
     }
   )
+})
+
+test('column order falls back to the header order when nothing was saved', () => {
+  assert.deepEqual(resolveColumnOrder(undefined, headers), headers)
+  assert.deepEqual(resolveColumnOrder([], headers), headers)
+})
+
+test('column order follows the saved order and drops keys the table lost', () => {
+  assert.deepEqual(resolveColumnOrder(['note', 'gone', 'name'], headers), [
+    'note',
+    'name',
+    'status',
+  ])
+})
+
+test('a column added after the order was saved lands after its predecessor', () => {
+  assert.deepEqual(
+    resolveColumnOrder(
+      ['note', 'name', 'status'],
+      ['name', 'owner', 'status', 'note']
+    ),
+    ['note', 'name', 'owner', 'status']
+  )
+  assert.deepEqual(
+    resolveColumnOrder(['note', 'name'], ['owner', 'name', 'note']),
+    ['owner', 'note', 'name']
+  )
+})
+
+test('applying an order moves reorderable headers and pins the others', () => {
+  const pinned = [
+    { key: 'actions', title: '' },
+    { key: 'name', title: 'Name', fixed: true },
+    { key: 'status', title: 'Status' },
+    { key: 'note', title: 'Note' },
+    { key: 'owner', title: 'Owner' },
+  ]
+  const result = applyColumnOrder(pinned, ['owner', 'name', 'note', 'status'])
+  assert.deepEqual(
+    result.map((header) => header.key),
+    ['actions', 'name', 'owner', 'note', 'status']
+  )
+  assert.equal(result[0], pinned[0])
+  assert.equal(result[2], pinned[4])
+})
+
+test('a titled actions column keeps its slot, as the table pins it', () => {
+  const titled = [
+    { key: 'name', title: 'Name' },
+    { key: 'status', title: 'Status' },
+    { key: 'actions', title: 'Actions' },
+  ]
+  assert.equal(isReorderable(titled[2]), false)
+  const result = applyColumnOrder(titled, ['actions', 'status', 'name'])
+  assert.deepEqual(
+    result.map((header) => header.key),
+    ['status', 'name', 'actions']
+  )
+})
+
+test('applying no order leaves the headers untouched', () => {
+  const list = [{ key: 'a', title: 'A' }]
+  assert.equal(applyColumnOrder(list, null), list)
+  assert.equal(applyColumnOrder(list, []), list)
+})
+
+test('normalize keeps a recorded order and drops invalid or repeated keys', () => {
+  assert.deepEqual(
+    normalizeLayoutEntry({
+      visible: ['a'],
+      known: ['a'],
+      order: ['b', 'a', 'b', 3, null],
+    }),
+    { visible: ['a'], known: ['a'], order: ['b', 'a'] }
+  )
+})
+
+test('save records the order the user chose', () => {
+  assert.deepEqual(
+    mergeLayoutForSave(undefined, ['note', 'name'], headers, [
+      'note',
+      'status',
+      'name',
+    ]),
+    {
+      visible: ['note', 'name'],
+      known: headers,
+      order: ['note', 'status', 'name'],
+    }
+  )
+})
+
+test('save without an order keeps the one saved earlier', () => {
+  const previous = { visible: headers, known: headers, order: ['note', 'name'] }
+  assert.deepEqual(mergeLayoutForSave(previous, headers, headers).order, [
+    'note',
+    'name',
+  ])
+})
+
+test('save leaves the order out for a user who never reordered', () => {
+  assert.equal(
+    'order' in mergeLayoutForSave(undefined, headers, headers),
+    false
+  )
+})
+
+test('an order survives an edit-mode header swap and reload', () => {
+  const normal = ['name', 'status', 'note']
+  const edit = ['name', 'action']
+  let stored = mergeLayoutForSave(undefined, normal, normal, [
+    'note',
+    'status',
+    'name',
+  ])
+  stored = mergeLayoutForSave(
+    stored,
+    edit,
+    edit,
+    resolveColumnOrder(stored.order, edit)
+  )
+  assert.deepEqual(resolveColumnOrder(stored.order, normal), [
+    'note',
+    'status',
+    'name',
+  ])
+})
+
+test('reordering a header set with a new key leaves the other set as it was', () => {
+  const first = ['a', 'b', 'c']
+  const second = ['a', 'x']
+  let stored = mergeLayoutForSave(undefined, first, first, first)
+
+  stored = mergeLayoutForSave(stored, second, second, ['x', 'a'])
+  assert.deepEqual(resolveColumnOrder(stored.order, first), ['a', 'b', 'c'])
+  assert.deepEqual(resolveColumnOrder(stored.order, second), ['x', 'a'])
+
+  stored = mergeLayoutForSave(stored, second, second, ['a', 'x'])
+  assert.deepEqual(resolveColumnOrder(stored.order, first), ['a', 'b', 'c'])
+  assert.deepEqual(resolveColumnOrder(stored.order, second), ['a', 'x'])
+})
+
+test('a reordered header set still moves the keys it shares with the other set', () => {
+  const first = ['a', 'b', 'c']
+  const second = ['a', 'c', 'x']
+  let stored = mergeLayoutForSave(undefined, first, first, first)
+
+  stored = mergeLayoutForSave(stored, second, second, ['x', 'c', 'a'])
+  assert.deepEqual(resolveColumnOrder(stored.order, second), ['x', 'c', 'a'])
+  assert.deepEqual(resolveColumnOrder(stored.order, first), ['c', 'b', 'a'])
 })

@@ -134,7 +134,7 @@ Then('Activity is found in table', () => cy.contains('table[aria-label="SoA tabl
 
 Then('{int} Activity that exchanged the placeholder is found in table', (index) => cy.contains('table[aria-label="SoA table"] .bg-white', exchangedActivities[index - 1]).should('exist'))
 
-When('User search for non-existing activity', () => cy.contains('.v-input__control', 'Search').type('xxx'))
+When('User search for activity with name {string}', (name) => cy.contains('.v-input__control', 'Search').type(name))
 
 When('User search for {int} activity on the list', (index) => cy.contains('.v-input__control', 'Search').type(activity_list[index]))
 

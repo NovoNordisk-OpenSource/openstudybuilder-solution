@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../helpers/test.js'
 import { setupConsoleSpy } from '../helpers/consoleSpy.js'
 import { seedDemoAuth } from '../helpers/seedAuth.js'
 
@@ -55,6 +55,7 @@ const DEEP_LINK_CASES = [
   },
   { path: '/library/terms', trail: ['Library', 'Code Lists', 'Terms'] },
   { path: '/library/snomed', trail: ['Library', 'Dictionaries', 'SNOMED'] },
+  { path: '/library/meddra', trail: ['Library', 'Dictionaries', 'MedDRA'] },
   { path: '/library/medrt', trail: ['Library', 'Dictionaries', 'MED-RT'] },
   { path: '/library/unii', trail: ['Library', 'Dictionaries', 'UNII'] },
   { path: '/library/ucum', trail: ['Library', 'Dictionaries', 'UCUM'] },
@@ -112,7 +113,7 @@ const DEEP_LINK_CASES = [
       'Library',
       'Syntax Templates',
       'Criteria',
-      'CT Codelist Term A',
+      'CT Codelist Term List Item A',
       'Parent',
     ],
   },
@@ -122,7 +123,7 @@ const DEEP_LINK_CASES = [
       'Library',
       'Syntax Templates',
       'Footnotes',
-      'CT Codelist Term A',
+      'CT Codelist Term List Item A',
       'Parent',
     ],
   },
@@ -146,7 +147,7 @@ const DEEP_LINK_CASES = [
       'Library',
       'Template Instantiations',
       'Criteria',
-      'CT Codelist Term A',
+      'CT Codelist Term List Item A',
     ],
   },
   {
@@ -155,7 +156,7 @@ const DEEP_LINK_CASES = [
       'Library',
       'Template Instantiations',
       'Footnotes',
-      'CT Codelist Term A',
+      'CT Codelist Term List Item A',
     ],
   },
 
@@ -181,7 +182,7 @@ const DEEP_LINK_CASES = [
       'Concepts',
       'Activities',
       'Activity Instances',
-      'Simple Activity Instance A',
+      'Overview Activity Instance A',
     ],
   },
   {
@@ -262,11 +263,21 @@ const DEEP_LINK_CASES = [
   },
   {
     path: `/studies/${STUDY_UID}/population`,
-    trail: ['Studies', 'Define Study', 'Study Population'],
+    trail: [
+      'Studies',
+      'Define Study',
+      'Study Population',
+      'General Population Attributes',
+    ],
   },
   {
     path: `/studies/${STUDY_UID}/selection_criteria`,
-    trail: ['Studies', 'Define Study', 'Study Criteria', 'CT Codelist Term A'],
+    trail: [
+      'Studies',
+      'Define Study',
+      'Study Criteria',
+      'CT Codelist Term List Item A',
+    ],
   },
   {
     path: `/studies/${STUDY_UID}/study_purpose`,

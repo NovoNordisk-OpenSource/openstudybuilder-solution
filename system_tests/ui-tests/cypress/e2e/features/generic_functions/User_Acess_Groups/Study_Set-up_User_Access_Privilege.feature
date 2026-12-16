@@ -1,4 +1,4 @@
-@REQ_ID:2332141 
+@REQ_ID:novo-osb-urs-study-write-read 
 @pending_implementation
 
 Feature: StudyBuilder: Study Set-up User access privilege

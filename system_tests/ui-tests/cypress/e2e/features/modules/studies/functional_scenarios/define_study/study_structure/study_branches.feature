@@ -1,4 +1,4 @@
-@REQ_ID:1074254
+@REQ_ID:novo-osb-urs-manage-study-design-structure
 Feature: Studies - Define Study - Study Structure - Manually Defined Study Branches
 
     As a system user,
@@ -216,38 +216,14 @@ Feature: Studies - Define Study - Study Structure - Manually Defined Study Branc
 
     @manual_test
     Scenario: User must be able to remove the Study Branch Arm
-        Given The page 'study_structure/branches' is opened for current study
-        And The test Study Branch Arm is available
-        When The delete action is clicked for the test Study Branch Arm
-        Then The test Study Branch Arm is no longer available
-        And related Study Design Cell selections are cascade deleted
 
     @manual_test
     Scenario: User must be presented with the warning message when removing the last Study Branch Arm
-        Given The page 'study_structure/branches' is opened for current study
-        And The test study branch arm is available
-        And The test study arm is related to study design cell
-        When The 'Delete' option is clicked from the three dot menu list
-        Then The warning message appears 'Removing this Study Branch Arm will remove all related Study Cells'
+        #Then The warning message appears 'Removing this Study Branch Arm will remove all related Study Cells'
 
     @manual_test
     Scenario: Deleting last Study Branch Arm for a Study Arm must update relationship to Study Design Cell
-        Given a Study Arm has been defined for the study
-        And only one Study Branch Arm exist related to this Study Arm
-        And the Study Branch Arm have Study Design Cell relationships to Study Elements for a Study Epochs
-        When The delete action is clicked for the Study Branch Arm
-        Then The Study Design Cell selections will change their relationship from the Study Branch Arm to the related Study Arm
-
-    @manual_test
-    Scenario: User must be able to read change history of output
-        Given The page 'study_structure/branches' is opened for current study
-        When The user opens version history
-        Then The user is presented with version history of the output containing timestamp and username
+        #Then The Study Design Cell selections will change their relationship from the Study Branch Arm to the related Study Arm
 
     @manual_test
     Scenario: User must be able to read change history of selected element
-        Given The page 'study_structure/branches' is opened for current study
-        And The 'Show history' option is clicked from the three dot menu list
-        When The user clicks on History for particular element
-        Then The user is presented with history of changes for that element
-        And The history contains timestamps and usernames

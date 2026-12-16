@@ -7,7 +7,19 @@ let branchDescription  = 'E2E Test Branch', randomisationGroup ='B', branchName,
 const assignBranchName = () => branchName = `Branch${getShortUniqueId()}`
 const assignBranchShortName = () => branchShortName = `B${getRandomIntOneToNinetyNine()}`
 
+Given('[API] Get all Study Branches within selected study', () => cy.getBranchesUids(getCurrStudyUid()))
+
+Given('[API] Delete all Study Branches within selected study', () => cy.deleteBranches(getCurrStudyUid()))
+
 Given('[API] The Study Branch is created within selected study', () => cy.createBranch(getCurrStudyUid()))
+
+Then('User clicks copy icon for branch with arm name {string}', (value) => {
+    cy.contains('[data-cy="source-branches-table"] table tbody tr', value).find('[data-cy="Copy item"]').click()
+})
+
+Then('Selected branch {string} is visible in the form table', (value) => {
+    cy.contains('[data-cy="selected-branches-table"] table tbody tr', value).should('be.visible')
+})
 
 When('The Study Branch is found', () => cy.searchAndCheckPresence(branchName, true))
 

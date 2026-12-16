@@ -19,6 +19,7 @@ const STORAGE_KEY = 'studybuilder.demo.auth.v1'
 const ALL_ROLES = [
   roles.LIBRARY_READ,
   roles.LIBRARY_WRITE,
+  roles.LIBRARY_IMPORT,
   roles.STUDY_READ,
   roles.STUDY_WRITE,
   roles.ADMIN_READ,
@@ -104,6 +105,16 @@ export const demoAuthInterface = {
     clearDemoUser()
     globalThis.location?.assign('/')
     return Promise.resolve()
+  },
+  startIdleWatch() {
+    // The demo session has nothing to expire, so there is no idle logout.
+    return Promise.resolve()
+  },
+  keepAlive() {
+    /* no idle timer in demo mode */
+  },
+  watchFrameActivity() {
+    /* no idle timer in demo mode */
   },
 }
 

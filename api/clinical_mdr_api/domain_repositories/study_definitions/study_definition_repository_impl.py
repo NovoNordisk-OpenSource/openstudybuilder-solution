@@ -1,5 +1,5 @@
 import copy
-from collections.abc import Mapping, MutableSequence, Sequence
+from collections.abc import Collection, Mapping, MutableSequence, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, date as date_type, datetime, time
 from decimal import Decimal
@@ -14,6 +14,7 @@ from clinical_mdr_api import utils
 from clinical_mdr_api.domain_repositories._utils.helpers import (
     acquire_write_lock_study_value,
 )
+from clinical_mdr_api.domain_repositories._utils.version_diffs import calculate_diffs
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_codelist_attributes_repository import (
     CTCodelistAttributesRepository,
 )
@@ -75,6 +76,7 @@ from clinical_mdr_api.domains.study_definition_aggregates.study_metadata import 
     StudyStatus,
     StudyVersionMetadataVO,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.models.study_selections.study import (
     StudyOtherAttributeColumns,
     StudyPreferredTimeUnit,
@@ -89,8 +91,6 @@ from clinical_mdr_api.repositories._utils import (
     calculate_total_count_from_query_result,
     validate_filters_and_add_search_string,
 )
-from clinical_mdr_api.services._utils import calculate_diffs
-from clinical_mdr_api.services.user_info import UserInfoService
 from common import exceptions
 from common.config import settings
 from common.telemetry import trace_calls
@@ -115,6 +115,7 @@ MAINTAIN_RELATIONSHIPS_FOR_NEW_STUDY_VALUE = {
     "has_study_design_cell",
     "has_study_design_class",
     "has_study_design_population",
+    "has_study_dictionary_selection",
     "has_study_disease_milestone",
     "has_study_element",
     "has_study_endpoint",
@@ -123,8 +124,12 @@ MAINTAIN_RELATIONSHIPS_FOR_NEW_STUDY_VALUE = {
     "has_study_objective",
     "has_study_soa_group",
     "has_study_standard_version",
+    "has_study_subgroup_factor",
+    "has_study_subgroup_level",
     "has_study_subpart",
     "has_study_visit",
+    "has_study_stratification_factor",
+    "has_study_stratification_level",
 }
 
 
@@ -818,6 +823,9 @@ class StudyDefinitionRepositoryImpl(StudyDefinitionRepository, RepositoryImpl):
         self._maintain_study_soa_split_relationship_on_save(
             expected_latest_value=expected_latest_value, previous_value=previous_value
         )
+        self._maintain_study_protocol_soa_layout_relationship_on_save(
+            expected_latest_value=expected_latest_value, previous_value=previous_value
+        )
 
     def _maintain_study_relationship_on_save(
         self,
@@ -897,6 +905,19 @@ class StudyDefinitionRepositoryImpl(StudyDefinitionRepository, RepositoryImpl):
             for node in nodes:
                 # add the relation to the new node
                 expected_latest_value.has_array_field.connect(node)
+
+    def _maintain_study_protocol_soa_layout_relationship_on_save(
+        self, expected_latest_value: StudyValue, previous_value: StudyValue
+    ):
+        # if new value node is created
+        if expected_latest_value is not previous_value:
+            nodes = previous_value.has_text_field.filter(
+                field_name__in=settings.study_protocol_soa_layout_fields
+            )
+
+            for node in nodes:
+                # add the relation to the new node
+                expected_latest_value.has_text_field.connect(node)
 
     def _maintain_latest_value_and_relationship_on_save(
         self,
@@ -1340,7 +1361,7 @@ class StudyDefinitionRepositoryImpl(StudyDefinitionRepository, RepositoryImpl):
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     null_value_reason_node,
                     codelist_submission_value=settings.null_flavor_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
 
@@ -1786,7 +1807,7 @@ class StudyDefinitionRepositoryImpl(StudyDefinitionRepository, RepositoryImpl):
                             null_value_reason_node = CTCodelistAttributesRepository().get_or_create_selected_term(
                                 null_value_reason_node,
                                 codelist_submission_value=settings.null_flavor_cl_submval,
-                                catalogue_name=settings.sdtm_ct_catalogue_name,
+                                catalogue_name=settings.osb_ct_catalogue_name,
                             )
                             study_array_field_node.has_reason_for_null_value.connect(
                                 null_value_reason_node
@@ -2561,7 +2582,7 @@ class StudyDefinitionRepositoryImpl(StudyDefinitionRepository, RepositoryImpl):
                 WHEN (before:StudyValue) THEN [before.study_acronym, before.study_subpart_acronym, before.study_id_prefix,
                 before.study_number, before.description]
                 WHEN (before:StudyProjectField) THEN [head([(before)<-[:HAS_FIELD]-(p) | p.project_number])]
-                WHEN (before:StudyArrayField) THEN [apoc.text.join(before.value, ', ')]
+                WHEN (before:StudyArrayField) THEN [string.join(before.value, ', ')]
                 WHEN (NOT before.field_name in ["study_acronym", "study_subpart_acronym", "study_id", "study_number"]) THEN [before.value]
             END as before_value, 
             CASE
@@ -2575,16 +2596,28 @@ class StudyDefinitionRepositoryImpl(StudyDefinitionRepository, RepositoryImpl):
                 //WHEN ("Delete" in labels(action) AND "StudyField" in labels(after)) OR (after is NULL) THEN [NULL]
                 WHEN (after:StudyValue) THEN [after.study_acronym, after.study_subpart_acronym, after.study_id_prefix, after.study_number, after.description]
                 WHEN (after:StudyProjectField) THEN [head([(after)<-[:HAS_FIELD]-(p) | p.project_number])]
-                WHEN (after:StudyArrayField) THEN [apoc.text.join(after.value, ', ')]
+                WHEN (after:StudyArrayField) THEN [string.join(after.value, ', ')]
                 WHEN (NOT after.field_name in ["study_acronym", "study_subpart_acronym", "study_id", "study_number"]) THEN [after.value]
             END as after_value
         WITH study_uid, date, author_id, action, coalesce(before_field,after_field) as field, before_value as before, after_value as after 
         ORDER BY field ASC
-        WITH study_uid, 
-            date, 
-            author_id, 
-            action, 
-            apoc.coll.zip(field, apoc.coll.zip(before,after)) as field_with_values_array
+        WITH study_uid,
+            date,
+            author_id,
+            action,
+            field,
+            CASE WHEN before IS NULL OR after IS NULL THEN null ELSE COLLECT {
+                UNWIND range(0, size(before) - 1) AS i
+                RETURN [before[i], after[i]]
+            } END AS values_pairs
+        WITH study_uid,
+            date,
+            author_id,
+            action,
+            CASE WHEN values_pairs IS NULL THEN null ELSE COLLECT {
+                UNWIND range(0, size(field) - 1) AS i
+                RETURN [field[i], values_pairs[i]]
+            } END AS field_with_values_array
             CALL (author_id) {
                 OPTIONAL MATCH (author: User)
                 WHERE author.user_id = author_id
@@ -3724,7 +3757,7 @@ MATCH (sr:StudyRoot)-[:LATEST]->(sv)
             CTCodelistAttributesRepository().get_or_create_selected_term(
                 null_value_reason_node,
                 codelist_submission_value=settings.null_flavor_cl_submval,
-                catalogue_name=settings.sdtm_ct_catalogue_name,
+                catalogue_name=settings.osb_ct_catalogue_name,
             )
         )
         study_field.has_reason_for_null_value.connect(null_value_reason_node)
@@ -4316,3 +4349,94 @@ MATCH (sr:StudyRoot)-[:LATEST]->(sv)
                 author_id=self.audit_info.author_id,
                 date=datetime.now(UTC),
             )
+
+    @staticmethod
+    def get_protocol_soa_layout(
+        study_uid: str,
+        field_names: Collection[str],
+        study_value_version: str | None = None,
+        for_update: bool = False,
+    ) -> dict[str, str]:
+        """Gets the JSON documents of Protocol SoA layout StudyTextFields, by field name"""
+
+        if for_update:
+            acquire_write_lock_study_value(study_uid)
+
+        version = (
+            "[:HAS_VERSION {version: $version}]" if study_value_version else "[:LATEST]"
+        )
+        rows, _ = db.cypher_query(
+            f"""
+            MATCH (:StudyRoot {{uid: $uid}})-{version}->(:StudyValue)
+                -[:HAS_TEXT_FIELD]->(field:StudyTextField)
+            WHERE field.field_name IN $field_names
+            RETURN field.field_name, field.value
+            """,
+            {
+                "uid": study_uid,
+                "version": study_value_version,
+                "field_names": list(field_names),
+            },
+        )
+        return dict(rows)
+
+    @staticmethod
+    def get_study_selection_uids_in_latest_study_value(
+        study_uid: str, uids: list[str], activities_only: bool = False
+    ) -> set[str]:
+        """
+        Of the given uids, those of the StudyActivity, or also StudySoAGroup, StudyActivityGroup
+        and StudyActivitySubGroup, selections of the latest StudyValue
+        """
+
+        relationship_types = (
+            "HAS_STUDY_ACTIVITY"
+            if activities_only
+            else "HAS_STUDY_ACTIVITY|HAS_STUDY_SOA_GROUP|HAS_STUDY_ACTIVITY_GROUP|HAS_STUDY_ACTIVITY_SUBGROUP"
+        )
+        rows, _ = db.cypher_query(
+            f"""
+            MATCH (:StudyRoot {{uid: $study_uid}})-[:LATEST]->(:StudyValue)
+                -[:{relationship_types}]->(selection)
+            WHERE selection.uid IN $uids
+            RETURN DISTINCT selection.uid
+            """,
+            {"study_uid": study_uid, "uids": uids},
+        )
+        return {row[0] for row in rows}
+
+    def save_protocol_soa_layout(
+        self, study_uid: str, field_name: str, value: str
+    ) -> None:
+        """
+        Replaces the JSON document of a Protocol SoA layout StudyTextField
+
+        The field of the latest StudyValue is updated in place, unless older StudyValues (of
+        locked or released versions) share it, then it is replaced by a new one. Not in the
+        study fields audit trail, as a layout changes on every drag of a row.
+        """
+
+        acquire_write_lock_study_value(study_uid)
+
+        study_root = StudyRoot.nodes.get(uid=study_uid)
+        latest_study_value = study_root.latest_value.single()
+
+        field = latest_study_value.has_text_field.get_or_none(field_name=field_name)
+        if field:
+            rows, _ = db.cypher_query(
+                """
+                MATCH (study_value:StudyValue)-[:HAS_TEXT_FIELD]->(field:StudyTextField)
+                WHERE elementId(field) = $field_id
+                RETURN count(study_value)
+                """,
+                {"field_id": field.element_id},
+            )
+            if rows[0][0] == 1:
+                field.value = value
+                field.save()
+                return
+            latest_study_value.has_text_field.disconnect(field)
+
+        latest_study_value.has_text_field.connect(
+            StudyTextField(field_name=field_name, value=value).save()
+        )

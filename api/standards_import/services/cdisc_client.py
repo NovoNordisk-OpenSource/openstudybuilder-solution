@@ -48,15 +48,15 @@ def fetch_package_list(api_key: str) -> list[dict[str, str]]:
     setting, so it is never stored, and never outlives the request that carried it.
 
     Imported here rather than at module scope, as in `semantic_provider.http_chat_provider`:
-    `httpx` is only needed by the paths that actually leave the process, and an
+    `httpx2` is only needed by the paths that actually leave the process, and an
     installation that never calls discovery should not pay for it.
     """
 
-    import httpx  # pylint: disable=import-outside-toplevel
+    import httpx2  # pylint: disable=import-outside-toplevel
 
     require_configured()
 
-    with httpx.Client(
+    with httpx2.Client(
         base_url=settings.cdisc_api_base_url,
         headers=_headers(api_key),
         timeout=settings.cdisc_api_timeout_seconds,
@@ -96,11 +96,11 @@ def fetch_package_content(href: str, api_key: str) -> bytes:
     JSON parser and back. The caller decides whether and how to stage it.
     """
 
-    import httpx  # pylint: disable=import-outside-toplevel
+    import httpx2  # pylint: disable=import-outside-toplevel
 
     require_configured()
 
-    with httpx.Client(
+    with httpx2.Client(
         base_url=settings.cdisc_api_base_url,
         headers=_headers(api_key),
         timeout=settings.cdisc_api_timeout_seconds,

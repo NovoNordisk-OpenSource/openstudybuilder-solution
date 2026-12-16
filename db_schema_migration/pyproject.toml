@@ -8,8 +8,8 @@ dependencies = [
     "pyyaml~=6.0",
     "pytest-order",
     "jinja2~=3.1.2",
-    "httpx~=0.28.1",
-    "httpx-auth~=0.23.1",
+    "httpx2~=2.16",
+    "osb-auth",
     "authlib~=1.9.0",
     "cryptography>=50.0.0",
     "starlette~=1.0",
@@ -17,6 +17,12 @@ dependencies = [
     "opencensus-ext-azure~=1.1.15",
     "pydantic~=1.10.0",
 ]
+
+[tool.uv.sources]
+osb-auth = { path = "../osb_auth", editable = true }
+# Embeddings are computed on CPU: the default PyPI Linux torch wheel bundles the CUDA runtime
+# (~15 nvidia-* packages), so resolve torch from the CPU-only index on Linux.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [tool.uv]
 package = false
@@ -43,6 +49,16 @@ dev = [
     "poethepoet>=0.30",
     "colorama>=0.4.6",
 ]
+# Only needed by migrations.migration_semantic (computes embeddings), install with `uv sync --group semantic`
+semantic = [
+    "sentence-transformers~=5.1",
+    "torch~=2.14",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 log_cli = true
@@ -81,14 +97,13 @@ build-sbom = "python3 ../_tools/build_sbom.py --uv --fallback-dir doc/licenses -
 test = "python -m pytest -s --cov-report=html:test_coverage --cov-report=xml:reports/coverage.xml --cov-append --cov --junitxml=reports/test_report.xml tests/test_api_auth.py tests/test_migration_024.py"
 verify = "python -m pytest -s --cov-report=html:test_coverage --cov-report=xml:reports/coverage.xml --cov-append --cov --junitxml=reports/test_report.xml verifications/verification_024.py"
 migrate = "python -m migrations.migration_024"
-test_corrections = "python -m pytest -s --cov-report=html:test_coverage --cov-report=xml:reports/coverage.xml --cov-append --cov --junitxml=reports/test_report.xml tests/test_correction_022.py"
-verify_corrections = "python -m pytest -s --cov-report=html:test_coverage --cov-report=xml:reports/coverage.xml --cov-append --cov --junitxml=reports/test_report.xml verifications/correction_verification_022.py"
-apply_corrections = "python -m data_corrections.correction_022"
-wipe_single_study = "python -m data_corrections.correction_wipe_study"
-token = "python -m migrations.auth"
-lint = "ruff check migrations tests verifications data_corrections"
-black = "python -m black migrations tests verifications data_corrections"
-isort = "python -m isort migrations tests verifications data_corrections"
+migrate_semantic = "python -m migrations.migration_semantic"
+# The data corrections moved out of this project. New corrections are authored
+# on db_change_framework, see ../db_change_framework/examples and
+# ../db_data_corrections.
+lint = "ruff check migrations tests verifications utils"
+black = "python -m black migrations tests verifications utils"
+isort = "python -m isort migrations tests verifications utils"
 audit = "python -m pip_audit"
 
 [tool.poe.tasks.format]

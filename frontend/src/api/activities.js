@@ -9,6 +9,9 @@ export default {
     }
     return repository.get(`${resource}/${source}`, { params })
   },
+  getTableSchema(source) {
+    return repository.get(`${resource}/${source}/table-schema`)
+  },
   getObject(source, uid) {
     return repository.get(`${resource}/${source}/${uid}`)
   },
@@ -17,6 +20,13 @@ export default {
     const headers = {}
     if (format === 'yaml') {
       headers.Accept = 'application/x-yaml'
+      // The API has no `format` parameter and ignores it; the Accept header
+      // alone selects YAML. It is here only to give this request a URL that
+      // differs from the JSON overview request. Safari hands a request the
+      // response of a still-loading request for the same URL even when the
+      // Accept headers differ, so the JSON request could get the YAML body
+      // and the overview page would load blank.
+      params.format = 'yaml'
     }
     return repository.get(`${resource}/${source}/${uid}/overview`, {
       params,

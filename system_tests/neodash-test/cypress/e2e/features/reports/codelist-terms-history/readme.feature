@@ -1,6 +1,5 @@
-@REQ_ID:1070674
+@REQ_ID:novo-osb-urs-status-versioning-library-elements
 @neodash_tests
-
 Feature: Codelist/Terms History - ReadMe
 
     As a user, I want to browse codelists and their versions of terms in a dashboard
@@ -14,5 +13,6 @@ Feature: Codelist/Terms History - ReadMe
         Then The following set of neoDash reports are displayed
             | report |
             | Guide  |
-
+        And The panel 'Guide' displays 'Controlled Terminology'
+        And The panel 'Guide' displays 'Codelist and Terms'
 

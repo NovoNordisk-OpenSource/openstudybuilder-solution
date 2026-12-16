@@ -1,0 +1,6 @@
+# Pair this with "Require review from Code Owners" on the main branch
+# protection, so an approval from a GitHub App can never satisfy the merge
+# gate on its own. Add more specific lines below to give an area other owners
+# (the last matching rule wins).
+
+* @KZYQ @MQVD

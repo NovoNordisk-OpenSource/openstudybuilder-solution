@@ -521,6 +521,14 @@ ACTIVITY_INSTANCES_FIELDS_ALL = [
     "is_legacy_usage",
     "is_derived",
     "legacy_description",
+    "default_number_of_decimals",
+    "adam_param",
+    "adam_conv_unit_param_code",
+    "adam_conv_unit_param",
+    "conv_unit_topic_code",
+    "derivation_specification",
+    "derivation_data_model_catalogue",
+    "derived_from_activity_instance_uids",
     "activity_groupings",
     "activity_name",
     "sdtm_domain",
@@ -561,6 +569,14 @@ ACTIVITY_INSTANCE_ATTRIBUTES_FIELDS_ALL = [
     "is_legacy_usage",
     "is_derived",
     "legacy_description",
+    "default_number_of_decimals",
+    "adam_param",
+    "adam_conv_unit_param_code",
+    "adam_conv_unit_param",
+    "conv_unit_topic_code",
+    "derivation_specification",
+    "derivation_data_model_catalogue",
+    "derived_from_activity_instance_uids",
     "activity_instance_class",
     "activity_items",
     "library_name",
@@ -767,14 +783,14 @@ def test_get_activity_instances(
 def test_get_activity_instances_status_query_matches_status_or_groupings_status(
     api_client,
 ):
-    status_on_attributes_name = f"status-attributes-{uuid.uuid4().hex[:8]}"
-    status_on_groupings_name = f"status-groupings-{uuid.uuid4().hex[:8]}"
+    status_on_attributes_name = f"status-attributes-{TestUtils.random_str(10)}"
+    status_on_groupings_name = f"status-groupings-{TestUtils.random_str(10)}"
 
     status_on_attributes = TestUtils.create_activity_instance(
         name=status_on_attributes_name,
         activity_instance_class_uid=activity_instance_classes[0].uid,
         name_sentence_case=status_on_attributes_name,
-        topic_code=f"topic-{uuid.uuid4().hex[:8]}",
+        topic_code=f"topic-{TestUtils.random_str(10)}",
         is_required_for_activity=True,
         activities=[activities[0].uid],
         activity_subgroups=[activity_subgroup.uid],
@@ -791,7 +807,7 @@ def test_get_activity_instances_status_query_matches_status_or_groupings_status(
         name=status_on_groupings_name,
         activity_instance_class_uid=activity_instance_classes[0].uid,
         name_sentence_case=status_on_groupings_name,
-        topic_code=f"topic-{uuid.uuid4().hex[:8]}",
+        topic_code=f"topic-{TestUtils.random_str(10)}",
         is_required_for_activity=True,
         activities=[activities[0].uid],
         activity_subgroups=[activity_subgroup.uid],
@@ -1565,6 +1581,188 @@ def test_edit_activity_instance_attributes(api_client):
     assert res["possible_actions"] == ["approve", "delete", "edit"]
 
 
+def test_activity_instance_derivation_fields(api_client):
+    TestUtils.create_data_model_catalogue(name="ADAM", data_model_type="Analysis")
+    TestUtils.create_data_model_catalogue(name="SDTM", data_model_type="Tabulation")
+    activity_instance = TestUtils.create_activity_instance(
+        name="Activity Instance Derivation Fields",
+        activity_instance_class_uid=activity_instance_classes[0].uid,
+        name_sentence_case="activity instance derivation fields",
+        topic_code="activity instance derivation fields tc",
+        activities=[activities[0].uid],
+        activity_subgroups=[activity_subgroup.uid],
+        activity_groups=[activity_group.uid],
+        activity_items=[activity_items[0]],
+        is_derived=True,
+        default_number_of_decimals=0,
+        adam_param="Systolic Blood Pressure (mmHg)",
+        adam_conv_unit_param_code="SYSBPC",
+        adam_conv_unit_param="Systolic Blood Pressure (kPa)",
+        conv_unit_topic_code="SYSBP_KPA",
+        derivation_specification="Mean of the triplicate measurements",
+        derivation_data_model_catalogue="ADAM",
+        approve=False,
+    )
+    url = f"/concepts/activities/activity-instances/{activity_instance.uid}"
+    response = api_client.get(url)
+    assert_response_status_code(response, 200)
+    res = response.json()
+    assert res["default_number_of_decimals"] == 0
+    assert res["adam_param"] == "Systolic Blood Pressure (mmHg)"
+    assert res["adam_conv_unit_param_code"] == "SYSBPC"
+    assert res["adam_conv_unit_param"] == "Systolic Blood Pressure (kPa)"
+    assert res["conv_unit_topic_code"] == "SYSBP_KPA"
+    assert res["derivation_specification"] == "Mean of the triplicate measurements"
+    assert res["derivation_data_model_catalogue"] == "ADAM"
+
+    response = api_client.patch(
+        f"{url}/attributes",
+        json={
+            "default_number_of_decimals": 2,
+            "adam_param": "new adam param",
+            "change_description": "modifying derivation fields",
+        },
+    )
+    assert_response_status_code(response, 200)
+    res = response.json()
+    assert res["default_number_of_decimals"] == 2
+    assert res["adam_param"] == "new adam param"
+    # Fields not sent in the edit keep their previous value
+    assert res["adam_conv_unit_param_code"] == "SYSBPC"
+    assert res["conv_unit_topic_code"] == "SYSBP_KPA"
+    assert res["derivation_specification"] == "Mean of the triplicate measurements"
+    assert res["derivation_data_model_catalogue"] == "ADAM"
+    assert res["is_derived"] is True
+
+    response = api_client.patch(
+        f"{url}/attributes",
+        json={
+            "derivation_data_model_catalogue": "SDTM",
+            "change_description": "changing derivation data model",
+        },
+    )
+    assert_response_status_code(response, 200)
+    assert response.json()["derivation_data_model_catalogue"] == "SDTM"
+    response = api_client.get(url)
+    assert response.json()["derivation_data_model_catalogue"] == "SDTM"
+
+    response = api_client.get(f"{url}/overview")
+    assert_response_status_code(response, 200)
+    res = response.json()["activity_instance"]
+    assert res["is_derived"] is True
+    assert res["default_number_of_decimals"] == 2
+    assert res["adam_param"] == "new adam param"
+    assert res["adam_conv_unit_param_code"] == "SYSBPC"
+    assert res["adam_conv_unit_param"] == "Systolic Blood Pressure (kPa)"
+    assert res["conv_unit_topic_code"] == "SYSBP_KPA"
+    assert res["derivation_specification"] == "Mean of the triplicate measurements"
+    assert res["derivation_data_model_catalogue"] == "SDTM"
+    assert res["derived_from"] == []
+
+    response = api_client.patch(
+        f"{url}/attributes",
+        json={
+            "derivation_data_model_catalogue": "Unknown catalogue",
+            "change_description": "unknown derivation data model",
+        },
+    )
+    assert_response_status_code(response, 404)
+
+    # A derived instance can be switched back to collected
+    response = api_client.patch(
+        f"{url}/attributes",
+        json={"is_derived": False, "change_description": "back to collected"},
+    )
+    assert_response_status_code(response, 200)
+    assert response.json()["is_derived"] is False
+
+    response = api_client.patch(
+        f"{url}/attributes",
+        json={
+            "default_number_of_decimals": -1,
+            "change_description": "negative decimals",
+        },
+    )
+    assert_response_status_code(response, 400)
+
+
+def test_activity_instance_derived_from(api_client):
+    sources = [
+        TestUtils.create_activity_instance(
+            name=f"Derived From Source {i}",
+            activity_instance_class_uid=activity_instance_classes[0].uid,
+            name_sentence_case=f"derived from source {i}",
+            topic_code=f"derived from source {i} tc",
+            activities=[activities[0].uid],
+            activity_subgroups=[activity_subgroup.uid],
+            activity_groups=[activity_group.uid],
+            activity_items=[activity_items[0]],
+        )
+        for i in range(2)
+    ]
+    derived = TestUtils.create_activity_instance(
+        name="Derived From Target",
+        activity_instance_class_uid=activity_instance_classes[0].uid,
+        name_sentence_case="derived from target",
+        topic_code="derived from target tc",
+        activities=[activities[0].uid],
+        activity_subgroups=[activity_subgroup.uid],
+        activity_groups=[activity_group.uid],
+        activity_items=[activity_items[0]],
+        is_derived=True,
+        derived_from_activity_instance_uids=[sources[0].uid],
+        approve=False,
+    )
+    assert derived.derived_from_activity_instance_uids == [sources[0].uid]
+    url = f"/concepts/activities/activity-instances/{derived.uid}"
+
+    # Not sent in the edit: links are kept
+    response = api_client.patch(
+        f"{url}/attributes",
+        json={"adam_param": "param", "change_description": "keep links"},
+    )
+    assert_response_status_code(response, 200)
+    assert response.json()["derived_from_activity_instance_uids"] == [sources[0].uid]
+
+    response = api_client.patch(
+        f"{url}/attributes",
+        json={
+            "derived_from_activity_instance_uids": [s.uid for s in sources],
+            "change_description": "add a source",
+        },
+    )
+    assert_response_status_code(response, 200)
+    response = api_client.get(url)
+    assert sorted(response.json()["derived_from_activity_instance_uids"]) == sorted(
+        s.uid for s in sources
+    )
+
+    response = api_client.get(f"{url}/overview")
+    assert_response_status_code(response, 200)
+    assert response.json()["activity_instance"]["derived_from"] == [
+        {"uid": s.uid, "name": s.name, "version": "1.0", "status": "Final"}
+        for s in sources
+    ]
+
+    response = api_client.patch(
+        f"{url}/attributes",
+        json={
+            "derived_from_activity_instance_uids": ["ActivityInstance_999999"],
+            "change_description": "unknown source",
+        },
+    )
+    assert_response_status_code(response, 404)
+
+    response = api_client.patch(
+        f"{url}/attributes",
+        json={
+            "derived_from_activity_instance_uids": [derived.uid],
+            "change_description": "self reference",
+        },
+    )
+    assert_response_status_code(response, 400)
+
+
 def test_cannot_edit_activity_instance_class_uid(api_client):
     """
     SCENARIO: Activity instance class UID is immutable after creation
@@ -1572,7 +1770,7 @@ def test_cannot_edit_activity_instance_class_uid(api_client):
     WHEN PATCH is called with a different activity_instance_class_uid
     THEN 400 BusinessLogicException is returned with message indicating class cannot be modified
     """
-    unique_topic_code = f"TEST_TC_CLASS_{uuid.uuid4().hex[:8]}"
+    unique_topic_code = f"TEST_TC_CLASS_{TestUtils.random_str(10)}"
     activity_instance = TestUtils.create_activity_instance(
         name="Test Instance for Class Edit",
         activity_instance_class_uid=activity_instance_classes[0].uid,
@@ -1606,7 +1804,7 @@ def test_cannot_edit_topic_code(api_client):
     WHEN PATCH is called with a different topic_code
     THEN 400 BusinessLogicException is returned with message indicating topic code cannot be modified
     """
-    unique_topic_code = f"ORIGINAL_TC_{uuid.uuid4().hex[:8]}"
+    unique_topic_code = f"ORIGINAL_TC_{TestUtils.random_str(10)}"
     activity_instance = TestUtils.create_activity_instance(
         name="Test Instance for Topic Code Edit",
         activity_instance_class_uid=activity_instance_classes[0].uid,
@@ -1640,7 +1838,7 @@ def test_cannot_edit_is_research_lab(api_client):
     WHEN PATCH is called with is_research_lab=True
     THEN 400 BusinessLogicException is returned with message indicating research lab flag cannot be modified
     """
-    unique_topic_code = f"TEST_TC_RESEARCH_{uuid.uuid4().hex[:8]}"
+    unique_topic_code = f"TEST_TC_RESEARCH_{TestUtils.random_str(10)}"
     activity_instance = TestUtils.create_activity_instance(
         name="Test Instance for Research Lab Edit",
         activity_instance_class_uid=activity_instance_classes[0].uid,
@@ -1675,7 +1873,7 @@ def test_can_edit_allowed_fields(api_client):
     WHEN PATCH is called with updated name, name_sentence_case, adam_param_code and activity_groupings
     THEN 200 is returned with updated values; immutable fields (topic_code, is_research_lab) are unchanged
     """
-    unique_topic_code = f"TEST_TC_ALLOWED_{uuid.uuid4().hex[:8]}"
+    unique_topic_code = f"TEST_TC_ALLOWED_{TestUtils.random_str(10)}"
     activity_instance = TestUtils.create_activity_instance(
         name="Test Instance for Allowed Edit",
         activity_instance_class_uid=activity_instance_classes[0].uid,
@@ -1716,7 +1914,7 @@ def test_cannot_edit_ct_terms_for_param_paramcd_activity_items(api_client):
     THEN 400 BusinessLogicException is returned indicating param/paramcd items cannot have ct_terms modified
     """
     # Create an activity instance with an activity item that has param/paramcd
-    unique_topic_code = f"TEST_TC_PARAM_{uuid.uuid4().hex[:8]}"
+    unique_topic_code = f"TEST_TC_PARAM_{TestUtils.random_str(10)}"
     activity_instance = TestUtils.create_activity_instance(
         name="Test Instance for Param Paramcd Edit",
         activity_instance_class_uid=activity_instance_classes[0].uid,
@@ -1777,7 +1975,7 @@ def test_can_edit_ct_terms_for_non_param_paramcd_activity_items(api_client):
     THEN 200 is returned and the activity item's ct_terms are updated to the new values
     """
     # Create an activity instance with an activity item that does NOT have param/paramcd
-    unique_topic_code = f"TEST_TC_NON_PARAM_{uuid.uuid4().hex[:8]}"
+    unique_topic_code = f"TEST_TC_NON_PARAM_{TestUtils.random_str(10)}"
     activity_instance = TestUtils.create_activity_instance(
         name="Test Instance for Non Param Edit",
         activity_instance_class_uid=activity_instance_classes[0].uid,
@@ -1827,6 +2025,115 @@ def test_can_edit_ct_terms_for_non_param_paramcd_activity_items(api_client):
     res = response.json()
     assert len(res["activity_items"]) == 1
     assert res["activity_items"][0]["ct_terms"][0]["uid"] == ct_terms[0].term_uid
+
+
+def test_edit_ct_terms_with_from_sdtmig_version(api_client):
+    """
+    SCENARIO: an activity item can map to a different CT term from a given SDTMIG version
+    GIVEN a draft activity instance with an activity item mapped to a single CT term
+    WHEN PATCH is called adding a second ct_term with from_sdtmig_version
+    THEN both mappings are returned, the unversioned one closed at that version
+    AND the mappings are returned identically by a subsequent GET
+    """
+    activity_instance = TestUtils.create_activity_instance(
+        name="Test Instance for SDTMIG versioned terms",
+        activity_instance_class_uid=activity_instance_classes[0].uid,
+        name_sentence_case="test instance for sdtmig versioned terms",
+        topic_code=f"TEST_TC_SDTMIG_{uuid.uuid4().hex[:8]}",
+        activities=[activities[0].uid],
+        activity_subgroups=[activity_subgroup.uid],
+        activity_groups=[activity_group.uid],
+        activity_items=[activity_items[1]],
+        approve=False,
+    )
+    existing_item = api_client.get(
+        f"/concepts/activities/activity-instances/{activity_instance.uid}"
+    ).json()["activity_items"][0]
+    assert existing_item["ct_terms"][0]["from_sdtmig_version"] is None
+    assert existing_item["ct_terms"][0]["to_sdtmig_version"] is None
+
+    versioned_item = {
+        "activity_item_class_uid": existing_item["activity_item_class"]["uid"],
+        "ct_terms": [
+            {
+                "term_uid": ct_terms[1].term_uid,
+                "codelist_uid": codelist.codelist_uid,
+            },
+            {
+                "term_uid": ct_terms[0].term_uid,
+                "codelist_uid": codelist.codelist_uid,
+                "from_sdtmig_version": "3.4",
+            },
+        ],
+        "unit_definition_uids": [],
+        "is_adam_param_specific": False,
+    }
+    response = api_client.patch(
+        f"/concepts/activities/activity-instances/{activity_instance.uid}/attributes",
+        json={
+            "activity_items": [versioned_item],
+            "change_description": "term mapping from SDTMIG 3.4",
+        },
+    )
+    assert_response_status_code(response, 200)
+
+    response = api_client.get(
+        f"/concepts/activities/activity-instances/{activity_instance.uid}"
+    )
+    assert_response_status_code(response, 200)
+    terms = response.json()["activity_items"][0]["ct_terms"]
+    assert [
+        (term["uid"], term["from_sdtmig_version"], term["to_sdtmig_version"])
+        for term in terms
+    ] == [
+        (ct_terms[1].term_uid, None, "3.4"),
+        (ct_terms[0].term_uid, "3.4", None),
+    ]
+
+
+def test_cannot_provide_malformed_from_sdtmig_version(api_client):
+    """
+    SCENARIO: from_sdtmig_version must be a dotted numeric version
+    WHEN PATCH is called with from_sdtmig_version="v3.4"
+    THEN 400 is returned (request validation error)
+    """
+    activity_instance = TestUtils.create_activity_instance(
+        name="Test Instance for malformed SDTMIG version",
+        activity_instance_class_uid=activity_instance_classes[0].uid,
+        name_sentence_case="test instance for malformed sdtmig version",
+        topic_code=f"TEST_TC_SDTMIG_BAD_{uuid.uuid4().hex[:8]}",
+        activities=[activities[0].uid],
+        activity_subgroups=[activity_subgroup.uid],
+        activity_groups=[activity_group.uid],
+        activity_items=[activity_items[1]],
+        approve=False,
+    )
+    response = api_client.patch(
+        f"/concepts/activities/activity-instances/{activity_instance.uid}/attributes",
+        json={
+            "activity_items": [
+                {
+                    "activity_item_class_uid": activity_items[1][
+                        "activity_item_class_uid"
+                    ],
+                    "ct_terms": [
+                        {
+                            "term_uid": ct_terms[0].term_uid,
+                            "codelist_uid": codelist.codelist_uid,
+                            "from_sdtmig_version": "v3.4",
+                        }
+                    ],
+                    "unit_definition_uids": [],
+                    "is_adam_param_specific": False,
+                }
+            ],
+            "change_description": "malformed version",
+        },
+    )
+    assert_response_status_code(response, 400)
+    res = response.json()
+    assert res["type"] == "RequestValidationError"
+    assert res["details"][0]["field"][-1] == "from_sdtmig_version"
 
 
 def test_post_activity_instance(api_client):
@@ -2106,6 +2413,48 @@ def test_activity_instance_activations_recover_from_mixed_state(api_client):
         "Cannot inactivate: both activity instance attributes and"
         " groupings are already Retired."
     )
+
+
+def test_deleted_draft_instance_does_not_break_its_activity_grouping(api_client):
+    def post_instance(name):
+        response = api_client.post(
+            "/concepts/activities/activity-instances",
+            json={
+                "name": name,
+                "name_sentence_case": name,
+                "activity_groupings": [
+                    {
+                        "activity_uid": activities[0].uid,
+                        "activity_subgroup_uid": activity_subgroup.uid,
+                        "activity_group_uid": activity_group.uid,
+                    }
+                ],
+                "activity_items": [activity_items[0]],
+                "activity_instance_class_uid": activity_instance_classes[0].uid,
+                "library_name": "Sponsor",
+            },
+        )
+        assert_response_status_code(response, 201)
+        return response.json()["uid"]
+
+    kept_uid = post_instance("kept sibling instance")
+    deleted_uid = post_instance("deleted draft instance")
+
+    response = api_client.delete(
+        f"/concepts/activities/activity-instances/{deleted_uid}"
+    )
+    assert_response_status_code(response, 204)
+
+    response = api_client.get(f"/concepts/activities/activities/{activities[0].uid}")
+    assert_response_status_code(response, 200)
+    instance_uids = {i["uid"] for i in response.json()["activity_instances"]}
+    assert kept_uid in instance_uids
+    assert deleted_uid not in instance_uids
+
+    response = api_client.get(f"/concepts/activities/activity-instances/{kept_uid}")
+    assert_response_status_code(response, 200)
+
+    post_instance("new instance after delete")
 
 
 def test_activity_instance_with_codelist(api_client):
@@ -3217,6 +3566,121 @@ def test_level_3_activity_instance_missing_parent_mandatory_item_class_strict_mo
     )  # parent mandatory item class name
 
 
+def test_preview_derived_activity_instance_ignores_mandatory_item_classes_not_for_derived(
+    api_client,
+):
+    """Mandatory item classes not flagged is_for_derived are not required for a derived instance"""
+    payload = {
+        "activity_groupings": [
+            {
+                "activity_uid": activities[0].uid,
+                "activity_subgroup_uid": activity_subgroup.uid,
+                "activity_group_uid": activity_group.uid,
+            }
+        ],
+        "activity_instance_class_uid": activity_instance_classes[2].uid,  # level 3
+        "activity_items": [
+            {
+                # Parent level 2 mandatory item is missing
+                "activity_item_class_uid": activity_item_classes[2].uid,
+                "ct_terms": [
+                    {
+                        "term_uid": ct_terms[0].term_uid,
+                        "codelist_uid": codelist.codelist_uid,
+                    }
+                ],
+                "unit_definition_uids": [],
+                "is_adam_param_specific": False,
+            }
+        ],
+        "strict_mode": True,
+        "library_name": "Sponsor",
+    }
+    response = api_client.post(
+        "/concepts/activities/activity-instances/preview", json=payload
+    )
+    assert_response_status_code(response, 400)
+    assert (
+        "mandatory Activity Item Classes from the parent" in response.json()["message"]
+    )
+
+    response = api_client.post(
+        "/concepts/activities/activity-instances/preview",
+        json=payload | {"is_derived": True},
+    )
+    assert_response_status_code(response, 201)
+    assert response.json()["is_derived"] is True
+
+
+def test_preview_derived_activity_instance_generates_conv_unit_codes(api_client):
+    us_conventional_unit_class = TestUtils.create_activity_item_class(
+        name="us_conventional_unit",
+        order=5,
+        activity_instance_classes=[
+            {
+                "uid": activity_instance_classes[0].uid,
+                "mandatory": False,
+                "is_adam_param_specific_enabled": False,
+                "is_additional_optional": True,
+                "is_default_linked": False,
+            }
+        ],
+        role_uid=role_term.term_uid,
+        data_type_uid=data_type_term.term_uid,
+    )
+    payload = {
+        "activity_groupings": [
+            {
+                "activity_uid": activities[0].uid,
+                "activity_subgroup_uid": activity_subgroup.uid,
+                "activity_group_uid": activity_group.uid,
+            }
+        ],
+        "activity_instance_class_uid": activity_instance_classes[0].uid,
+        "activity_items": [
+            activity_items[0],
+            {
+                "activity_item_class_uid": us_conventional_unit_class.uid,
+                "ct_terms": [],
+                "unit_definition_uids": [base_test_data["day_unit"].uid],
+                "is_adam_param_specific": False,
+            },
+        ],
+        "topic_code": "CONV_TOPIC",
+        "adam_param_code": "CONVPARM",
+        "is_derived": True,
+        "library_name": "Sponsor",
+    }
+    url = "/concepts/activities/activity-instances/preview"
+
+    res = parse_json_response(api_client.post(url, json=payload), assert_status=201)
+    assert res["conv_unit_topic_code"] == "CONV_TOPIC_CONV"
+    assert res["adam_conv_unit_param_code"] == "CONVPARC"
+
+    # Values entered by the user are kept
+    res = parse_json_response(
+        api_client.post(
+            url,
+            json=payload
+            | {"conv_unit_topic_code": "MY_TOPIC", "adam_conv_unit_param_code": "MYCD"},
+        ),
+        assert_status=201,
+    )
+    assert res["conv_unit_topic_code"] == "MY_TOPIC"
+    assert res["adam_conv_unit_param_code"] == "MYCD"
+
+    # Nothing is generated without a US conventional unit or for a collected instance
+    for json_payload in (
+        payload | {"activity_items": [activity_items[0]]},
+        payload | {"is_derived": False},
+    ):
+        res = parse_json_response(
+            api_client.post(url, json=json_payload), assert_status=201
+        )
+        assert res["conv_unit_topic_code"] is None
+        assert res["adam_conv_unit_param_code"] is None
+
+
 def test_level_3_activity_instance_missing_parent_mandatory_item_class_relaxed_mode(
     api_client,
 ):
@@ -4072,3 +4536,120 @@ def test_activity_instance_listings_resolve_unit_dimensions_and_ct_terms(api_cli
         for example in concept["exampleSet"]
     }
     assert ct_terms[0].term_uid in example_set_uids
+
+
+def test_activity_instances_filtered_by_activity_exclude_instances_of_outdated_activity_version(
+    api_client,
+):
+    """
+    SCENARIO: listing the Activity Instances that can be selected for an Activity of a Study
+    GIVEN: an Activity Instance linked to an Activity grouping, and then the subgroup and the
+           Activity get new Final versions (same names) that the instance is not linked to
+    WHEN: GET /concepts/activities/activity-instances filtered by the Activity, subgroup and
+          group names and by the Final status (what the study 'Edit/Add Activity instance(s)'
+          dialog requests)
+    THEN: only Activity Instances linked to the latest Final Activity version are returned,
+          so the stale instance is not offered (selecting it would be rejected with
+          "Activity Instance ... isn't linked with the Activity ...")
+    """
+    suffix = TestUtils.random_str(10)
+    group_name = f"outdated-link-group-{suffix}"
+    subgroup_name = f"outdated-link-subgroup-{suffix}"
+    activity_name = f"outdated-link-activity-{suffix}"
+
+    group = TestUtils.create_activity_group(name=group_name)
+    subgroup = TestUtils.create_activity_subgroup(name=subgroup_name)
+    activity = TestUtils.create_activity(
+        name=activity_name,
+        activity_subgroups=[subgroup.uid],
+        activity_groups=[group.uid],
+        approve=True,
+    )
+
+    def create_instance(prefix: str):
+        name = f"{prefix}-{suffix}"
+        return TestUtils.create_activity_instance(
+            name=name,
+            activity_instance_class_uid=activity_instance_classes[0].uid,
+            name_sentence_case=name,
+            topic_code=f"topic-{TestUtils.random_str(10)}",
+            activities=[activity.uid],
+            activity_subgroups=[subgroup.uid],
+            activity_groups=[group.uid],
+            activity_items=[activity_items[0]],
+            approve=True,
+        )
+
+    def selectable_instance_uids() -> set[str]:
+        response = api_client.get(
+            "/concepts/activities/activity-instances",
+            params={
+                "activity_names[]": [activity_name],
+                "activity_subgroup_names[]": [subgroup_name],
+                "activity_group_names[]": [group_name],
+                "filters": json.dumps({"status": {"v": ["Final"]}}),
+                "page_size": 0,
+            },
+        )
+        return {
+            item["uid"]
+            for item in parse_json_response(response, assert_status=200)["items"]
+        }
+
+    stale_instance = create_instance("stale-instance")
+    assert selectable_instance_uids() == {stale_instance.uid}
+
+    # New Final version of the subgroup, same name
+    response = api_client.post(
+        f"/concepts/activities/activity-sub-groups/{subgroup.uid}/versions", json={}
+    )
+    assert_response_status_code(response, 201)
+    response = api_client.put(
+        f"/concepts/activities/activity-sub-groups/{subgroup.uid}",
+        json={
+            "name": subgroup_name,
+            "name_sentence_case": subgroup_name,
+            "definition": "new definition",
+            "change_description": "new subgroup version",
+            "library_name": subgroup.library_name,
+            "activity_groups": [group.uid],
+        },
+    )
+    assert_response_status_code(response, 200)
+    response = api_client.post(
+        f"/concepts/activities/activity-sub-groups/{subgroup.uid}/approvals"
+    )
+    assert_response_status_code(response, 201)
+
+    # New Final version of the Activity, same name, grouped under the new subgroup version
+    response = api_client.post(
+        f"/concepts/activities/activities/{activity.uid}/versions", json={}
+    )
+    assert_response_status_code(response, 201)
+    response = api_client.put(
+        f"/concepts/activities/activities/{activity.uid}",
+        json={
+            "name": activity_name,
+            "name_sentence_case": activity_name,
+            "definition": "new definition",
+            "change_description": "new activity version",
+            "library_name": activity.library_name,
+            "is_data_collected": True,
+            "is_multiple_selection_allowed": True,
+            "activity_groupings": [
+                {
+                    "activity_subgroup_uid": subgroup.uid,
+                    "activity_group_uid": group.uid,
+                }
+            ],
+        },
+    )
+    assert_response_status_code(response, 200)
+    response = api_client.post(
+        f"/concepts/activities/activities/{activity.uid}/approvals"
+    )
+    assert_response_status_code(response, 201)
+
+    current_instance = create_instance("current-instance")
+
+    assert selectable_instance_uids() == {current_instance.uid}

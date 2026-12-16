@@ -7,6 +7,7 @@ on:
       - "frontend/package.json"
       - "frontend/package-lock.json"
       - ".github/workflows/frontend-dependency-review.yml"
+      - "frontend/.nsprc"
 
 permissions:
   contents: read
@@ -19,6 +20,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # 6.0.3
 
+      # Passes the advisories the npm audit gate accepts (active, not expired
+      # GHSA entries in frontend/.nsprc) to allow-ghsas below, so both gates
+      # agree.
+      - name: Collect accepted advisories for dependency review
+        id: accepted
+        run: |
+          ghsas=$(jq -r --arg today "$(date -u +%F)" '
+            to_entries
+            | map(select(.key | startswith("GHSA-"))
+                  | select(.value | type != "object"
+                      or (.active != false and (.expiry // "9999-12-31") >= $today))
+                  | .key)
+            | join(",")' frontend/.nsprc)
+          echo "Accepted: ${ghsas:-none}"
+          echo "ghsas=$ghsas" >> "$GITHUB_OUTPUT"
+
       - name: Dependency Review (PR vulnerability gate)
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5
         with:
@@ -29,3 +46,4 @@ jobs:
           # gated builds. Tighten to `moderate` once the backlog of
           # existing Dependabot alerts (17 open, mostly high) is drained.
           fail-on-severity: high
+          allow-ghsas: ${{ steps.accepted.outputs.ghsas }}

@@ -52,7 +52,7 @@ export default {
     },
     open: Boolean,
   },
-  emits: ['close', 'remove', 'updated'],
+  emits: ['close', 'remove', 'updated', 'deleted'],
   setup() {
     const studiesGeneralStore = useStudiesGeneralStore()
     return {
@@ -119,6 +119,9 @@ export default {
               type: 'success',
               msg: this.$t('StudyActivityBatchEditForm.update_success'),
             })
+            if (data.some((operation) => operation.method === 'DELETE')) {
+              this.$emit('deleted')
+            }
             this.$emit('updated')
             this.close()
           })

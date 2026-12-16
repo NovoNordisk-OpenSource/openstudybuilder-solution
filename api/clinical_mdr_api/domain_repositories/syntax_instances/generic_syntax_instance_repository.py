@@ -60,11 +60,18 @@ class GenericSyntaxInstanceRepository[AggregateRootType: LibraryItemAggregateRoo
     def find_pre_instance_uids_by_template_uid(
         self, template_uid: str
     ) -> Iterable[str]:
-        template_root: VersionRoot = self.template_class.nodes.get_or_none(
-            uid=template_uid
+        # Match the live root label instead of inflating has_pre_instance: a
+        # deleted pre-instance keeps its CREATED_FROM edge but is relabelled
+        # Deleted<label>, and no neomodel class can inflate that.
+        rows, _ = db.cypher_query(
+            f"""
+            MATCH (root:{self.root_class.__label__})
+                -[:CREATED_FROM]->(:{self.template_class.__label__} {{uid: $uid}})
+            RETURN root.uid
+            """,
+            params={"uid": template_uid},
         )
-        items = template_root.has_pre_instance.all()
-        return [item.uid for item in items]
+        return [row[0] for row in rows]
 
     def _maintain_parameters(
         self,
@@ -167,7 +174,7 @@ class GenericSyntaxInstanceRepository[AggregateRootType: LibraryItemAggregateRoo
                 WITH collect(udv.name) as unit_names, tptr
                 OPTIONAL MATCH (tptr)-[:HAS_CONJUNCTION]->(co:Conjunction)
                 WITH unit_names, co
-                RETURN apoc.text.join(unit_names, ' ' + coalesce(co.string, '') + ' ') AS unit
+                RETURN string.join(unit_names, ' ' + coalesce(co.string, '') + ' ') AS unit
             }}
             RETURN ev.name + coalesce(' ' + unit, '') + coalesce(' ' + tv.name, '') AS tptv_name",
             "CALL apoc.case(
@@ -227,7 +234,7 @@ class GenericSyntaxInstanceRepository[AggregateRootType: LibraryItemAggregateRoo
                 WITH collect(udv.name) as unit_names, tptr
                 OPTIONAL MATCH (tptr)-[:HAS_CONJUNCTION]->(co:Conjunction)
                 WITH unit_names, co
-                RETURN apoc.text.join(unit_names, ' ' + coalesce(co.string, '') + ' ') AS unit
+                RETURN string.join(unit_names, ' ' + coalesce(co.string, '') + ' ') AS unit
             }}
             RETURN ev.name + coalesce(' ' + unit, '') + coalesce(' ' + tv.name, '') AS tpv",
             "WITH head([(tptr)-[:LATEST_FINAL]->(tpv) | tpv]) AS tpv

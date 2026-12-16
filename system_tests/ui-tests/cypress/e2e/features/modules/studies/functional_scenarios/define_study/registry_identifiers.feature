@@ -1,4 +1,4 @@
-@REQ_ID:1074253
+@REQ_ID:novo-osb-urs-registry-identifiers
 Feature: Studies - Define Study - Registry Identifiers
 
    Background: User is logged in and study has been selected

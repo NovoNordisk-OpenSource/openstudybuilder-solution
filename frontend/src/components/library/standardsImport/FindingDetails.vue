@@ -153,7 +153,7 @@
         v-else-if="finding.type === 'CDISC_TERM_SUBMISSION_VALUE_CHANGED'"
       >
         <div class="text-caption text-medium-emphasis">
-          {{ $t(attributeLabelKey('submission_value')) }}
+          {{ $t('StandardsImport.finding_detail_submission_changed') }}
         </div>
         <div class="d-flex align-center flex-wrap">
           <template

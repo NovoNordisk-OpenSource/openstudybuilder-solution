@@ -65,6 +65,7 @@ class TestStudyObjectiveUpversion(unittest.TestCase):
         self.term_values = []
         StudyRoot.generate_node_uids_if_not_present()
         TestUtils.create_ct_catalogue(catalogue_name=settings.sdtm_ct_catalogue_name)
+        TestUtils.create_ct_catalogue(catalogue_name=settings.osb_ct_catalogue_name)
         TestUtils.set_study_standard_version(
             study_uid="study_root", create_codelists_and_terms_for_package=False
         )

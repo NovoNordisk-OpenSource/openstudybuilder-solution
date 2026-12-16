@@ -318,7 +318,7 @@ class TestActivityInstanceNegative(unittest.TestCase):
                             activity_item_class_uid=random_str(),
                             activity_item_class_name=random_str(),
                             ct_codelist=None,
-                            ct_terms={"name": random_str(), "uid": random_str()},
+                            ct_terms=[],
                             unit_definitions=[
                                 CompactUnitDefinition(
                                     name=random_str(),
@@ -332,7 +332,7 @@ class TestActivityInstanceNegative(unittest.TestCase):
                             activity_item_class_uid=random_str(),
                             activity_item_class_name=random_str(),
                             ct_codelist=None,
-                            ct_terms={"name": random_str(), "uid": random_str()},
+                            ct_terms=[],
                             unit_definitions=[
                                 CompactUnitDefinition(
                                     name=random_str(),

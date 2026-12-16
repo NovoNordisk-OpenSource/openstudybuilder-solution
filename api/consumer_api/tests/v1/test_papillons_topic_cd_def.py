@@ -625,8 +625,8 @@ def test_data():
             SET value.molecular_weight = $molecular_weight,
                 value.value_sas_display_format = $sas_display_format
             WITH value
-            CALL apoc.create.addLabels(value, $labels) YIELD node
-            RETURN count(node)
+            SET value:$($labels)
+            RETURN count(value)
             """,
             {
                 "uid": uids_by_topic_cd[topic_cd],

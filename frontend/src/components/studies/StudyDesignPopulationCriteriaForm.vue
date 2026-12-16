@@ -3,6 +3,7 @@
     ref="form"
     :title="title"
     :open="open"
+    :cancel-label="justCreated ? $t('_global.close') : undefined"
     @close="close"
     @submit="submit"
   >
@@ -63,6 +64,11 @@ const props = defineProps({
   population: {
     type: Object,
     default: null,
+  },
+  // Shown right after the population was created
+  justCreated: {
+    type: Boolean,
+    default: false,
   },
 })
 const emit = defineEmits(['close', 'saved'])

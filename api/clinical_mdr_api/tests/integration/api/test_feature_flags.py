@@ -3,6 +3,8 @@ Tests for /feature-flags* endpoints (Final-only Root/Value)
 """
 
 import logging
+from datetime import datetime
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +21,13 @@ from clinical_mdr_api.tests.utils.checks import assert_response_status_code
 log = logging.getLogger(__name__)
 
 feature_flags: list[FeatureFlag] = []
+
+
+def _start_dates(items: list[dict[str, Any]]) -> list[datetime]:
+    """Parsed start dates. Compare these, not the strings: a whole-second timestamp
+    serializes without a fraction ("...:10Z"), which sorts after "...:10.995000Z".
+    """
+    return [datetime.fromisoformat(item["start_date"]) for item in items]
 
 
 @pytest.fixture(scope="module")
@@ -256,7 +265,7 @@ def test_get_feature_flag_versions(api_client):
     # one, so the order decides which version a change is credited to: fed
     # oldest-first it blames the version below the one that changed and leaves
     # the newest with an empty diff.
-    start_dates = [item["start_date"] for item in res]
+    start_dates = _start_dates(res)
     assert start_dates == sorted(start_dates, reverse=True)
 
     # res[0] is therefore the current version -- the second patch above -- and
@@ -454,7 +463,7 @@ def test_get_audit_trail_returns_versions_of_all_flags_newest_first(api_client):
 
     assert res["total"] == len(res["items"])
     assert len({item["uid"] for item in res["items"]}) > 2
-    start_dates = [item["start_date"] for item in res["items"]]
+    start_dates = _start_dates(res["items"])
     assert start_dates == sorted(start_dates, reverse=True)
 
     # Each flag is diffed against its own previous version, however the

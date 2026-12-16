@@ -47,7 +47,7 @@ uv run poe format              # Auto-format with Black + isort
 uv run poe lint                # Run Ruff
 uv run poe mypy                # Type checking
 uv run poe sblint              # Custom static analysis (SBLint)
-ub run poe lint-imports        # Dynamic import linting to preserve independence of submodules
+uv run poe lint-imports        # Dynamic import linting to preserve independence of submodules
 ```
 
 ## API Documentation

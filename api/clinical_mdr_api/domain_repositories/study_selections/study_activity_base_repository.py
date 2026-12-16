@@ -469,7 +469,7 @@ class StudySelectionActivityBaseRepository[AggregateRootType](abc.ABC):
         RETURN
             all_sa.uid as sa_uid,
             'visibility flag' AS object_type,
-            fgr_value.name + ' ' + coalesce(study_soa_group.show_soa_group_in_protocol_flowchart, false)  AS description,
+            s"{fgr_value.name} {coalesce(study_soa_group.show_soa_group_in_protocol_flowchart, false)}" AS description,
             asa.date AS start_date,
             asa.author_id AS author_id,
             labels(asa) AS change_type,
@@ -487,7 +487,7 @@ class StudySelectionActivityBaseRepository[AggregateRootType](abc.ABC):
         RETURN DISTINCT
             all_sa.uid as sa_uid,
             'visibility flag' AS object_type,
-            fgr_value.name + '/' + activity_group_value.name + ' ' +  study_activity_group.show_activity_group_in_protocol_flowchart  AS description,
+            s"{fgr_value.name}/{activity_group_value.name} {study_activity_group.show_activity_group_in_protocol_flowchart}" AS description,
             asa.date AS start_date,
             asa.author_id AS author_id,
             labels(asa) AS change_type,
@@ -507,7 +507,7 @@ class StudySelectionActivityBaseRepository[AggregateRootType](abc.ABC):
         RETURN DISTINCT
             all_sa.uid as sa_uid,
             'visibility flag' AS object_type,
-            fgr_value.name + '/' + activity_group_value.name+ '/' + activity_subgroup_value.name + ' ' +  study_activity_subgroup.show_activity_subgroup_in_protocol_flowchart  AS description,
+            s"{fgr_value.name}/{activity_group_value.name}/{activity_subgroup_value.name} {study_activity_subgroup.show_activity_subgroup_in_protocol_flowchart}" AS description,
             asa.date AS start_date,
             asa.author_id AS author_id,
             labels(asa) AS change_type,
@@ -530,7 +530,7 @@ class StudySelectionActivityBaseRepository[AggregateRootType](abc.ABC):
         RETURN DISTINCT
             all_sa.uid as sa_uid,
             'visibility flag' AS object_type,
-            fgr_value.name + '/' + activity_group_value.name+ '/' + activity_subgroup_value.name+ '/' + av.name  + ' ' +  all_sa.show_activity_in_protocol_flowchart  AS description,
+            s"{fgr_value.name}/{activity_group_value.name}/{activity_subgroup_value.name}/{av.name} {all_sa.show_activity_in_protocol_flowchart}" AS description,
             asa.date AS start_date,
             asa.author_id AS author_id,
             labels(asa) AS change_type,
@@ -547,7 +547,7 @@ class StudySelectionActivityBaseRepository[AggregateRootType](abc.ABC):
         RETURN DISTINCT
             all_sa.uid as sa_uid,
             'schedule' AS object_type,
-            av.name +" " +  coalesce(visit.short_visit_label,"") as description,
+            s"{av.name} {coalesce(visit.short_visit_label, '')}" as description,
             asa.date AS start_date,
             asa.author_id AS author_id,
             labels(asa) AS change_type,

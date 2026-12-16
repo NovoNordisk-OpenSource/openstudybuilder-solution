@@ -1,10 +1,25 @@
 """Database related helper functions."""
 
-from neomodel import db
+from neomodel import StructuredNode, db
 
 from clinical_mdr_api.domains.versioned_object_aggregate import LibraryItemStatus
 from clinical_mdr_api.models.concepts.concept import VersionProperties
+from common.exceptions import NotFoundException
 from common.telemetry import trace_calls
+
+
+def get_root_or_raise[NodeT: StructuredNode](
+    node_class: type[NodeT], uid: str, resource_name: str
+) -> NodeT:
+    """The node of this class with this uid; NotFoundException if there is none.
+
+    Unlike ``node_class.nodes.get``, an unknown uid becomes a 404 rather than a
+    neomodel DoesNotExist, which surfaces as a 500.
+    """
+    node = node_class.nodes.get_or_none(uid=uid)
+    if node is None:
+        raise NotFoundException(resource_name, uid)
+    return node
 
 
 @trace_calls

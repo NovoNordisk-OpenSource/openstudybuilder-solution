@@ -1,4 +1,4 @@
-@REQ_ID:1070683 @skip_on_prv_val
+@REQ_ID:novo-osb-urs-concept-definitions @skip_on_prv_val
 
 Feature: Library - Concepts - Activities - Activity Overview Page
     As a user, I want to verify that the Activity Overview Page in the Concepts Library, can display correctly.
@@ -161,15 +161,6 @@ Feature: Library - Concepts - Activities - Activity Overview Page
 
     @manual_test
     Scenario: [Table][Pagination] Verify that the pagination works in both Activity groupings and Activity instances table
-        When I select 5 rows per page from dropdown list in the Activity groupings table
-        Then The Activity groupings table should be displayed with 5 rows per page
-        When I click on the next page button in the Activity groupings table
-        Then The Activity groupings table should display the next page within 5 rows per page
-        When I select 10 rows per page from the dropdown list in the Activity instances table
-        Then The Activity instances table should be displayed with 10 rows per page
-        When I click on the next page button in the Activity instances table
-        Then The Activity instances table should display the next page with 10 rows per page
 
     @manual_test
     Scenario: [Table][Export] Verify that the export functionality work in both Activity groupings and Activity instances table
-        And The Export functionality works in both Activity groupings and Activity instances table

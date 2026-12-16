@@ -3,11 +3,16 @@ from typing import Any
 
 from neomodel import db
 
+from clinical_mdr_api.domain_repositories._fulltext_search_utils import (
+    SEARCH_INDEX_LIMIT,
+    build_fulltext_field_query,
+)
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_get_all_query_utils import (
     TS_PARAMETER_NESTED_FIELDS_MAP,
     create_codelist_attributes_aggregate_instances_from_cypher_result,
     create_codelist_filter_statement,
     create_codelist_name_aggregate_instances_from_cypher_result,
+    create_codelist_root_match_clause,
     format_codelist_filter_sort_keys,
     format_codelist_term_filter_sort_keys,
     list_codelist_wildcard_properties,
@@ -37,12 +42,42 @@ from clinical_mdr_api.repositories._utils import (
     FilterDict,
     FilterOperator,
     calculate_total_count_from_query_result,
-    escape_lucene_special_chars,
     validate_filter_by_dict,
     validate_filters_and_add_search_string,
 )
 from common.config import settings
 from common.exceptions import BusinessLogicException, ValidationException
+
+# Full-text indexed fields of the codelists listing: field key -> (label of the indexed node, property).
+# Must match the `fulltext` flags of the listing model.
+# The index in db/db_schema.py also covers the codelist name (attributes.name):
+# this listing deliberately does not search it
+FULLTEXT_SEARCH_FIELDS = {
+    "name.name": ("CTCodelistNameValue", "name"),
+    "attributes.submission_value": ("CTCodelistAttributesValue", "submission_value"),
+    "attributes.nci_preferred_name": ("CTCodelistAttributesValue", "preferred_term"),
+}
+# Fields of the listing compared to the vector index on CTCodelistNameValue.embedding.
+# Must match the `semantic` flags of the listing model.
+SEMANTIC_SEARCH_FIELDS = frozenset({"name.name"})
+
+# The aliases returned by the query of the paired terms: a wildcard filter can only look into those
+PAIRED_TERM_RETURNED_ALIASES = frozenset(
+    {
+        "term_uid",
+        "name_submission_value",
+        "code_submission_value",
+        "concept_id",
+        "nci_preferred_name",
+        "attributes_status",
+        "attributes_author",
+        "sponsor_preferred_name",
+        "sponsor_preferred_name_sentence_case",
+        "name_status",
+        "name_author",
+        "library_name",
+    }
+)
 
 
 class CTCodelistAggregatedRepository:
@@ -174,7 +209,15 @@ class CTCodelistAggregatedRepository:
         is_sponsor: bool,
         filter_by: dict[str, dict[str, Any]] | None,
         term_filter: dict[str, str | list[Any]] | None,
+        codelist_uids: list[str] | None = None,
+        search_term: str | None = None,
+        only_response_codelists: bool = False,
     ) -> tuple[str | None, dict[str, Any]]:
+
+        # if the codelists are restricted to given uids, to the response codelists or searched,
+        # no minimal query can be made
+        if codelist_uids is not None or only_response_codelists or search_term:
+            return None, {}
 
         filter_by = validate_filter_by_dict(filter_by)
         # if filters are provided, no minimal query can be made
@@ -229,6 +272,11 @@ class CTCodelistAggregatedRepository:
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
         term_filter: dict[str, str | list[Any]] | None = None,
+        codelist_uids: list[str] | None = None,
+        search_term: str | None = None,
+        search_fields: list[str] | None = None,
+        search_whole_words: bool = False,
+        only_response_codelists: bool = False,
     ) -> tuple[
         list[tuple[CTCodelistNameAR, CTCodelistAttributesAR, CTPairedCodelists]], int
     ]:
@@ -249,6 +297,14 @@ class CTCodelistAggregatedRepository:
         :param filter_by:
         :param filter_operator:
         :param total_count:
+        :param codelist_uids: If provided, only the codelists with these uids are fetched
+        :param search_term: If provided, only the codelists containing it in one of the search_fields are fetched.
+            It applies in addition to the filters, whatever the filter operator
+        :param search_fields: Keys of the fields (as in the response, e.g. `name.name`) to look for search_term in.
+            They must have been validated against the table schema
+        :param search_whole_words: If True, search_term must be found as whole words, not inside a word
+        :param only_response_codelists: If True, only the codelists that are valid for items
+            (response codelists, linked by HAS_VALID_CODELIST_FOR_ITEMS) are fetched
         :return GenericFilteringReturn[tuple[CTCodelistNameAR, CTCodelistAttributesAR]]:
         """
         ValidationException.raise_if(
@@ -272,6 +328,8 @@ class CTCodelistAggregatedRepository:
             library_name=library,
             package=package,
             is_sponsor=is_sponsor,
+            codelist_uids=codelist_uids,
+            only_response_codelists=only_response_codelists,
         )
         match_clause = self._generate_generic_match_clause(
             library_name=library,
@@ -279,6 +337,9 @@ class CTCodelistAggregatedRepository:
             is_sponsor=is_sponsor,
             term_filter=term_filter,
         )
+        if filter_statements and is_sponsor and not library:
+            # The match clause ends with a CALL subquery here, which cannot be directly followed by WHERE
+            match_clause += " WITH * "
         match_clause += filter_statements
 
         # Build alias_clause
@@ -293,6 +354,9 @@ class CTCodelistAggregatedRepository:
             is_sponsor=is_sponsor,
             filter_by=filter_by,
             term_filter=term_filter,
+            codelist_uids=codelist_uids,
+            search_term=search_term,
+            only_response_codelists=only_response_codelists,
         )
         filtering_active = minimal_count_query is None
 
@@ -308,6 +372,11 @@ class CTCodelistAggregatedRepository:
             wildcard_properties_list=list_codelist_wildcard_properties(),
             format_filter_sort_keys=format_codelist_filter_sort_keys,
             one_element_extra=filtering_active,
+            search_term=search_term,
+            search_properties=[
+                format_codelist_filter_sort_keys(field) for field in search_fields or []
+            ],
+            search_whole_words=search_whole_words,
         )
 
         query.parameters.update(filter_query_parameters)
@@ -447,7 +516,7 @@ class CTCodelistAggregatedRepository:
 
             match_clause += f"""
                 MATCH (package:CTPackage)-[:EXTENDS_PACKAGE]->(parent_package:CTPackage)
-                WITH package, parent_package, datetime(toString(date(package.effective_date)) + 'T23:59:59') AS exact_datetime
+                WITH package, parent_package, datetime(s"{{date(package.effective_date)}}T23:59:59") AS exact_datetime
                 {"WHERE package.name=$package_name" if package else ""}
                 """
 
@@ -556,158 +625,88 @@ class CTCodelistAggregatedRepository:
         result, _ = db.cypher_query(query)
         return result[0][0] if len(result) > 0 else 0.0
 
-    def search_fulltext(
+    def search_fulltext_scores(
         self,
         search_string: str,
-        only_response_codelists: bool = False,
-        only_ordinal_codelists: bool = False,
-        match_whole_words: bool = False,
-        page_number: int = 1,
-        page_size: int = 20,
-    ) -> tuple[list[dict[str, str]], int]:
+        fields: list[str],
+        max_results: int,
+    ) -> dict[str, float]:
         """
-        Searches codelists using a full-text index on submission_value.
+        Full-text search in the given fields of the latest version of the codelists,
+        using the full-text index `codelist_fulltext_index`.
 
-        :param search_string: The search string to use for full-text search
-        :param only_response_codelists: If True, only return codelists that have a HAS_VALID_CODELIST_FOR_ITEMS relationship
-        :param only_ordinal_codelists: If True, only return codelists where is_ordinal is True
-        :param match_whole_words: If True, match whole words only (wraps search string in quotes)
-        :param page_number: Page number for pagination
-        :param page_size: Number of results per page (max 20 from full-text index)
-        :return: Tuple of (list of dicts with uid, name, submission_value, and total count)
+        :param search_string: The words to look for, tolerating typos and partial words
+        :param fields: Keys of the fields to search, among FULLTEXT_SEARCH_FIELDS
+        :param max_results: Number of best codelists returned for each field, as the matches are filtered
+            on the latest versions before being limited
+        :return: Full-text score by codelist uid, the best one if several fields match, by decreasing score
         """
-        # Escape special Lucene characters to prevent query syntax errors
-        escaped_search_string = escape_lucene_special_chars(search_string)
-
-        if match_whole_words:
-            lucene_query = f"{escaped_search_string}~{settings.fuzziness_level}"
-        else:
-            lucene_query = f"*{escaped_search_string}*~{settings.fuzziness_level}"
-
-        where_clauses = []
-        if only_ordinal_codelists:
-            where_clauses.append("name_value.is_ordinal = true")
-        if only_response_codelists:
-            where_clauses.append(
-                "EXISTS { MATCH (codelist_root)<-[:HAS_VALID_CODELIST_FOR_ITEMS]-() }"
+        unsupported = [field for field in fields if field not in FULLTEXT_SEARCH_FIELDS]
+        ValidationException.raise_if(
+            unsupported,
+            msg=f"Fields not supported by full-text search: {', '.join(unsupported)}",
+        )
+        scores: dict[str, float] = {}
+        for field in fields:
+            label, indexed_property = FULLTEXT_SEARCH_FIELDS[field]
+            lucene_query = build_fulltext_field_query(search_string, indexed_property)
+            if lucene_query is None:
+                continue
+            # The index covers several labels and properties: the label of the MATCH restricts to the one searched
+            query = f"""
+                CYPHER 25
+                MATCH (node:{label})
+                SEARCH node IN (
+                    FULLTEXT INDEX codelist_fulltext_index
+                    FOR $lucene_query
+                    LIMIT {SEARCH_INDEX_LIMIT}
+                ) SCORE AS score
+                MATCH (node)<-[:LATEST]-(:CTCodelistNameRoot|CTCodelistAttributesRoot)
+                    <-[:HAS_NAME_ROOT|HAS_ATTRIBUTES_ROOT]-(codelist_root:CTCodelistRoot)
+                RETURN codelist_root.uid AS uid, score
+                LIMIT $max_results
+            """
+            result, _ = db.cypher_query(
+                query, {"lucene_query": lucene_query, "max_results": int(max_results)}
             )
+            for uid, score in result:
+                scores[uid] = max(score, scores.get(uid, score))
+        return dict(sorted(scores.items(), key=lambda item: item[1], reverse=True))
 
-        where_statement = ""
-        if where_clauses:
-            where_statement = "WHERE " + " AND ".join(where_clauses)
-
-        skip = (page_number - 1) * page_size
-
-        query = f"""
-            CALL db.index.fulltext.queryNodes('codelist_fulltext_index', $search_string, {{limit: 50}})
-            YIELD node, score
-            MATCH (node)<-[:LATEST]-(:CTCodelistNameRoot|CTCodelistAttributesRoot)<-[:HAS_NAME_ROOT|HAS_ATTRIBUTES_ROOT]-(codelist_root:CTCodelistRoot)
-            WITH DISTINCT codelist_root, score
-            MATCH (library:Library)-[:CONTAINS_CODELIST]->(codelist_root)
-            MATCH (attr_value:CTCodelistAttributesValue)<-[:LATEST]-(:CTCodelistAttributesRoot)
-                <--(codelist_root)-->(:CTCodelistNameRoot)-[:LATEST]->(name_value:CTCodelistNameValue)
-            {where_statement}
-            RETURN codelist_root.uid AS uid, name_value.name AS sponsor_preferred_name, attr_value.submission_value AS submission_value, library.name AS library_name
-            ORDER BY score DESC
-            SKIP $skip LIMIT $page_size
-        """
-
-        params = {
-            "search_string": lucene_query,
-            "skip": skip,
-            "page_size": page_size,
-        }
-
-        result, _ = db.cypher_query(query, params)
-
-        items = [
-            {
-                "uid": row[0],
-                "sponsor_preferred_name": row[1],
-                "submission_value": row[2],
-                "library_name": row[3],
-            }
-            for row in result
-        ]
-
-        return items, 0
-
-    def search_fulltext_by_term(
+    def search_semantic_scores(
         self,
-        search_string: str,
-        only_response_codelists: bool = False,
-        only_ordinal_codelists: bool = False,
-        match_whole_words: bool = False,
-        page_number: int = 1,
-        page_size: int = 20,
-    ) -> tuple[list[dict[str, str]], int]:
+        embedding: list[float],
+        max_results: int,
+    ) -> dict[str, float]:
         """
-        Searches terms using a full-text index and returns codelists containing those terms.
+        Semantic search on the codelist name, using the vector index on CTCodelistNameValue.embedding.
 
-        :param search_string: The search string to use for full-text search on terms
-        :param only_response_codelists: If True, only return codelists that have a HAS_VALID_CODELIST_FOR_ITEMS relationship
-        :param only_ordinal_codelists: If True, only return codelists where is_ordinal is True
-        :param match_whole_words: If True, match whole words only
-        :param page_number: Page number for pagination
-        :param page_size: Number of results per page
-        :return: Tuple of (list of dicts with uid, sponsor_preferred_name, submission_value, library_name)
+        :param embedding: Embedding of the search string, produced by the same model as the stored embeddings
+        :param max_results: Number of nearest codelists returned, as the neighbours are filtered
+            on the latest versions before being limited
+        :return: Cosine similarity score by codelist uid, ordered by decreasing score
         """
-        # Escape special Lucene characters to prevent query syntax errors
-        escaped_search_string = escape_lucene_special_chars(search_string)
-
-        if match_whole_words:
-            lucene_query = f"{escaped_search_string}~{settings.fuzziness_level}"
-        else:
-            lucene_query = f"*{escaped_search_string}*~{settings.fuzziness_level}"
-
-        where_clauses = []
-        if only_ordinal_codelists:
-            where_clauses.append("name_value.is_ordinal = true")
-        if only_response_codelists:
-            where_clauses.append(
-                "EXISTS { MATCH (codelist_root)<-[:HAS_VALID_CODELIST_FOR_ITEMS]-() }"
-            )
-
-        where_statement = ""
-        if where_clauses:
-            where_statement = "WHERE " + " AND ".join(where_clauses)
-
-        skip = (page_number - 1) * page_size
-
         query = f"""
-            CALL db.index.fulltext.queryNodes('term_fulltext_index', $search_string, {{limit: 250}})
-            YIELD node, score
-            MATCH (node)<-[:LATEST]-(:CTTermNameRoot|CTTermAttributesRoot)<-[:HAS_NAME_ROOT|HAS_ATTRIBUTES_ROOT]-(term_root:CTTermRoot)
-            MATCH (codelist_root:CTCodelistRoot)-[:HAS_TERM]->(:CTCodelistTerm)-[:HAS_TERM_ROOT]->(term_root)
-            WITH DISTINCT codelist_root, max(score) AS score
-            MATCH (library:Library)-[:CONTAINS_CODELIST]->(codelist_root)
-            MATCH (attr_value:CTCodelistAttributesValue)<-[:LATEST]-(:CTCodelistAttributesRoot)
-                <--(codelist_root)-->(:CTCodelistNameRoot)-[:LATEST]->(name_value:CTCodelistNameValue)
-            {where_statement}
-            RETURN codelist_root.uid AS uid, name_value.name AS sponsor_preferred_name, attr_value.submission_value AS submission_value, library.name AS library_name
-            ORDER BY score DESC
-            SKIP $skip LIMIT $page_size
+            CYPHER 25
+            MATCH (name_value:CTCodelistNameValue)
+            SEARCH name_value IN (
+                VECTOR INDEX codelist_name_embedding_index
+                FOR $embedding
+                LIMIT {SEARCH_INDEX_LIMIT}
+            ) SCORE AS score
+            MATCH (name_value)<-[:LATEST]-(:CTCodelistNameRoot)<-[:HAS_NAME_ROOT]-(codelist_root:CTCodelistRoot)
+            RETURN codelist_root.uid AS uid, score
+            LIMIT $max_results
         """
 
-        params = {
-            "search_string": lucene_query,
-            "skip": skip,
-            "page_size": page_size,
-        }
+        result, _ = db.cypher_query(
+            query, {"embedding": embedding, "max_results": int(max_results)}
+        )
 
-        result, _ = db.cypher_query(query, params)
-
-        items = [
-            {
-                "uid": row[0],
-                "sponsor_preferred_name": row[1],
-                "submission_value": row[2],
-                "library_name": row[3],
-            }
-            for row in result
-        ]
-
-        return items, 0
+        scores: dict[str, float] = {}
+        for uid, score in sorted(result, key=lambda row: row[1], reverse=True):
+            scores.setdefault(uid, score)
+        return scores
 
     def close(self) -> None:
         # Our repository guidelines state that repos should have a close method
@@ -729,7 +728,19 @@ class CTCodelistAggregatedRepository:
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
         include_ts_parameters: bool = True,
+        term_uids: list[str] | None = None,
+        search_term: str | None = None,
+        search_fields: list[str] | None = None,
+        search_whole_words: bool = False,
     ) -> tuple[list[CTCodelistTermAR], int]:
+        """
+        :param term_uids: If provided, only the terms with these uids are fetched
+        :param search_term: If provided, only the terms containing it in one of the search_fields are fetched.
+            It applies in addition to the filters, whatever the filter operator
+        :param search_fields: Keys of the fields (as in the response, e.g. `sponsor_preferred_name`) to look for
+            search_term in. They must have been validated against the table schema
+        :param search_whole_words: If True, search_term must be found as whole words, not inside a word
+        """
         BusinessLogicException.raise_if_not(
             codelist_uid or codelist_submission_value or codelist_name,
             msg="At least one of codelist_uid, submission_value or name must be provided.",
@@ -741,20 +752,9 @@ class CTCodelistAggregatedRepository:
         else:
             end_date_where = ""
         # Build match_clause
-        if codelist_uid:
-            root_match_clause = (
-                "MATCH (codelist_root:CTCodelistRoot {uid: $codelist_uid})"
-            )
-        elif codelist_submission_value:
-            root_match_clause = """
-                                MATCH (codelist_root:CTCodelistRoot)-[:HAS_ATTRIBUTES_ROOT]->
-                                (:CTCodelistAttributesRoot)-[:LATEST]->(:CTCodelistAttributesValue {submission_value: $codelist_submission_value})
-                                """
-        else:
-            root_match_clause = """
-                                MATCH (codelist_root:CTCodelistRoot)-[:HAS_NAME_ROOT]->
-                                (:CTCodelistNameRoot)-[:LATEST]->(:CTCodelistNameValue {name: $codelist_name})
-                                """
+        root_match_clause, _ = create_codelist_root_match_clause(
+            codelist_uid, codelist_submission_value, codelist_name
+        )
         if package:
             match_clause = f"""
                 {root_match_clause}
@@ -774,6 +774,10 @@ class CTCodelistAggregatedRepository:
                 MATCH (ct_term_root)-[:HAS_NAME_ROOT]->(tnr:CTTermNameRoot)-[:LATEST]->(tnv:CTTermNameValue)
                 MATCH (ct_term_root)-[:HAS_ATTRIBUTES_ROOT]->(tar:CTTermAttributesRoot)-[:LATEST]->(tav:CTTermAttributesValue)
             """
+
+        if term_uids is not None:
+            # Restrict as early as possible, before the data of each term is gathered
+            match_clause += " WITH * WHERE ct_term_root.uid IN $term_uids "
 
         if package:
             alias_clause = """
@@ -904,7 +908,15 @@ class CTCodelistAggregatedRepository:
             page_number=page_number,
             page_size=page_size,
             total_count=total_count,
+            search_term=search_term,
+            search_properties=[
+                format_codelist_term_filter_sort_keys(field)
+                for field in search_fields or []
+            ],
+            search_whole_words=search_whole_words,
         )
+        if term_uids is not None:
+            query.parameters["term_uids"] = term_uids
         query.parameters.update({"codelist_uid": codelist_uid})
         query.parameters["ts_codelist_uids"] = [
             settings.ts_parmcd_codelist_uid,
@@ -1216,27 +1228,48 @@ class CTCodelistAggregatedRepository:
         filter_by: dict[str, dict[str, Any]] | None = None,
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
+        term_uids: list[str] | None = None,
+        search_term: str | None = None,
+        search_fields: list[str] | None = None,
+        search_whole_words: bool = False,
     ) -> tuple[list[CTPairedCodelistTermAR], int]:
-        match_clause = """
-            CALL {
-                MATCH (:CTCodelistRoot {uid: $names_codelist_uid})-[ht:HAS_TERM]->(:CTCodelistTerm)-[:HAS_TERM_ROOT]->(tr:CTTermRoot)
+        """
+        Fetches the current terms of a pair of codelists, each one with its submission value
+        in the names codelist and in the codes codelist.
+
+        :param term_uids: If provided, only the terms with these uids are fetched
+        :param search_term: If provided, only the terms containing it in one of the search_fields are fetched.
+            It applies in addition to the filters, whatever the filter operator
+        :param search_fields: Keys of the fields (as in the response, e.g. `name_submission_value`) to look for
+            search_term in. They must have been validated against the table schema
+        :param search_whole_words: If True, search_term must be found as whole words, not inside a word
+        """
+        # Restrict as early as possible, before the data of each term is gathered
+        term_uids_where = (
+            "WHERE term_root.uid IN $term_uids" if term_uids is not None else ""
+        )
+        match_clause = f"""
+            CALL {{
+                MATCH (:CTCodelistRoot {{uid: $names_codelist_uid}})-[ht:HAS_TERM]->(:CTCodelistTerm)-[:HAS_TERM_ROOT]->(tr:CTTermRoot)
                 WHERE ht.end_date IS NULL
                 RETURN tr
                 UNION
-                MATCH (:CTCodelistRoot {uid: $codes_codelist_uid})-[ht:HAS_TERM]->(:CTCodelistTerm)-[:HAS_TERM_ROOT]->(tr:CTTermRoot)
+                MATCH (:CTCodelistRoot {{uid: $codes_codelist_uid}})-[ht:HAS_TERM]->(:CTCodelistTerm)-[:HAS_TERM_ROOT]->(tr:CTTermRoot)
                 WHERE ht.end_date IS NULL
                 RETURN tr
-            }
+            }}
             WITH DISTINCT tr AS term_root
-            OPTIONAL MATCH (:CTCodelistRoot {uid: $names_codelist_uid})-[names_ht:HAS_TERM]->(names_clt:CTCodelistTerm)-[:HAS_TERM_ROOT]->(term_root)
+            {term_uids_where}
+            OPTIONAL MATCH (:CTCodelistRoot {{uid: $names_codelist_uid}})-[names_ht:HAS_TERM]->(names_clt:CTCodelistTerm)-[:HAS_TERM_ROOT]->(term_root)
             WHERE names_ht.end_date IS NULL
-            OPTIONAL MATCH (:CTCodelistRoot {uid: $codes_codelist_uid})-[codes_ht:HAS_TERM]->(codes_clt:CTCodelistTerm)-[:HAS_TERM_ROOT]->(term_root)
+            OPTIONAL MATCH (:CTCodelistRoot {{uid: $codes_codelist_uid}})-[codes_ht:HAS_TERM]->(codes_clt:CTCodelistTerm)-[:HAS_TERM_ROOT]->(term_root)
             WHERE codes_ht.end_date IS NULL
             MATCH (term_root)<-[:CONTAINS_TERM]-(library:Library)
             MATCH (term_root)-[:HAS_NAME_ROOT]->(tnr:CTTermNameRoot)-[:LATEST]->(tnv:CTTermNameValue)
             MATCH (term_root)-[:HAS_ATTRIBUTES_ROOT]->(tar:CTTermAttributesRoot)-[:LATEST]->(tav:CTTermAttributesValue)
         """
 
+        # The aliases are the keys of the fields of the response: they are the search properties
         alias_clause = """
             DISTINCT term_root, names_ht, codes_ht, names_clt, codes_clt, tnr, tnv, tar, tav, library
             CALL (tar, tav) {
@@ -1291,13 +1324,20 @@ class CTCodelistAggregatedRepository:
             filter_operator=filter_operator,
             match_clause=match_clause,
             alias_clause=alias_clause,
-            wildcard_properties_list=list_codelist_wildcard_properties(
-                target_model=CTPairedCodelistTerm, transform=False
-            ),
+            wildcard_properties_list=[
+                alias
+                for alias in list_codelist_wildcard_properties(
+                    target_model=CTPairedCodelistTerm, transform=False
+                )
+                if alias in PAIRED_TERM_RETURNED_ALIASES
+            ],
             sort_by=sort_by,
             page_number=page_number,
             page_size=page_size,
             total_count=total_count,
+            search_term=search_term,
+            search_properties=search_fields,
+            search_whole_words=search_whole_words,
         )
         query.parameters.update(
             {
@@ -1305,6 +1345,8 @@ class CTCodelistAggregatedRepository:
                 "codes_codelist_uid": codes_codelist_uid,
             }
         )
+        if term_uids is not None:
+            query.parameters["term_uids"] = term_uids
 
         result_array, attributes_names = query.execute()
 

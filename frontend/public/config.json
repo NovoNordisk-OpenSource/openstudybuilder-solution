@@ -16,6 +16,8 @@
     "OAUTH_RBAC_ENABLED": "1",
     "OAUTH_METADATA_URL": "",
     "OAUTH_UI_APP_ID": "",
+    "IDLE_TIMEOUT_ENABLED": "true",
+    "IDLE_TIMEOUT_MINUTES": "15",
 
     "BUILD_NUMBER": "",
     "BUILD_BRANCH": "",

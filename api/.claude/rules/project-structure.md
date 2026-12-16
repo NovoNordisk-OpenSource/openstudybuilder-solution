@@ -23,4 +23,4 @@
 - Single long-lived branch: `main`. There is **no** `develop` branch — this is not Git-flow.
 - Work happens on topic branches cut from `main`; pull requests target `main`.
 - `api/` is one component of a monorepo. A small change spanning `api/` and `frontend/` belongs in **one** PR — see the root `CLAUDE.md` for why the CI coordinator makes splitting it the wrong call.
-- Pre-commit hooks: configured in `api/.pre-commit-config.yaml` (per-component, not at the repo root).
+- Pre-commit hooks: one repo-wide `.pre-commit-config.yaml` at the repo root; api hooks run inside `api/` via `_tools/hooks/run_in.py`.

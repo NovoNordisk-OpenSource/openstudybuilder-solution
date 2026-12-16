@@ -152,7 +152,7 @@
         },
         {
           "title": "Implemented by",
-          "query": "MATCH (:DataModelValue {name: $neodash_model_version})<-[:IMPLEMENTS]-(ig:DataModelIGValue)\nWITH collect(ig.name) AS names\nRETURN apoc.text.join(names, ', ')\n",
+          "query": "MATCH (:DataModelValue {name: $neodash_model_version})<-[:IMPLEMENTS]-(ig:DataModelIGValue)\nWITH collect(ig.name) AS names\nRETURN string.join(names, ', ')\n",
           "width": 3,
           "height": 2,
           "x": 9,

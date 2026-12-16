@@ -412,6 +412,11 @@ app.include_router(
     tags=["Sponsor models"],
 )
 app.include_router(
+    routers.sponsor_model_imports_router,
+    prefix="/standards/sponsor-models/imports",
+    tags=["Sponsor model imports"],
+)
+app.include_router(
     routers.sponsor_model_schemas_router,
     prefix="/standards/sponsor-models/schema",
     tags=["Sponsor model schemas"],

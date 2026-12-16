@@ -1,4 +1,4 @@
-@REQ_ID:3519343
+@REQ_ID:novo-osb-urs-data-collection-standards
 
 Feature: Library - Data Collection Standards - CRF Builder - CRF Items - Activity Instance Links
 
@@ -207,7 +207,13 @@ Feature: Library - Data Collection Standards - CRF Builder - CRF Items - Activit
         And The current URL is '/library/crf-builder/items'
         And Created test CRF Item is found
         When The 'Manage Activity Instance Links' option is clicked from the three dot menu list
+        Then The RESET button is disabled
+        When I click the Activity Instance Link plus button
+        Then Activity Instance Item 2 table is visible
+        When Activity Instance for Activity Instance Item 2 is selected
+        And Activity Item Class for Activity Instance Item 2 is selected
+        And Selected Activity Instance name is saved for Activity Instance Item 2
         Then The RESET button is enabled
         When I click the RESET button
-        Then The Edit Item page does not show any linked Activity Instances
+        Then The Edit Item page does not show the Instance that was added before clicking RESET button
         And The RESET button is disabled

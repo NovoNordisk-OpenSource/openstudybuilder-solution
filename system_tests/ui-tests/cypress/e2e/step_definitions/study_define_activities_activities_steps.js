@@ -32,6 +32,8 @@ Then('The Study Activity Library is displayed as {string} in the table', (value)
 
 Then('The Study Activity is searched for', () => cy.searchFor(activity_activity))
 
+Then('The Study Activity is searched for in detailed soa view', () => cy.contains('.v-input', 'Search').find('input').clear().type(activity_activity))
+
 Then('The Study Activity with name {string} is searched for', (name) => cy.searchForInPopUp(name))
 
 Then('The Study Activity creation search field is cleared', () => cy.clearSearchInPopUp())
@@ -118,7 +120,7 @@ When('User searches for activity created via API', () => cy.searchForInPopUp(act
 
 When('Data of selected activity is saved', () => getSelectedActivityData())
 
-When('SoA group assigned to the selected activity is saved', () => cy.getCellValueInPopUp(rowIndex, 'SoA group').then((text) => activity_soa_group = text))
+When('SoA group assigned to the selected activity is saved', () => cy.getCellValue(rowIndex, 'SoA group', true).then((text) => activity_soa_group = text))
 
 When('User selects SoA group as {string} for selected activity', (soaGroup) => selectSoAGroup(rowIndex, soaGroup))
 
@@ -144,7 +146,7 @@ When('Data collection flag is unchecked', () => cy.get('input[aria-label="Data c
 
 When('Data collection flag is checked', () => cy.get('input[aria-label="Data collection"]').check())
 
-When('Activity from studies is selected', () => cy.get('[data-cy="select-from-studies"] input').check())
+When('User checks option to select from studies', () => cy.get('[data-cy="select-from-studies"] input').check())
 
 When('Activity from library is selected', () => cy.get('[data-cy="select-from-library"] input').check({ force: true }))
 
@@ -248,7 +250,7 @@ When('The action {string} is clicked for activity {string}', (action, name) => {
 Then('[API] Activity is assigned to the visit {int} in selected study', (visitIndex) => cy.assignActivityToVisit(getCurrStudyUid(), study_activity_uid, visitIndex))
 
 Then('[API] All Activities are deleted from selected study', () => {
-    cy.getExistingStudyActivities(getCurrStudyUid()).then((uids) => uids.forEach((uid) => cy.deleteActivityFromStudy(getCurrStudyUid(), uid)))
+    cy.getStudyActivitiesUids(getCurrStudyUid()).then((uids) => uids.forEach((uid) => cy.deleteActivityFromStudy(getCurrStudyUid(), uid)))
 })
 
 Then('[API] Get SoA Group {string} id', (name) => cy.getSoaGroupUid(name))
@@ -276,9 +278,9 @@ function validateReviewUpdatesOverview(columnName, name, oldValue, newValue) {
 }
 
 function getSelectedActivityData() {
-    cy.getCellValueInPopUp(rowIndex, 'Activity group').then((text) => activity_group = text)
-    cy.getCellValueInPopUp(rowIndex, 'Activity subgroup').then((text) => activity_sub_group = text)
-    cy.getCellValueInPopUp(rowIndex, 'Activity').then((text) => activity_activity = text.slice(0, 50))
+    cy.getCellValue(rowIndex, 'Activity group', true).then((text) => activity_group = text)
+    cy.getCellValue(rowIndex, 'Activity subgroup', true).then((text) => activity_sub_group = text)
+    cy.getCellValue(rowIndex, 'Activity', true).then((text) => activity_activity = text.slice(0, 50))
 }
 
 function selectSoAGroup(rowIndex, soaGroup) {

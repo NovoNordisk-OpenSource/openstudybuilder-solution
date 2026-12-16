@@ -1,4 +1,4 @@
-@REQ_ID:1074274
+@REQ_ID:novo-osb-urs-view-study-definition-for-protocol
 Feature: Studies - Protocol Process
 
     As a User I want to see the process map in form of buttons linking to necessary pages

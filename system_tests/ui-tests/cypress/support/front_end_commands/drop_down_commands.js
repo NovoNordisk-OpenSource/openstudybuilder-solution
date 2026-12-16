@@ -13,8 +13,8 @@ Cypress.Commands.add('selectAutoComplete', (dropdownName, value, scope) => {
     selectFromDropdown(dropdownName, '.v-field__input', () => clickElementByValue(value), false, scope)
 })
 
-Cypress.Commands.add('selectVSelect', (dropdownName, value) => {
-    selectFromDropdown(dropdownName, '.v-field__input', () => clickElementByValue(value))
+Cypress.Commands.add('selectVSelect', (dropdownName, value, defocus = true) => {
+    selectFromDropdown(dropdownName, '.v-field__input', () => clickElementByValue(value), defocus)
 })
 
 Cypress.Commands.add('clearDropdown', (dropdownName) => {

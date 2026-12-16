@@ -161,16 +161,16 @@ Cypress.Commands.add('getFinalSubGroupUid', () => cy.sendGetRequest(finalActivit
 const createActivityBody = (customName = '', isDataCollected = true, isMultipleSelectionAllowed = true) => {
     const name = customName === '' ? `API_Activity${getShortUniqueId()}` : customName
     return {
-        abbreviation: "abb",
+        abbreviation: "E2E Abbreviation",
         activity_groupings: [
             {
                 activity_group_uid: group_uid,
                 activity_subgroup_uid: subgroup_uid
             }
         ],
-        definition: "def",
-        nci_concept_id: "nci id",
-        nci_concept_name: "nci name",
+        definition: "E2E Definition",
+        nci_concept_id: "E2E NCI id",
+        nci_concept_name: "E2E NCI name",
         is_data_collected: isDataCollected,
         is_multiple_selection_allowed: isMultipleSelectionAllowed,
         library_name: "Sponsor",
@@ -204,8 +204,8 @@ const updateActivityBody = (name) => {
 
 const createActivityInstanceBody = (customName = '', isDataSharing = false, isRequiredForActivity = false, isDefaultForActivity = false) => {
     const name = customName === '' ? `API_ActivityInstance${getShortUniqueId()}` : customName
-    topicCode = `${getShortUniqueId()}`
-    adamParamCode = `${getShortUniqueId()}`
+    topicCode = `E2E Topic ${getShortUniqueId()}`
+    adamParamCode = `E2E ADaM ${getShortUniqueId()}`
 
     return {
         activity_groupings: [
@@ -223,7 +223,9 @@ const createActivityInstanceBody = (customName = '', isDataSharing = false, isRe
         is_data_sharing: isDataSharing,
         is_default_selected_for_activity: isDefaultForActivity,
         is_required_for_activity: isRequiredForActivity,
-        definition: "api",
+        definition: `E2E Instance Definition ${name.slice(0, 10)}`,
+        nci_concept_id: "E2E Instance NCI id",
+        nci_concept_name: "E2E Instance NCI name",
         library_name: "Sponsor",
         activities: [null]
     }
@@ -253,8 +255,8 @@ const updateActivityInstanceGroupingsBody = () => {
 const createGroupBody = (customName = '') => {
     const name = customName === '' ? `API_Group${getShortUniqueId()}` : customName
     return {
-        abbreviation: "abb",
-        definition: "def",
+        abbreviation: "E2E Group Abbreviation",
+        definition: "E2E Group Definition",
         library_name: "Sponsor",
         name: name,
         name_sentence_case: name.toLowerCase()
@@ -264,7 +266,8 @@ const createGroupBody = (customName = '') => {
 const createSubGroupBody = (customName = '') => {
     const name = customName === '' ? `API_SubGroup${getShortUniqueId()}` : customName
     return {
-        definition: "def",
+        abbreviation: "E2E Group Abbreviation",
+        definition: "E2E Group Definition",
         library_name: "Sponsor",
         name: name,
         name_sentence_case: name.toLowerCase(),
@@ -274,7 +277,7 @@ const createSubGroupBody = (customName = '') => {
 const createSubGroupWithGrouBody = () => {
     const name = `API_SubGroup${getShortUniqueId()}`
     return {
-        definition: "def",
+        definition: "E2E Subgroup Definition",
         library_name: "Sponsor",
         name: name,
         name_sentence_case: name.toLowerCase(),

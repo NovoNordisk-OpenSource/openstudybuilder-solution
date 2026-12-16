@@ -5,7 +5,7 @@ check_for_changes() {
     local exclude_patterns=$2
 
     # Get the list of staged files
-    local changed_files=$(git diff --cached --name-only)
+    local changed_files=$(git diff --cached --name-only --relative)
 
     # Exit if openapi.json is in the changed files
     if echo "$changed_files" | grep -q "openapi.json"; then

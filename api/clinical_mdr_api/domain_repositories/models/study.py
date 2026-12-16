@@ -41,6 +41,10 @@ from clinical_mdr_api.domain_repositories.models.study_selections import (
     StudySelection,
     StudySoAFootnote,
     StudySoAGroup,
+    StudyStratificationFactor,
+    StudyStratificationLevel,
+    StudySubgroupFactor,
+    StudySubgroupLevel,
     StudyVersion,
 )
 from common.neomodel import StringProperty
@@ -169,6 +173,26 @@ class StudyValue(ClinicalMdrNode, AuditTrailMixin):
         StudyCohort, "HAS_STUDY_COHORT", model=ClinicalMdrRel
     )
 
+    has_study_subgroup_factor = RelationshipTo(
+        StudySubgroupFactor, "HAS_STUDY_SUBGROUP_FACTOR", model=ClinicalMdrRel
+    )
+
+    has_study_subgroup_level = RelationshipTo(
+        StudySubgroupLevel, "HAS_STUDY_SUBGROUP_LEVEL", model=ClinicalMdrRel
+    )
+
+    has_study_stratification_factor = RelationshipTo(
+        StudyStratificationFactor,
+        "HAS_STUDY_STRATIFICATION_FACTOR",
+        model=ClinicalMdrRel,
+    )
+
+    has_study_stratification_level = RelationshipTo(
+        StudyStratificationLevel,
+        "HAS_STUDY_STRATIFICATION_LEVEL",
+        model=ClinicalMdrRel,
+    )
+
     has_study_auxiliary_device = RelationshipTo(
         ".study_auxiliary_device.StudyAuxiliaryDevice",
         "HAS_STUDY_AUXILIARY_DEVICE",
@@ -182,6 +206,11 @@ class StudyValue(ClinicalMdrNode, AuditTrailMixin):
     has_study_standard_version = RelationshipTo(
         ".study_standard_version.StudyStandardVersion",
         "HAS_STUDY_STANDARD_VERSION",
+        model=ClinicalMdrRel,
+    )
+    has_study_dictionary_selection = RelationshipTo(
+        ".study_dictionary_selection.StudyDictionarySelection",
+        "HAS_STUDY_DICTIONARY_SELECTION",
         model=ClinicalMdrRel,
     )
     has_study_version = RelationshipTo(

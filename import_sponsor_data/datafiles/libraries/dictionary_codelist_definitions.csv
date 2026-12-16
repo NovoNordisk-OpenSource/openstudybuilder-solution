@@ -3,3 +3,4 @@ SNOMED,DiseaseDisorder,Y
 MED-RT,PClass,N
 UNII,UNII,N
 UCUM,UCUM,N
+MedDRA,MedDRA Versions,N

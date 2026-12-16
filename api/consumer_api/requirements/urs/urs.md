@@ -56,6 +56,8 @@ Consumers must be able to retrieve the following entities related to Schedule of
 - Detailed SoA
 - Operational SoA
 - Study Auxiliary Devices
+- Study Compounds
+- Trial Summary (SDTM TS)
 
 # URS-ConsumerApi-Library-Papillons-NonStandardVariables
 
@@ -66,6 +68,14 @@ Consumers must also be able to resolve a single SEMTCDT (Semantic Data Type) ter
 # URS-ConsumerApi-Library-Papillons-TopicCodeDefinitions
 
 Consumers must be able to retrieve the topic code definitions (`TOPIC_CD_DEF`) of library activity instances via the Consumer API, in the format used by Papillons.
+
+# URS-ConsumerApi-Library-Papillons-Library
+
+Consumers that use the Papillons group of endpoints must be able to retrieve, within that group, the same library data as the Library group offers: CT codelists, CT codelist terms, activities, activity instances and activity item classes. The same request must return the same results in both groups.
+
+# URS-ConsumerApi-Library-Papillons-ControlledTerminologyPackages
+
+Consumers must be able to retrieve, via the Papillons group of endpoints, the list of CT catalogues and the list of CT packages, both standard (CDISC) packages and sponsor packages.
 
 # URS-ConsumerApi-Studies-AuditTrail
 

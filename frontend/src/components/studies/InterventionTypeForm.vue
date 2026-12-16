@@ -277,10 +277,9 @@ export default {
     },
     prepareRequestPayload() {
       const data = JSON.parse(JSON.stringify(this.form))
-      const durationValue = data.planned_study_length.duration_value
-      if (durationValue === undefined || durationValue === '') {
-        data.planned_study_length = null
-      }
+      data.planned_study_length = studyMetadataForms.getDurationPayload(
+        data.planned_study_length
+      )
       data.control_type_codes = studyMetadataForms.getTermsPayload(
         data,
         'control_type_codes'

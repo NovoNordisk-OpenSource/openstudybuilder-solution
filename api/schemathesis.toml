@@ -58,48 +58,34 @@ expected-statuses = ["2xx", "400", "401", "403", "404", "405", "409"]
 # routing behaviour as API contract violations.
 enabled = false
 
-# Pydantic coerces JSON boolean values to numbers (false -> 0, true -> 1)
-# rather than rejecting them, so these operations accept `false` where the
-# schema declares an integer or number field and return 200/201. Disabling the
-# coercion would require strict validation mode across the affected concept
-# models, which changes behaviour for existing API consumers. The
-# `negative_data_rejection` check is suppressed on these operations because
-# the coercion is a deliberate framework default, not a contract defect.
+# A prodex load is synchronous: it reads the whole extract and writes every
+# substance or product through the main API before it responds, so a real
+# load takes longer than the 10s limit `--checks=all` applies by default.
+# A per-operation limit still applies under `--checks=all`, unlike
+# `enabled = false`, which the CLI flag overrides. 30s matches the
+# extensions task's --request-timeout.
 [[operations]]
-include-name = "PATCH /ct/terms/{term_uid}/codelists"
-checks.negative_data_rejection.enabled = false
+include-name = "POST /prodex/loads/active-substances/{uid}"
+checks.max_response_time = 30
 
 [[operations]]
-include-name = "POST /admin/complexity-scores/burdens"
-checks.negative_data_rejection.enabled = false
+include-name = "POST /prodex/loads/medicinal-products/{uid}"
+checks.max_response_time = 30
 
+# The SDTM TS listing is one very large Cypher statement. Neo4j spends about
+# 6.5s planning it on a CI runner, more on the first request of the process and
+# again after a replan, so the first request of each query variant sits at 6.5
+# to 10.7s and sometimes crosses the 10s default. Repeats take about 15ms.
 [[operations]]
-include-name = "POST /concepts/numeric-values"
-checks.negative_data_rejection.enabled = false
+include-name = "GET /listings/studies/{study_uid}/sdtm/ts"
+checks.max_response_time = 30
 
+# The study comparison compares every section of two study versions. On a CI
+# runner a single request has taken 10.7s, even for an empty diff, so its
+# normal response time sits too close to the 10s default.
 [[operations]]
-include-name = "POST /concepts/study-days"
-checks.negative_data_rejection.enabled = false
-
-[[operations]]
-include-name = "POST /concepts/study-duration-days"
-checks.negative_data_rejection.enabled = false
-
-[[operations]]
-include-name = "POST /concepts/study-duration-weeks"
-checks.negative_data_rejection.enabled = false
-
-[[operations]]
-include-name = "POST /concepts/study-weeks"
-checks.negative_data_rejection.enabled = false
-
-[[operations]]
-include-name = "POST /concepts/unit-definitions"
-checks.negative_data_rejection.enabled = false
-
-[[operations]]
-include-name = "POST /odms/item-groups"
-checks.negative_data_rejection.enabled = false
+include-name = "GET /studies/{study_uid}/comparison"
+checks.max_response_time = 30
 
 # The pagination parameters previously needed six per-route suppressions here.
 # Both causes were in our own test hooks rather than in the API, and are fixed

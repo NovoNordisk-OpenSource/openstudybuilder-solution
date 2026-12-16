@@ -69,6 +69,19 @@ def in_batches(rows: list[Any], write, *args) -> None:
         write(rows[start : start + WRITE_BATCH], *args)
 
 
+def embed_names(
+    root_label: str, name_root_label: str, value_label: str, uids: list[str]
+) -> None:
+    """Stores the embeddings of these concepts' names, for the semantic search."""
+
+    in_batches(
+        uids,
+        lambda batch: mdr_repository.embed_names(
+            root_label, name_root_label, value_label, batch
+        ),
+    )
+
+
 # Roman numerals and acronyms keep their case when a name is put into sentence case.
 ROMAN_NUMERALS = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"}
 
@@ -251,6 +264,14 @@ def import_blockers(
             "The release has been analysed since sponsor impact was last assessed, so "
             "that assessment was made against values that have since been rebuilt. "
             "Assess it again."
+        )
+
+    skipped = release.get("assessment_skipped_count") or 0
+    if skipped:
+        blockers.append(
+            f"The last sponsor impact assessment left out {skipped} concept(s) whose "
+            "review items were still open. Settle them and re-analyse, which assesses "
+            "the release again."
         )
 
     # Excluding this release: a retry after a failed run must not be blocked by the
@@ -718,6 +739,19 @@ def apply_delta(
     in_batches(delta["memberships_ended"], mdr_repository.end_memberships, author_id)
 
     paired, renamed = apply_review_decisions(session, package_date, delta)
+    # After the review decisions, which may still change the name of a new term.
+    embed_names(
+        "CTCodelistRoot",
+        "CTCodelistNameRoot",
+        "CTCodelistNameValue",
+        [row["concept_id"] for row in codelists["new"]],
+    )
+    embed_names(
+        "CTTermRoot",
+        "CTTermNameRoot",
+        "CTTermNameValue",
+        [row["concept_id"] for row in terms["new"]],
+    )
     sponsor = apply_sponsor_decisions(session, package_date, author_id)
     write_package_contents(session, package_date, delta)
 
@@ -847,6 +881,12 @@ def apply_sponsor_decisions(
     in_batches(close, mdr_repository.close_sponsor_memberships, author_id)
     in_batches(retire, mdr_repository.retire_terms, author_id)
     in_batches(rename, mdr_repository.append_name_versions, author_id)
+    embed_names(
+        "CTTermRoot",
+        "CTTermNameRoot",
+        "CTTermNameValue",
+        [row["uid"] for row in rename],
+    )
 
     return {
         "sponsor_terms_retired": len(retire),

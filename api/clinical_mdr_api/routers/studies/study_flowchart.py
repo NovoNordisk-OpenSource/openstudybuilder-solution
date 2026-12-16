@@ -88,6 +88,14 @@ def get_study_flowchart(
         bool,
         Query(description="Force building of SoA without using any saved snapshot"),
     ] = False,
+    include_hidden: Annotated[
+        bool,
+        Query(
+            description="Protocol SoA only: keep the rows hidden by the "
+            "show_*_in_protocol_flowchart flags in place, flagged with `hide`. Their crosses "
+            "still roll up onto the rows above. Has no effect on a saved snapshot."
+        ),
+    ] = False,
 ) -> TableWithFootnotes:
     return StudyFlowchartService().get_flowchart_table(
         study_uid=study_uid,
@@ -95,6 +103,7 @@ def get_study_flowchart(
         study_value_version=study_value_version,
         layout=layout,
         force_build=force_build,
+        include_hidden=include_hidden,
     )
 
 
@@ -125,7 +134,18 @@ def get_study_flowchart_html(
         bool, Query(description="Debug propagations without hiding rows")
     ] = False,
     include_uids: Annotated[
-        bool, Query(description="Include uids in the HTML as data attributes")
+        bool,
+        Query(
+            description="Include uids in the HTML as data attributes, and the level of the body rows"
+        ),
+    ] = False,
+    include_hidden: Annotated[
+        bool,
+        Query(
+            description="Protocol SoA only: keep the rows hidden by the "
+            "show_*_in_protocol_flowchart flags in place, with the `soa-row-hidden` class. "
+            "Their crosses still roll up onto the rows above. Not from a saved snapshot."
+        ),
     ] = False,
 ) -> HTMLResponse:
     return HTMLResponse(
@@ -138,6 +158,7 @@ def get_study_flowchart_html(
             debug_coordinates=debug_coordinates,
             debug_propagation=debug_propagation,
             include_uids=include_uids,
+            include_hidden=include_hidden,
         )
     )
 

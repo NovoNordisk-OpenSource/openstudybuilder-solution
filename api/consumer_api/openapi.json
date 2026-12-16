@@ -3,7 +3,7 @@
   "info": {
     "title": "OpenStudyBuilder Consumer API",
     "description": "\n## NOTICE\n\nThis license information is applicable to the swagger documentation of the clinical-mdr-api, that is the openapi.json.\n\n## License Terms (MIT)\n\nCopyright (C) 2025 Novo Nordisk A/S, Danish company registration no. 24256790\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies\nof the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS\nFOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER\nIN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n\n## Licenses and Acknowledgements for Incorporated Software\n\nThis component contains software licensed under different licenses when compiled, please refer to the third-party-licenses.md file for further information and full license texts.\n\n## Authentication\n\nSupports OAuth2 [Authorization Code Flow](https://datatracker.ietf.org/doc/html/rfc6749#section-4.1),\nat paths described in the OpenID Connect Discovery metadata document (whose URL is defined by the `OAUTH_METADATA_URL` environment variable).\n\nMicrosoft Identity Platform documentation can be read \n([here](https://docs.microsoft.com/en-us/azure/active-directory/develop/v2-oauth2-auth-code-flow)).\n",
-    "version": "0.1.160"
+    "version": "0.1.165"
   },
   "paths": {
     "/": {
@@ -191,6 +191,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -285,6 +288,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "requestBody": {
@@ -354,6 +360,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -406,11 +415,11 @@
             "in": "query",
             "required": false,
             "schema": {
-              "description": "If specified, study data with latest released version before this datetime is returned. Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_value_version to use the latest released study value.",
+              "description": "If specified, study data with the latest version released at or before this datetime is returned. Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_value_version to use the latest released study value.",
               "title": "Datetime",
               "type": "string"
             },
-            "description": "If specified, study data with latest released version before this datetime is returned. Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_value_version to use the latest released study value."
+            "description": "If specified, study data with the latest version released at or before this datetime is returned. Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_value_version to use the latest released study value."
           }
         ],
         "responses": {
@@ -447,6 +456,119 @@
         }
       }
     },
+    "/v1/papillons/trial-summary": {
+      "get": {
+        "tags": [
+          "[V1] Papillons"
+        ],
+        "summary": "Get Papillons Trial Summary",
+        "description": "Returns the SDTM Trial Summary (TS) rows of a released study version.\n\nThe rows are the same as in the main API's `GET /listings/studies/{study_uid}/sdtm/ts`\nfor that version, plus `TSSEQ` numbered 1, 2, ... within each `TSPARMCD`.\nA parameter with a null flavor has `TSVALNF` set and `TSVAL`, `TSVALCD`, `TSVCDREF` empty.\n\nIf both ``study_value_version`` and ``datetime`` are omitted, the latest\nreleased study value is used. The two selectors must not be provided together.\nA study without a released version returns an empty list and a null `study_version`.",
+        "operationId": "get_papillons_trial_summary_v1_papillons_trial_summary_get",
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "study_uid",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "UID of the study requested",
+              "title": "Study Uid"
+            },
+            "description": "UID of the study requested"
+          },
+          {
+            "name": "study_value_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Released study value version, e.g. 1, 2.1. If specified, TS rows of that version are returned. Omit together with datetime to use the latest released study value.",
+              "title": "Study Value Version",
+              "type": "string"
+            },
+            "description": "Released study value version, e.g. 1, 2.1. If specified, TS rows of that version are returned. Omit together with datetime to use the latest released study value."
+          },
+          {
+            "name": "datetime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "If specified, TS rows of the latest version released at or before this datetime are returned. Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_value_version to use the latest released study value.",
+              "title": "Datetime",
+              "type": "string"
+            },
+            "description": "If specified, TS rows of the latest version released at or before this datetime are returned. Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_value_version to use the latest released study value."
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size.",
+              "default": 100,
+              "title": "Page Size"
+            },
+            "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size."
+          },
+          {
+            "name": "page_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000000,
+              "minimum": 1,
+              "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number.",
+              "default": 1,
+              "title": "Page Number"
+            },
+            "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponseWithStudyVersion_PapillonsTrialSummaryRow_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - Unknown study, or the requested study version is not released.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/studies/{uid}/study-visits": {
       "get": {
         "tags": [
@@ -458,6 +580,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -580,6 +705,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -702,6 +830,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -824,6 +955,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -958,6 +1092,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1092,6 +1229,125 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sort_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortByLibraryItem",
+              "default": "name"
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder",
+              "default": "asc"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size.",
+              "default": 100,
+              "title": "Page Size"
+            },
+            "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size."
+          },
+          {
+            "name": "page_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000000,
+              "minimum": 1,
+              "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number.",
+              "default": 1,
+              "title": "Page Number"
+            },
+            "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number."
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "title": "Library",
+              "$ref": "#/components/schemas/Library"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "title": "Status",
+              "$ref": "#/components/schemas/LibraryItemStatus"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_LibraryActivity_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Item not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/papillons/activities": {
+      "get": {
+        "tags": [
+          "[V1] Papillons"
+        ],
+        "summary": "Get Library Activities",
+        "description": "Returns a paginated list of library activities, sorted by the specified sort field and order.\n\nActivities can be filtered by  `library` (_Sponsor, Requested_) and/or `status` (_Final, Draft, Retired_).",
+        "operationId": "get_library_activities_v1_papillons_activities_get",
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1205,6 +1461,136 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sort_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortByLibraryItem",
+              "default": "name"
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder",
+              "default": "asc"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size.",
+              "default": 100,
+              "title": "Page Size"
+            },
+            "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size."
+          },
+          {
+            "name": "page_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000000,
+              "minimum": 1,
+              "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number.",
+              "default": 1,
+              "title": "Page Number"
+            },
+            "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number."
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "title": "Library",
+              "$ref": "#/components/schemas/Library"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "title": "Status",
+              "$ref": "#/components/schemas/LibraryItemStatus"
+            }
+          },
+          {
+            "name": "activity_uid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Filter by activity UID",
+              "title": "Activity Uid",
+              "type": "string"
+            },
+            "description": "Filter by activity UID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_LibraryActivityInstance_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Item not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/papillons/activity-instances": {
+      "get": {
+        "tags": [
+          "[V1] Papillons"
+        ],
+        "summary": "Get Library Activity Instances",
+        "description": "Returns a paginated list of library activity instances, sorted by the specified sort field and order.\n\nActivity instances can be filtered by:\n  - **library**: Sponsor, Requested\n  - **status**: Final, Draft, Retired\n  - **activity_uid**: case-sensitive match, for example 'Activity_000251'",
+        "operationId": "get_library_activity_instances_v1_papillons_activity_instances_get",
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1329,6 +1715,136 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sort_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortByLibraryActivityItemClass",
+              "default": "name"
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder",
+              "default": "asc"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size.",
+              "default": 100,
+              "title": "Page Size"
+            },
+            "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size."
+          },
+          {
+            "name": "page_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000000,
+              "minimum": 1,
+              "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number.",
+              "default": 1,
+              "title": "Page Number"
+            },
+            "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number."
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "title": "Library",
+              "$ref": "#/components/schemas/Library"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "title": "Status",
+              "$ref": "#/components/schemas/LibraryItemStatus"
+            }
+          },
+          {
+            "name": "is_nsv",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Filter by Non-Standard Variable flag. When `true`, only Non-Standard Variables are returned. When `false`, only regular Activity Item Classes (i.e. NOT NSVs) are returned. When omitted, both regular Activity Item Classes and Non-Standard Variables are returned.",
+              "title": "Is Nsv",
+              "type": "boolean"
+            },
+            "description": "Filter by Non-Standard Variable flag. When `true`, only Non-Standard Variables are returned. When `false`, only regular Activity Item Classes (i.e. NOT NSVs) are returned. When omitted, both regular Activity Item Classes and Non-Standard Variables are returned."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_LibraryActivityItemClassFull_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Item not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/papillons/activity-item-classes": {
+      "get": {
+        "tags": [
+          "[V1] Papillons"
+        ],
+        "summary": "Get Library Activity Item Classes",
+        "description": "Returns a paginated list of Activity Item Classes, sorted by the specified\nsort field and order.\n\nActivity Item Classes can be filtered by:\n  - **library**: Sponsor, Requested\n  - **status**: Final, Draft, Retired\n  - **is_nsv**: Filter by the Non-Standard Variable flag.\n    - `true` returns only Non-Standard Variables (NSVs).\n    - `false` returns only regular Activity Item Classes.\n    - omitted returns both.\n\nEach item exposes the regular Activity Item Class properties (uid, name,\nlibrary, definition, role, data type, valid codelists, linked Activity\nInstance Classes, version, status, ...). When the Activity Item Class is\na Non-Standard Variable, the nested `non_standard_variable` field\ncontains the NSV-specific information (code, length, derivation rule,\norigin terms, ...). For regular Activity Item Classes,\n`non_standard_variable` is `null`.",
+        "operationId": "get_library_activity_item_classes_v1_papillons_activity_item_classes_get",
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1453,6 +1969,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1505,11 +2024,11 @@
             "in": "query",
             "required": false,
             "schema": {
-              "description": "If specified, study data with latest released version of specified datetime is returned. Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_version_number to use the latest released study value.",
+              "description": "If specified, study data with the latest version released at or before this datetime is returned. Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_version_number to use the latest released study value.",
               "title": "Datetime",
               "type": "string"
             },
-            "description": "If specified, study data with latest released version of specified datetime is returned. Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_version_number to use the latest released study value."
+            "description": "If specified, study data with the latest version released at or before this datetime is returned. Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_version_number to use the latest released study value."
           }
         ],
         "responses": {
@@ -1578,6 +2097,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       }
@@ -1593,6 +2115,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1643,6 +2168,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1740,6 +2268,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1857,6 +2388,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -2394,6 +2928,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -2461,6 +2998,99 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size.",
+              "default": 100,
+              "title": "Page Size"
+            },
+            "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size."
+          },
+          {
+            "name": "page_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000000,
+              "minimum": 1,
+              "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number.",
+              "default": 1,
+              "title": "Page Number"
+            },
+            "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number."
+          },
+          {
+            "name": "name_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "Final",
+              "title": "Name Status",
+              "$ref": "#/components/schemas/LibraryItemStatus"
+            }
+          },
+          {
+            "name": "attributes_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "Final",
+              "title": "Attributes Status",
+              "$ref": "#/components/schemas/LibraryItemStatus"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_Codelist_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/papillons/ct/codelists": {
+      "get": {
+        "tags": [
+          "[V1] Papillons"
+        ],
+        "summary": "Get Codelists",
+        "description": "Returns a paginated list of CT codelists, sorted by ascending name.\n\nCodelists can be filtered by `name_status` and `attributes_status` (_Final, Draft, Retired_). Both default to _Final_.",
+        "operationId": "get_codelists_v1_papillons_ct_codelists_get",
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -2548,6 +3178,131 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "codelist_submission_value",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Codelist submission value to filter by, for example `TIMELB`, `TIMEREF`, `VISCNTMD`, `FLWCRTGRP`, `EPOCHSTP` etc.",
+              "title": "Codelist Submission Value",
+              "type": "string"
+            },
+            "description": "Codelist submission value to filter by, for example `TIMELB`, `TIMEREF`, `VISCNTMD`, `FLWCRTGRP`, `EPOCHSTP` etc."
+          },
+          {
+            "name": "codelist_uid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Codelist UID to filter by.",
+              "title": "Codelist Uid",
+              "type": "string"
+            },
+            "description": "Codelist UID to filter by."
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size.",
+              "default": 100,
+              "title": "Page Size"
+            },
+            "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size."
+          },
+          {
+            "name": "page_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000000,
+              "minimum": 1,
+              "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number.",
+              "default": 1,
+              "title": "Page Number"
+            },
+            "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number."
+          },
+          {
+            "name": "name_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "Final",
+              "title": "Name Status",
+              "$ref": "#/components/schemas/LibraryItemStatus"
+            }
+          },
+          {
+            "name": "attributes_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "Final",
+              "title": "Attributes Status",
+              "$ref": "#/components/schemas/LibraryItemStatus"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_CodelistTerm_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Item not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/papillons/ct/codelist-terms": {
+      "get": {
+        "tags": [
+          "[V1] Papillons"
+        ],
+        "summary": "Get Codelist Terms",
+        "description": "Returns a paginated list of CT codelist terms, sorted by ascending by codelist UID, then term UID.\n\nIf neither `codelist_submission_value` nor `codelist_uid` is provided, all terms are returned.\nIf either is provided, terms are filtered accordingly.\n\nTerms can also be filtered by `name_status` and `attributes_status` (_Final, Draft, Retired_). Both default to _Final_.",
+        "operationId": "get_codelist_terms_v1_papillons_ct_codelist_terms_get",
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -2667,6 +3422,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -2737,6 +3495,210 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/papillons/ct/catalogues": {
+      "get": {
+        "tags": [
+          "[V1] Papillons"
+        ],
+        "summary": "Get Papillons Ct Catalogues",
+        "description": "Returns a paginated list of CT catalogues, sorted by ascending name.\n\nCT catalogues can be filtered by `library_name`. An unknown library returns an empty page.",
+        "operationId": "get_papillons_ct_catalogues_v1_papillons_ct_catalogues_get",
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size.",
+              "default": 100,
+              "title": "Page Size"
+            },
+            "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size."
+          },
+          {
+            "name": "page_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000000,
+              "minimum": 1,
+              "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number.",
+              "default": 1,
+              "title": "Page Number"
+            },
+            "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number."
+          },
+          {
+            "name": "library_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Filter by the name of the Library that contains the CT catalogue, for example 'CDISC'",
+              "title": "Library Name",
+              "type": "string"
+            },
+            "description": "Filter by the name of the Library that contains the CT catalogue, for example 'CDISC'"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_CTCatalogue_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/papillons/ct/packages": {
+      "get": {
+        "tags": [
+          "[V1] Papillons"
+        ],
+        "summary": "Get Papillons Ct Packages",
+        "description": "Returns a paginated list of CT packages, sorted by the specified sort field and order.\n\nCT packages can be filtered by:\n  - **catalogue_name**: CT catalogue name; an unknown catalogue returns an empty page\n  - **standards_only**: `true` (default) returns only standard packages, `false` returns standard and sponsor packages\n  - **sponsor_only**: `true` returns only sponsor packages",
+        "operationId": "get_papillons_ct_packages_v1_papillons_ct_packages_get",
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sort_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortByCTPackage",
+              "default": "name"
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder",
+              "default": "asc"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size.",
+              "default": 100,
+              "title": "Page Size"
+            },
+            "description": "Number of items to be returned per page. Must be between 1 and the maximum allowed page size."
+          },
+          {
+            "name": "page_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000000,
+              "minimum": 1,
+              "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number.",
+              "default": 1,
+              "title": "Page Number"
+            },
+            "description": "Page number of the returned list of entities. Must be between 1 and the maximum allowed page number."
+          },
+          {
+            "name": "catalogue_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Filter by CT catalogue name, for example 'SDTM CT'",
+              "title": "Catalogue Name",
+              "type": "string"
+            },
+            "description": "Filter by CT catalogue name, for example 'SDTM CT'"
+          },
+          {
+            "name": "standards_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "When `true` (default), only standard CT packages are returned: those that extend no package",
+              "default": true,
+              "title": "Standards Only"
+            },
+            "description": "When `true` (default), only standard CT packages are returned: those that extend no package"
+          },
+          {
+            "name": "sponsor_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "When `true`, only sponsor CT packages are returned: those that extend a standard package. Overrides `standards_only`",
+              "default": false,
+              "title": "Sponsor Only"
+            },
+            "description": "When `true`, only sponsor CT packages are returned: those that extend a standard package. Overrides `standards_only`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_CTPackage_"
                 }
               }
             }
@@ -2948,6 +3910,164 @@
           "version"
         ],
         "title": "ActivityInstance"
+      },
+      "CTCatalogue": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "CT Catalogue Name"
+          },
+          "library_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Name",
+            "description": "Name of the Library that contains the CT Catalogue",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CTCatalogue"
+      },
+      "CTPackage": {
+        "properties": {
+          "uid": {
+            "type": "string",
+            "title": "Uid",
+            "description": "CT Package UID"
+          },
+          "catalogue_name": {
+            "type": "string",
+            "title": "Catalogue Name",
+            "description": "CT Catalogue Name"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "CT Package Name"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "description": "CT Package Label",
+            "nullable": true
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "CT Package Description",
+            "nullable": true
+          },
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href",
+            "description": "CT Package Href",
+            "nullable": true
+          },
+          "registration_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registration Status",
+            "description": "CT Package Registration Status",
+            "nullable": true
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "CT Package Source",
+            "nullable": true
+          },
+          "extends_package": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extends Package",
+            "description": "UID of the CT Package that this sponsor CT Package extends",
+            "nullable": true
+          },
+          "import_date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Import Date",
+            "description": "CT Package Import Date"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date",
+            "description": "CT Package Effective Date"
+          },
+          "author_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Username",
+            "description": "Username of the CT Package Author",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "uid",
+          "catalogue_name",
+          "name",
+          "import_date",
+          "effective_date"
+        ],
+        "title": "CTPackage"
       },
       "CTTermWithCodelistAndConflictFlag": {
         "properties": {
@@ -3295,6 +4415,80 @@
           "attributes_version"
         ],
         "title": "CodelistTerm"
+      },
+      "DictionaryTermWithCodelist": {
+        "properties": {
+          "term_uid": {
+            "type": "string",
+            "title": "Term Uid",
+            "default": ""
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "nullable": true
+          },
+          "dictionary_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dictionary Id",
+            "description": "Identifier in the external coding system, e.g. the SNOMED code.",
+            "nullable": true
+          },
+          "codelist_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codelist Uid",
+            "nullable": true
+          },
+          "codelist_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codelist Name",
+            "nullable": true
+          },
+          "library_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Name",
+            "description": "Dictionary library the term belongs to, e.g. SNOMED.",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "title": "DictionaryTermWithCodelist",
+        "description": "Dictionary term (e.g. SNOMED) with its dictionary codelist, for Papillons study-metadata.\n\nDictionary terms come from an external coding system and are not versioned\nagainst a CT package, so there are no CT conflict fields."
       },
       "Epoch": {
         "properties": {
@@ -4390,6 +5584,52 @@
         ],
         "title": "LibraryItemStatus"
       },
+      "PaginatedResponseWithStudyVersion_PapillonsTrialSummaryRow_": {
+        "properties": {
+          "self": {
+            "type": "string",
+            "title": "Self",
+            "description": "Pagination link pointing to the current page"
+          },
+          "prev": {
+            "type": "string",
+            "title": "Prev",
+            "description": "Pagination link pointing to the previous page"
+          },
+          "next": {
+            "type": "string",
+            "title": "Next",
+            "description": "Pagination link pointing to the next page"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PapillonsTrialSummaryRow"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "List of items"
+          },
+          "study_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyVersionSimple"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Study version information"
+          }
+        },
+        "type": "object",
+        "required": [
+          "self",
+          "prev",
+          "next",
+          "items"
+        ],
+        "title": "PaginatedResponseWithStudyVersion[PapillonsTrialSummaryRow]"
+      },
       "PaginatedResponseWithStudyVersion_StudyActivityInstance_": {
         "properties": {
           "self": {
@@ -4619,6 +5859,76 @@
           "items"
         ],
         "title": "PaginatedResponseWithStudyVersion[StudyVisit]"
+      },
+      "PaginatedResponse_CTCatalogue_": {
+        "properties": {
+          "self": {
+            "type": "string",
+            "title": "Self",
+            "description": "Pagination link pointing to the current page"
+          },
+          "prev": {
+            "type": "string",
+            "title": "Prev",
+            "description": "Pagination link pointing to the previous page"
+          },
+          "next": {
+            "type": "string",
+            "title": "Next",
+            "description": "Pagination link pointing to the next page"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CTCatalogue"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "List of items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "self",
+          "prev",
+          "next",
+          "items"
+        ],
+        "title": "PaginatedResponse[CTCatalogue]"
+      },
+      "PaginatedResponse_CTPackage_": {
+        "properties": {
+          "self": {
+            "type": "string",
+            "title": "Self",
+            "description": "Pagination link pointing to the current page"
+          },
+          "prev": {
+            "type": "string",
+            "title": "Prev",
+            "description": "Pagination link pointing to the previous page"
+          },
+          "next": {
+            "type": "string",
+            "title": "Next",
+            "description": "Pagination link pointing to the next page"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CTPackage"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "List of items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "self",
+          "prev",
+          "next",
+          "items"
+        ],
+        "title": "PaginatedResponse[CTPackage]"
       },
       "PaginatedResponse_CodelistTerm_": {
         "properties": {
@@ -5333,6 +6643,124 @@
         ],
         "title": "PapillonsTopicCdDef"
       },
+      "PapillonsTrialSummaryRow": {
+        "properties": {
+          "STUDYID": {
+            "type": "string",
+            "title": "Studyid",
+            "description": "Study identifier"
+          },
+          "DOMAIN": {
+            "type": "string",
+            "title": "Domain",
+            "description": "Two-character abbreviation for the domain (TS)"
+          },
+          "TSSEQ": {
+            "type": "integer",
+            "title": "Tsseq",
+            "description": "Sequence number of the row within its TSPARMCD, starting at 1"
+          },
+          "TSPARMCD": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tsparmcd",
+            "description": "Trial Summary Parameter Short Name, e.g. AGEMIN",
+            "nullable": true
+          },
+          "TSPARM": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tsparm",
+            "description": "Trial Summary Parameter, e.g. Planned Minimum Age of Subjects",
+            "nullable": true
+          },
+          "TSVAL": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tsval",
+            "description": "Value of TSPARM; empty when TSVALNF is populated",
+            "nullable": true
+          },
+          "TSVALNF": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tsvalnf",
+            "description": "Null flavor for the value of TSPARM, populated only when TSVAL is empty",
+            "nullable": true
+          },
+          "TSVALCD": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tsvalcd",
+            "description": "Code of the term in TSVAL, e.g. C49488",
+            "nullable": true
+          },
+          "TSVCDREF": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tsvcdref",
+            "description": "Name of the reference terminology of TSVALCD, e.g. CDISC, ISO 8601",
+            "nullable": true
+          },
+          "TSVCDVER": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tsvcdver",
+            "description": "Version of the reference terminology, if applicable",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "STUDYID",
+          "DOMAIN",
+          "TSSEQ"
+        ],
+        "title": "PapillonsTrialSummaryRow",
+        "description": "One SDTM TS (Trial Summary) row, with its TSSEQ."
+      },
       "Project": {
         "properties": {
           "uid": {
@@ -5591,6 +7019,15 @@
           "selection_uid"
         ],
         "title": "SoaGroup"
+      },
+      "SortByCTPackage": {
+        "type": "string",
+        "enum": [
+          "name",
+          "effective_date",
+          "catalogue_name"
+        ],
+        "title": "SortByCTPackage"
       },
       "SortByLibraryActivityItemClass": {
         "type": "string",
@@ -6418,6 +7855,205 @@
         "title": "StudyCohortListingModel",
         "description": "Study cohort for study metadata listing."
       },
+      "StudyCompoundDosingListingModel": {
+        "properties": {
+          "uid": {
+            "type": "string",
+            "title": "Uid",
+            "default": ""
+          },
+          "order": {
+            "type": "integer",
+            "title": "Order",
+            "description": "Dose order, numbered across all the study's dosings",
+            "default": 0
+          },
+          "study_compound_uid": {
+            "type": "string",
+            "title": "Study Compound Uid",
+            "description": "Study compound uid, joins to compounds[].uid",
+            "default": ""
+          },
+          "element_uid": {
+            "type": "string",
+            "title": "Element Uid",
+            "description": "Study element uid, joins to elements[].uid",
+            "default": ""
+          },
+          "dose_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Value",
+            "nullable": true
+          },
+          "dose_unit_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Unit Uid",
+            "nullable": true
+          },
+          "dose_unit_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Unit Name",
+            "nullable": true
+          },
+          "free_text_dose_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Text Dose Value",
+            "nullable": true
+          },
+          "dose_frequency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CTTermWithCodelistAndConflictFlag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "nullable": true
+          },
+          "free_text_dose_frequency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Text Dose Frequency",
+            "nullable": true
+          },
+          "dose_collection_activity_instance_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Collection Activity Instance Uid",
+            "description": "Library activity instance uid of the dose collection study activity instance",
+            "nullable": true
+          },
+          "dose_collection_activity_instance_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Collection Activity Instance Name",
+            "nullable": true
+          },
+          "dose_collection_topic_cd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Collection Topic Cd",
+            "description": "Topic code of the dose collection activity instance, as in GET /papillons/soa",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "title": "StudyCompoundDosingListingModel",
+        "description": "Study compound dosing for study metadata listing.\n\nDose and dose frequency are each either a library value or study level free\ntext, never both; the side that is not used is null."
+      },
+      "StudyCompoundListingModel": {
+        "properties": {
+          "uid": {
+            "type": "string",
+            "title": "Uid",
+            "default": ""
+          },
+          "order": {
+            "type": "integer",
+            "title": "Order",
+            "default": 0
+          },
+          "compound_uid": {
+            "type": "string",
+            "title": "Compound Uid",
+            "description": "Library compound uid",
+            "default": ""
+          },
+          "compound_name": {
+            "type": "string",
+            "title": "Compound Name",
+            "description": "Library compound name",
+            "default": ""
+          },
+          "type_of_treatment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CTTermWithCodelistAndConflictFlag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "nullable": true
+          },
+          "dosage_forms": {
+            "items": {
+              "$ref": "#/components/schemas/CTTermWithCodelistAndConflictFlag"
+            },
+            "type": "array",
+            "title": "Dosage Forms",
+            "description": "Dosage forms of the pharmaceutical products of the compound"
+          },
+          "other_information": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Information",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "title": "StudyCompoundListingModel",
+        "description": "Study compound for study metadata listing."
+      },
       "StudyCreateInput": {
         "properties": {
           "study_number": {
@@ -6651,6 +8287,172 @@
         "type": "object",
         "title": "StudyDesignMatrixListingModel",
         "description": "Study design cell for study metadata listing."
+      },
+      "StudyDesignPopulationCohortListingModel": {
+        "properties": {
+          "uid": {
+            "type": "string",
+            "title": "Uid",
+            "default": ""
+          },
+          "order": {
+            "type": "integer",
+            "title": "Order",
+            "default": 0
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "short_name": {
+            "type": "string",
+            "title": "Short Name",
+            "default": ""
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "nullable": true
+          },
+          "no_subject": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Subject",
+            "nullable": true
+          },
+          "desc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc",
+            "nullable": true
+          },
+          "data_response_value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CTTermWithCodelistAndConflictFlag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Term selected as data response value, resolved at the study CT package date",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "title": "StudyDesignPopulationCohortListingModel",
+        "description": "Study cohort, nested in the design population listing item it is linked to."
+      },
+      "StudyDesignPopulationListingModel": {
+        "properties": {
+          "uid": {
+            "type": "string",
+            "title": "Uid",
+            "default": ""
+          },
+          "order": {
+            "type": "integer",
+            "title": "Order",
+            "default": 0
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id",
+            "nullable": true
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "nullable": true
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition",
+            "nullable": true
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes",
+            "nullable": true
+          },
+          "population_type": {
+            "type": "string",
+            "title": "Population Type",
+            "description": "Population type, either GENERAL or STUDY_BRANCHING",
+            "default": "GENERAL"
+          },
+          "activity_instance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityInstance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Library activity instance linked to the population",
+            "nullable": true
+          },
+          "cohorts": {
+            "items": {
+              "$ref": "#/components/schemas/StudyDesignPopulationCohortListingModel"
+            },
+            "type": "array",
+            "title": "Cohorts",
+            "description": "Study cohorts linked to the population, ordered by cohort order"
+          }
+        },
+        "type": "object",
+        "title": "StudyDesignPopulationListingModel",
+        "description": "Study design population for study metadata listing."
       },
       "StudyDetailedSoA": {
         "properties": {
@@ -7115,6 +8917,41 @@
         "title": "StudyEpochListingModel",
         "description": "Study epoch for study metadata listing."
       },
+      "StudyMeddraVersionListingModel": {
+        "properties": {
+          "uid": {
+            "type": "string",
+            "title": "Uid",
+            "default": ""
+          },
+          "order": {
+            "type": "integer",
+            "title": "Order",
+            "default": 0
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "nullable": true
+          },
+          "term": {
+            "$ref": "#/components/schemas/DictionaryTermWithCodelist"
+          }
+        },
+        "type": "object",
+        "required": [
+          "term"
+        ],
+        "title": "StudyMeddraVersionListingModel",
+        "description": "MedDRA version selected in a study, for study metadata listing."
+      },
       "StudyMetadataListingModel": {
         "properties": {
           "project": {
@@ -7384,6 +9221,77 @@
               }
             ],
             "title": "Auxiliary Devices",
+            "nullable": true
+          },
+          "meddra_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyMeddraVersionListingModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "nullable": true
+          },
+          "compounds": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StudyCompoundListingModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compounds",
+            "nullable": true
+          },
+          "compound_dosings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StudyCompoundDosingListingModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compound Dosings",
+            "nullable": true
+          },
+          "subgroup_factors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StudySubgroupFactorListingModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subgroup Factors",
+            "nullable": true
+          },
+          "design_populations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StudyDesignPopulationListingModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Design Populations",
             "nullable": true
           }
         },
@@ -7713,7 +9621,7 @@
         "properties": {
           "therapy_area": {
             "items": {
-              "$ref": "#/components/schemas/CTTermWithCodelistAndConflictFlag"
+              "$ref": "#/components/schemas/DictionaryTermWithCodelist"
             },
             "type": "array",
             "title": "Therapy Area"
@@ -7731,7 +9639,7 @@
           },
           "indication": {
             "items": {
-              "$ref": "#/components/schemas/CTTermWithCodelistAndConflictFlag"
+              "$ref": "#/components/schemas/DictionaryTermWithCodelist"
             },
             "type": "array",
             "title": "Indication"
@@ -7749,7 +9657,7 @@
           },
           "diag_grp": {
             "items": {
-              "$ref": "#/components/schemas/CTTermWithCodelistAndConflictFlag"
+              "$ref": "#/components/schemas/DictionaryTermWithCodelist"
             },
             "type": "array",
             "title": "Diag Grp"
@@ -7958,6 +9866,140 @@
         "type": "object",
         "title": "StudyPopulationListingModel",
         "description": "Study population for study metadata listing."
+      },
+      "StudySubgroupFactorListingModel": {
+        "properties": {
+          "uid": {
+            "type": "string",
+            "title": "Uid",
+            "default": ""
+          },
+          "order": {
+            "type": "integer",
+            "title": "Order",
+            "default": 0
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "short_name": {
+            "type": "string",
+            "title": "Short Name",
+            "default": ""
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "nullable": true
+          },
+          "desc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc",
+            "nullable": true
+          },
+          "activity_instance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityInstance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Library activity instance measuring the factor",
+            "nullable": true
+          },
+          "subgroup_levels": {
+            "items": {
+              "$ref": "#/components/schemas/StudySubgroupLevelListingModel"
+            },
+            "type": "array",
+            "title": "Subgroup Levels",
+            "description": "Subgroup levels of the factor, ordered by level order"
+          }
+        },
+        "type": "object",
+        "title": "StudySubgroupFactorListingModel",
+        "description": "Study subgroup factor for study metadata listing."
+      },
+      "StudySubgroupLevelListingModel": {
+        "properties": {
+          "uid": {
+            "type": "string",
+            "title": "Uid",
+            "default": ""
+          },
+          "order": {
+            "type": "integer",
+            "title": "Order",
+            "default": 0
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "short_name": {
+            "type": "string",
+            "title": "Short Name",
+            "default": ""
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "nullable": true
+          },
+          "desc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc",
+            "nullable": true
+          },
+          "data_response_value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CTTermWithCodelistAndConflictFlag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Term selected as data response value, resolved at the study CT package date",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "title": "StudySubgroupLevelListingModel",
+        "description": "Study subgroup level, nested in its subgroup factor listing item."
       },
       "StudyTypeListingModel": {
         "properties": {

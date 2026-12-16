@@ -595,9 +595,10 @@ def test_an_unassessed_release_is_refused(release):
     assert release.preview(SECOND).can_import is False
 
 
-def test_assessing_before_the_review_queue_is_clear_is_refused(release):
-    """What a term collides with depends on the name it will be given, so an open review
-    item means that name has not been chosen yet."""
+def test_assessing_with_the_review_queue_open_skips_what_is_open(release):
+    """What a term collides with depends on the name it will be given, so a concept with
+    an open review item is left out of the run and reported — not a reason to refuse the
+    release, and not something the import may then accept."""
 
     import_first(release)
     # A membership disagreement, which nothing settles on its own — the catalogue pecking
@@ -614,8 +615,12 @@ def test_assessing_before_the_review_queue_is_clear_is_refused(release):
     open_items = [i for i in release.findings(SECOND) if i.status.value == "OPEN"]
     assert open_items, "fixture was meant to leave something open"
 
+    summary = release.assess(SECOND)
+
+    assert summary.skipped_codelists == ["C1"]
+    assert summary.skipped_count == 1
     with pytest.raises(ValidationException, match="review items are still open"):
-        release.assess(SECOND)
+        release.import_now(SECOND)
 
 
 # --- acting on a collision ------------------------------------------------------
@@ -1369,6 +1374,10 @@ def test_usage_through_another_codelist_is_not_hit_by_a_removal_from_this_one(re
 
 
 def test_usage_through_this_codelist_is_hit_by_a_removal_from_it(release):
+    """What raises the finding is the reference through C1. What it reports is the term's
+    whole downstream usage - the same number its Downstream usage card shows - so the
+    reference through C2 is in the count too."""
+
     two_codelists_sharing_a_term(release)
     use_term_in_a_study("C2", "T2")
     use_term_in_a_study("C1", "T2")
@@ -1377,7 +1386,23 @@ def test_usage_through_this_codelist_is_hit_by_a_removal_from_it(release):
 
     findings = findings_of(release, "CDISC_TERM_REMOVED_FROM_CODELIST")
     assert len(findings) == 1
-    assert findings[0].usage_count == 1
+    assert findings[0].usage_count == 2
+
+
+def test_the_count_includes_what_refers_to_the_term_by_name(release):
+    """Not what raises the finding, but part of the usage a reviewer will find on the
+    term's card, so part of the number."""
+
+    import_first(release, terms=[term("T1", "A"), term("T2", "B")])
+    use_term_in_a_study("C1", "T2")
+    use_term_in_a_syntax_instance("T2")
+    bring_in(release, [term("T1", "A")])
+
+    release.assess(SECOND)
+
+    findings = findings_of(release, "CDISC_TERM_REMOVED_FROM_CODELIST")
+    assert len(findings) == 1
+    assert findings[0].usage_count == 2
 
 
 def test_usage_by_name_is_not_hit_by_a_removal_from_a_codelist(release):

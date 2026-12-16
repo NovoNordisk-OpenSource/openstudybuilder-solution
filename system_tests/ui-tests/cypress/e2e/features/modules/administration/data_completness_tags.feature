@@ -1,4 +1,4 @@
-@REQ_ID:987736
+@REQ_ID:novo-osb-urs-create-study-definition
 Feature: Administration - Data Completeness Tags
 	Background: User must be logged in
 		Given The user is logged in

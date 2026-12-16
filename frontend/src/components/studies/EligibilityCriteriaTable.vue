@@ -203,7 +203,7 @@
         v-if="editMode"
         data-cy="criteria-population-select"
         :model-value="item.study_design_population_uids ?? []"
-        :items="studyDesignPopulations"
+        :items="selectablePopulations(item.study_design_population_uids)"
         item-title="group_id"
         item-value="uid"
         multiple
@@ -324,6 +324,7 @@ import { useStudiesGeneralStore } from '@/stores/studies-general'
 import { useDragAndDrop } from '@formkit/drag-and-drop/vue'
 import { sanitizeHTML } from '@/utils/sanitize'
 import { RouterLink } from 'vue-router'
+import branchingTypes from '@/constants/studyBranchingTypes'
 
 const notificationHub = inject('notificationHub')
 const roles = inject('roles')
@@ -690,6 +691,15 @@ function populationDescriptions(populationUids) {
         : label
     })
     .join(', ')
+}
+
+// Only GENERAL populations can be linked; already-linked ones stay listed so their chips render.
+function selectablePopulations(linkedUids) {
+  return studyDesignPopulations.value.filter(
+    (population) =>
+      population.population_type === branchingTypes.GENERAL ||
+      (linkedUids ?? []).includes(population.uid)
+  )
 }
 
 function resolvePopulations(populationUids) {

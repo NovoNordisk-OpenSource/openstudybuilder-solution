@@ -35,7 +35,7 @@
                 class="mr-2"
               >
                 {{ $t('_global.default') }}:
-                {{ formatPreferenceValue(overrides[key], meta) }}
+                {{ formatPreferenceValue(key, overrides[key], meta) }}
               </v-chip>
               <v-btn
                 v-if="key in overrides"
@@ -92,9 +92,12 @@ const changedKeys = ref(new Set())
 const formValid = ref(true)
 const saving = ref(false)
 
-function formatPreferenceValue(value, meta) {
+function formatPreferenceValue(key, value, meta) {
   if (meta.type === 'boolean') {
     return value ? t('_global.yes') : t('_global.no')
+  }
+  if (key === 'default_search_mode') {
+    return t(`SearchField.mode_${value}`)
   }
 
   return APP_THEMES[value]?.title ?? value

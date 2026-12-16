@@ -1,0 +1,49 @@
+{
+  "codelists": {
+    "DOMAIN": "CL_DOMAIN",
+    "GENSMP": "CL_GENSMP",
+    "NY": "CL_NY",
+    "QSTEST": "CL_QSTEST",
+    "QSTESTCD": "CL_QSTESTCD",
+    "SPECTYPE": "CL_SPECTYPE"
+  },
+  "terms": {
+    "CL_DOMAIN": {
+      "N": "CL_DOMAIN_N",
+      "NY": "CL_DOMAIN_NY",
+      "UNKNOWN": "CL_DOMAIN_UNKNOWN",
+      "Y": "CL_DOMAIN_Y"
+    },
+    "CL_GENSMP": {
+      "N": "CL_GENSMP_N",
+      "NY": "CL_GENSMP_NY",
+      "UNKNOWN": "CL_GENSMP_UNKNOWN",
+      "Y": "CL_GENSMP_Y"
+    },
+    "CL_NY": {
+      "N": "CL_NY_N",
+      "NY": "CL_NY_NY",
+      "UNKNOWN": "CL_NY_UNKNOWN",
+      "Y": "CL_NY_Y"
+    },
+    "CL_QSTEST": {
+      "N": "CL_QSTEST_N",
+      "NY": "CL_QSTEST_NY",
+      "UNKNOWN": "CL_QSTEST_UNKNOWN",
+      "Y": "CL_QSTEST_Y"
+    },
+    "CL_QSTESTCD": {
+      "N": "CL_QSTESTCD_N",
+      "NY": "CL_QSTESTCD_NY",
+      "UNKNOWN": "CL_QSTESTCD_UNKNOWN",
+      "Y": "CL_QSTESTCD_Y"
+    },
+    "CL_SPECTYPE": {
+      "N": "CL_SPECTYPE_N",
+      "NY": "CL_SPECTYPE_NY",
+      "UNKNOWN": "CL_SPECTYPE_UNKNOWN",
+      "Y": "CL_SPECTYPE_Y"
+    }
+  },
+  "unresolvable_codelist": "STENRF"
+}

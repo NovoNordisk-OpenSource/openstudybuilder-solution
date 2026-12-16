@@ -51,8 +51,8 @@ ORDER BY StudyRef
 // ------------------------------------------------------------
 MATCH (model_root:DataModelIGRoot)-->(n:DataModelIGValue)
 -[:HAS_DATASET]->(dataset_value:DatasetInstance)<--(:Dataset {uid: "LAB"})
-WHERE toLower(apoc.text.join([n.`description`,' - V',n.version_number],"")) CONTAINS toLower($input)
-RETURN DISTINCT apoc.text.join([n.`description`,' - V',n.version_number],"") as value, apoc.text.join([n.`description`,' - V',n.version_number],"") as display ORDER BY size(toString(value)) ASC LIMIT 5
+WHERE toLower(string.join([n.`description`,' - V',n.version_number],"")) CONTAINS toLower($input)
+RETURN DISTINCT string.join([n.`description`,' - V',n.version_number],"") as value, string.join([n.`description`,' - V',n.version_number],"") as display ORDER BY size(toString(value)) ASC LIMIT 5
 
 
 // ------------------------------------------------------------
@@ -252,8 +252,8 @@ CALL {
     MATCH(context)<-[:HAS_CT_DIMENSION]-(possible_units:UnitDefinitionValue)-[r1:HAS_CT_UNIT]->(x:CTTermContext)-[r2:HAS_SELECTED_TERM]->(y:CTTermRoot)<-[r3:HAS_TERM_ROOT]-(cdisc_unit:CTCodelistTerm),
   (x)-[:HAS_SELECTED_CODELIST]->(:CTCodelistRoot)-[:HAS_TERM]->(cdisc_unit)
   WITH DISTINCT x, possible_units.name as pos_unit, CASE WHEN possible_units.convertible_unit THEN '*' ELSE '' END as convertible, cdisc_unit.submission_value as sub_vals
-  WITH x, apoc.text.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
-  RETURN apoc.text.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
+  WITH x, string.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
+  RETURN string.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
 }
 CALL {
   WITH s, act, ai
@@ -315,11 +315,11 @@ WITH
   act,
   ai,
   CASE
-    WHEN size(lbmethod) > 0 THEN apoc.text.join(lbmethod,";")
+    WHEN size(lbmethod) > 0 THEN string.join(lbmethod,";")
     ELSE ' '
   END AS lbmethod,
   CASE
-    WHEN size(lbspec) > 0 THEN apoc.text.join(lbspec,";")
+    WHEN size(lbspec) > 0 THEN string.join(lbspec,";")
     ELSE ' '
   END AS lbspec,
   CASE
@@ -327,7 +327,7 @@ WITH
     ELSE possible_units
   END AS possible_units,
   CASE
-    WHEN size(lbstresc) > 0 THEN apoc.text.join(lbstresc,";")
+    WHEN size(lbstresc) > 0 THEN string.join(lbstresc,";")
     ELSE ' '
   END AS lbstresc,
   CASE WHEN std_unit.name IS NULL THEN ' ' ELSE std_unit.name END AS `Standard unit`
@@ -383,8 +383,8 @@ CALL {
     MATCH(context)<-[:HAS_CT_DIMENSION]-(possible_units:UnitDefinitionValue)-[r1:HAS_CT_UNIT]->(x:CTTermContext)-[r2:HAS_SELECTED_TERM]->(y:CTTermRoot)<-[r3:HAS_TERM_ROOT]-(cdisc_unit:CTCodelistTerm),
   (x)-[:HAS_SELECTED_CODELIST]->(:CTCodelistRoot)-[:HAS_TERM]->(cdisc_unit)
   WITH DISTINCT x, possible_units.name as pos_unit, CASE WHEN possible_units.convertible_unit THEN '*' ELSE '' END as convertible, cdisc_unit.submission_value as sub_vals
-  WITH x, apoc.text.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
-  RETURN apoc.text.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
+  WITH x, string.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
+  RETURN string.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
 }
 CALL {
   WITH s, act, ai
@@ -446,11 +446,11 @@ WITH
   act,
   ai,
   CASE
-    WHEN size(lbmethod) > 0 THEN apoc.text.join(lbmethod,";")
+    WHEN size(lbmethod) > 0 THEN string.join(lbmethod,";")
     ELSE ' '
   END AS lbmethod,
   CASE
-    WHEN size(lbspec) > 0 THEN apoc.text.join(lbspec,";")
+    WHEN size(lbspec) > 0 THEN string.join(lbspec,";")
     ELSE ' '
   END AS lbspec,
   CASE
@@ -458,7 +458,7 @@ WITH
     ELSE possible_units
   END AS possible_units,
   CASE
-    WHEN size(lbstresc) > 0 THEN apoc.text.join(lbstresc,";")
+    WHEN size(lbstresc) > 0 THEN string.join(lbstresc,";")
     ELSE ' '
   END AS lbstresc,
   CASE WHEN std_unit.name IS NULL THEN ' ' ELSE std_unit.name END AS `Standard unit`
@@ -549,8 +549,8 @@ CALL {
     MATCH(context)<-[:HAS_CT_DIMENSION]-(possible_units:UnitDefinitionValue)-[r1:HAS_CT_UNIT]->(x:CTTermContext)-[r2:HAS_SELECTED_TERM]->(y:CTTermRoot)<-[r3:HAS_TERM_ROOT]-(cdisc_unit:CTCodelistTerm),
   (x)-[:HAS_SELECTED_CODELIST]->(:CTCodelistRoot)-[:HAS_TERM]->(cdisc_unit)
   WITH DISTINCT x, possible_units.name as pos_unit, CASE WHEN possible_units.convertible_unit THEN '*' ELSE '' END as convertible, cdisc_unit.submission_value as sub_vals
-  WITH x, apoc.text.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
-  RETURN apoc.text.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
+  WITH x, string.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
+  RETURN string.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
 }
 CALL {
   WITH s, act, ai
@@ -612,11 +612,11 @@ WITH
   act,
   ai,
   CASE
-    WHEN size(lbmethod) > 0 THEN apoc.text.join(lbmethod,";")
+    WHEN size(lbmethod) > 0 THEN string.join(lbmethod,";")
     ELSE ' '
   END AS lbmethod,
   CASE
-    WHEN size(lbspec) > 0 THEN apoc.text.join(lbspec,";")
+    WHEN size(lbspec) > 0 THEN string.join(lbspec,";")
     ELSE ' '
   END AS lbspec,
   CASE
@@ -624,7 +624,7 @@ WITH
     ELSE possible_units
   END AS possible_units,
   CASE
-    WHEN size(lbstresc) > 0 THEN apoc.text.join(lbstresc,";")
+    WHEN size(lbstresc) > 0 THEN string.join(lbstresc,";")
     ELSE ' '
   END AS lbstresc,
   CASE WHEN std_unit.name IS NULL THEN ' ' ELSE std_unit.name END AS `Standard unit`
@@ -678,8 +678,8 @@ CALL {
     MATCH(context)<-[:HAS_CT_DIMENSION]-(possible_units:UnitDefinitionValue)-[r1:HAS_CT_UNIT]->(x:CTTermContext)-[r2:HAS_SELECTED_TERM]->(y:CTTermRoot)<-[r3:HAS_TERM_ROOT]-(cdisc_unit:CTCodelistTerm),
   (x)-[:HAS_SELECTED_CODELIST]->(:CTCodelistRoot)-[:HAS_TERM]->(cdisc_unit)
   WITH DISTINCT x, possible_units.name as pos_unit, CASE WHEN possible_units.convertible_unit THEN '*' ELSE '' END as convertible, cdisc_unit.submission_value as sub_vals
-  WITH x, apoc.text.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
-  RETURN apoc.text.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
+  WITH x, string.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
+  RETURN string.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
 }
 CALL {
   WITH s, act, ai
@@ -741,11 +741,11 @@ WITH
   act,
   ai,
   CASE
-    WHEN size(lbmethod) > 0 THEN apoc.text.join(lbmethod,";")
+    WHEN size(lbmethod) > 0 THEN string.join(lbmethod,";")
     ELSE ' '
   END AS lbmethod,
   CASE
-    WHEN size(lbspec) > 0 THEN apoc.text.join(lbspec,";")
+    WHEN size(lbspec) > 0 THEN string.join(lbspec,";")
     ELSE ' '
   END AS lbspec,
   CASE
@@ -753,7 +753,7 @@ WITH
     ELSE possible_units
   END AS possible_units,
   CASE
-    WHEN size(lbstresc) > 0 THEN apoc.text.join(lbstresc,";")
+    WHEN size(lbstresc) > 0 THEN string.join(lbstresc,";")
     ELSE ' '
   END AS lbstresc,
   CASE WHEN std_unit.name IS NULL THEN ' ' ELSE std_unit.name END AS `Standard unit`
@@ -842,8 +842,8 @@ CALL {
     MATCH(context)<-[:HAS_CT_DIMENSION]-(possible_units:UnitDefinitionValue)-[r1:HAS_CT_UNIT]->(x:CTTermContext)-[r2:HAS_SELECTED_TERM]->(y:CTTermRoot)<-[r3:HAS_TERM_ROOT]-(cdisc_unit:CTCodelistTerm),
   (x)-[:HAS_SELECTED_CODELIST]->(:CTCodelistRoot)-[:HAS_TERM]->(cdisc_unit)
   WITH DISTINCT x, possible_units.name as pos_unit, CASE WHEN possible_units.convertible_unit THEN '*' ELSE '' END as convertible, cdisc_unit.submission_value as sub_vals
-  WITH x, apoc.text.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
-  RETURN apoc.text.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
+  WITH x, string.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
+  RETURN string.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
 }
 CALL {
   WITH s, act, ai
@@ -905,11 +905,11 @@ WITH
   act,
   ai,
   CASE
-    WHEN size(lbmethod) > 0 THEN apoc.text.join(lbmethod,";")
+    WHEN size(lbmethod) > 0 THEN string.join(lbmethod,";")
     ELSE ' '
   END AS lbmethod,
   CASE
-    WHEN size(lbspec) > 0 THEN apoc.text.join(lbspec,";")
+    WHEN size(lbspec) > 0 THEN string.join(lbspec,";")
     ELSE ' '
   END AS lbspec,
   CASE
@@ -917,7 +917,7 @@ WITH
     ELSE possible_units
   END AS possible_units,
   CASE
-    WHEN size(lbstresc) > 0 THEN apoc.text.join(lbstresc,";")
+    WHEN size(lbstresc) > 0 THEN string.join(lbstresc,";")
     ELSE ' '
   END AS lbstresc,
   CASE WHEN std_unit.name IS NULL THEN ' ' ELSE std_unit.name END AS `Standard unit`
@@ -972,8 +972,8 @@ CALL {
     MATCH(context)<-[:HAS_CT_DIMENSION]-(possible_units:UnitDefinitionValue)-[r1:HAS_CT_UNIT]->(x:CTTermContext)-[r2:HAS_SELECTED_TERM]->(y:CTTermRoot)<-[r3:HAS_TERM_ROOT]-(cdisc_unit:CTCodelistTerm),
   (x)-[:HAS_SELECTED_CODELIST]->(:CTCodelistRoot)-[:HAS_TERM]->(cdisc_unit)
   WITH DISTINCT x, possible_units.name as pos_unit, CASE WHEN possible_units.convertible_unit THEN '*' ELSE '' END as convertible, cdisc_unit.submission_value as sub_vals
-  WITH x, apoc.text.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
-  RETURN apoc.text.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
+  WITH x, string.join(collect(pos_unit+convertible),';') as pos_units, sub_vals
+  RETURN string.join(collect(pos_units+'['+sub_vals+']')," | ") as possible_units
 }
 CALL {
   WITH s, act, ai
@@ -1035,11 +1035,11 @@ WITH
   act,
   ai,
   CASE
-    WHEN size(lbmethod) > 0 THEN apoc.text.join(lbmethod,";")
+    WHEN size(lbmethod) > 0 THEN string.join(lbmethod,";")
     ELSE ' '
   END AS lbmethod,
   CASE
-    WHEN size(lbspec) > 0 THEN apoc.text.join(lbspec,";")
+    WHEN size(lbspec) > 0 THEN string.join(lbspec,";")
     ELSE ' '
   END AS lbspec,
   CASE
@@ -1047,7 +1047,7 @@ WITH
     ELSE possible_units
   END AS possible_units,
   CASE
-    WHEN size(lbstresc) > 0 THEN apoc.text.join(lbstresc,";")
+    WHEN size(lbstresc) > 0 THEN string.join(lbstresc,";")
     ELSE ' '
   END AS lbstresc,
   CASE WHEN std_unit.name IS NULL THEN ' ' ELSE std_unit.name END AS `Standard unit`

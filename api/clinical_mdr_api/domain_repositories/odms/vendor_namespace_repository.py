@@ -142,8 +142,8 @@ class VendorNamespaceRepository(OdmGenericRepository[OdmVendorNamespaceAR]):
             + ", ".join(self._get_computed_field_expressions().values())
             + """
             WITH *,
-            apoc.coll.toSet([vendor_element in vendor_elements | vendor_element.uid]) AS vendor_element_uids,
-            apoc.coll.toSet([vendor_attribute in vendor_attributes | vendor_attribute.uid]) AS vendor_attribute_uids
+            coll.distinct([vendor_element in vendor_elements | vendor_element.uid]) AS vendor_element_uids,
+            coll.distinct([vendor_attribute in vendor_attributes | vendor_attribute.uid]) AS vendor_attribute_uids
             """
         )
 

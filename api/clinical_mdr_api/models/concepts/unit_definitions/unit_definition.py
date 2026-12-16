@@ -2,7 +2,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any, Self
 
-from pydantic import Field, StrictBool
+from pydantic import Field, StrictBool, StrictInt
 
 from clinical_mdr_api.descriptions.general import CHANGES_FIELD_DESC
 from clinical_mdr_api.domains.concepts.unit_definitions.unit_definition import (
@@ -162,7 +162,7 @@ class UnitDefinitionPostInput(ConceptPostInput):
     use_molecular_weight: Annotated[StrictBool, Field()] = False
     conversion_factor_to_master: Annotated[float | None, Field()] = None
     comment: Annotated[str | None, Field()] = None
-    order: Annotated[int | None, Field()] = None
+    order: Annotated[StrictInt | None, Field()] = None
     definition: Annotated[str | None, Field()] = None
     template_parameter: Annotated[StrictBool, Field()] = False
 
@@ -180,7 +180,7 @@ class UnitDefinitionPatchInput(ConceptPatchInput):
     use_molecular_weight: Annotated[StrictBool, Field()] = False
     conversion_factor_to_master: Annotated[float | None, Field()] = None
     comment: Annotated[str | None, Field()] = None
-    order: Annotated[int | None, Field()] = None
+    order: Annotated[StrictInt | None, Field()] = None
     definition: Annotated[str | None, Field()] = None
     template_parameter: Annotated[StrictBool, Field()] = False
 

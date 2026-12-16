@@ -1,4 +1,4 @@
-@REQ_ID:1070684
+@REQ_ID:novo-osb-urs-syntax-templates
 Feature: Library - Syntax Templates - Time Frames - Parent
   As a user, I want to manage every Timeframe template under the Syntax template Library
   

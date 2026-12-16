@@ -20,13 +20,23 @@
         </v-chip>
         <ReviewStateChip :review="detail.review" class="ml-2" />
         <v-spacer />
+        <ConceptHistoryButton
+          concept-type="codelist"
+          :concept-id="detail.codelist_id"
+          :effective-date="effectiveDate"
+          :catalogues="detail.catalogues"
+          :preferred-catalogue="catalogue"
+          class="mr-2"
+        />
         <!-- Offered again on a stale review, which needs marking anew once the
              reopened finding is settled. The API refuses while a finding on the
              codelist or its terms is open or unacknowledged, so the button says so up
              front; the wrapper carries the tooltip because a disabled button takes no
              hover. -->
         <v-tooltip
-          v-if="detail.review?.status !== 'REVIEWED'"
+          v-if="
+            !['REVIEWED', 'NOTHING_TO_REVIEW'].includes(detail.review?.status)
+          "
           :disabled="!hasOpenFindings"
           location="top"
           :text="$t('StandardsImport.codelist_mark_reviewed_blocked')"
@@ -67,68 +77,91 @@
 
     <template v-else-if="detail">
       <!-- First, because a finding is what can hold the release back; the attributes
-           below are what it is about. Each one can be settled here, with the same
-           actions and dialog as the finding queue. -->
-      <v-sheet color="white" rounded="xl" elevation="0" class="pa-4 mt-4">
+           below are what it is about. Only what is still to be dealt with is listed -
+           the open ones, which block the import, and the informational ones, which want
+           acknowledging; what has been settled is in the changelog below, where it can
+           be undone. Each one can be settled here, with the same actions and dialog as
+           the finding queue. -->
+      <v-sheet
+        v-if="findingGroups.length"
+        color="white"
+        rounded="xl"
+        elevation="0"
+        class="pa-4 mt-4"
+        data-cy="standards-import-codelist-findings"
+      >
         <div class="card-title mb-3">
           {{ $t('StandardsImport.codelist_findings') }}
         </div>
-        <div v-if="!findings.length" class="text-medium-emphasis">
-          {{ $t('StandardsImport.codelist_no_findings') }}
+        <div v-for="group in findingGroups" :key="group.key" class="mb-4">
+          <div class="d-flex align-center mb-1">
+            <div class="text-subtitle-1 font-weight-medium">
+              {{ group.title }}
+            </div>
+            <v-chip
+              size="x-small"
+              variant="tonal"
+              :color="findingStatusColor(group.key.toUpperCase())"
+              class="ml-2"
+            >
+              {{ group.findings.length }}
+            </v-chip>
+          </div>
+          <v-table
+            class="review-table"
+            density="comfortable"
+            :data-cy="`standards-import-codelist-findings-${group.key}`"
+          >
+            <thead>
+              <tr>
+                <th class="actions-column" />
+                <th>{{ $t('StandardsImport.type') }}</th>
+                <th>{{ $t('StandardsImport.col_term') }}</th>
+                <th>{{ $t('StandardsImport.candidates') }}</th>
+                <th>{{ $t('StandardsImport.status') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="finding in group.findings" :key="finding.uid">
+                <td class="py-2">
+                  <ActionsMenu :actions="actions" :item="finding" />
+                </td>
+                <td class="py-2">
+                  {{ findingTypeLabel(finding.type) }}
+                  <EnumInfoTooltip
+                    enum-key="inconsistency_type"
+                    :value="finding.type"
+                  />
+                </td>
+                <td class="py-2">
+                  <template v-if="finding.term">
+                    <div class="font-weight-medium">
+                      {{
+                        finding.term.preferred_term || finding.term.concept_id
+                      }}
+                    </div>
+                    <div class="text-caption text-medium-emphasis">
+                      {{ finding.term.concept_id }}
+                    </div>
+                  </template>
+                  <span v-else class="text-medium-emphasis">&mdash;</span>
+                </td>
+                <td class="py-2">
+                  <FindingDetails :finding="finding" />
+                </td>
+                <td class="py-2">
+                  <v-chip
+                    size="small"
+                    variant="tonal"
+                    :color="findingStatusColor(finding.status)"
+                  >
+                    {{ $t(`StandardsImport.${finding.status.toLowerCase()}`) }}
+                  </v-chip>
+                </td>
+              </tr>
+            </tbody>
+          </v-table>
         </div>
-        <v-table
-          v-else
-          class="review-table"
-          density="comfortable"
-          data-cy="standards-import-codelist-findings"
-        >
-          <thead>
-            <tr>
-              <th class="actions-column" />
-              <th>{{ $t('StandardsImport.type') }}</th>
-              <th>{{ $t('StandardsImport.col_term') }}</th>
-              <th>{{ $t('StandardsImport.candidates') }}</th>
-              <th>{{ $t('StandardsImport.status') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="finding in findings" :key="finding.uid">
-              <td class="py-2">
-                <ActionsMenu :actions="actions" :item="finding" />
-              </td>
-              <td class="py-2">
-                {{ findingTypeLabel(finding.type) }}
-                <EnumInfoTooltip
-                  enum-key="inconsistency_type"
-                  :value="finding.type"
-                />
-              </td>
-              <td class="py-2">
-                <template v-if="finding.term">
-                  <div class="font-weight-medium">
-                    {{ finding.term.preferred_term || finding.term.concept_id }}
-                  </div>
-                  <div class="text-caption text-medium-emphasis">
-                    {{ finding.term.concept_id }}
-                  </div>
-                </template>
-                <span v-else class="text-medium-emphasis">&mdash;</span>
-              </td>
-              <td class="py-2">
-                <FindingDetails :finding="finding" />
-              </td>
-              <td class="py-2">
-                <v-chip
-                  size="small"
-                  variant="tonal"
-                  :color="findingStatusColor(finding.status)"
-                >
-                  {{ $t(`StandardsImport.${finding.status.toLowerCase()}`) }}
-                </v-chip>
-              </td>
-            </tr>
-          </tbody>
-        </v-table>
       </v-sheet>
 
       <v-sheet color="white" rounded="xl" elevation="0" class="pa-4 mt-4">
@@ -180,85 +213,96 @@
         </v-table>
       </v-sheet>
 
-      <!-- Only once a terminology-changes sheet mentioning the codelist was uploaded.
-           Its terms' entries are on each term's own view. -->
-      <v-sheet
-        v-if="detail.changelog?.length"
-        color="white"
-        rounded="xl"
-        elevation="0"
-        class="pa-4 mt-4"
-        data-cy="standards-import-codelist-changelog"
-      >
-        <div class="card-title mb-3">
-          {{ $t('StandardsImport.diff_changelog_available') }}
-        </div>
-        <ChangelogEntryList
-          :entries="detail.changelog"
-          :codelist-id="detail.codelist_id"
-        />
-      </v-sheet>
+      <!-- What CDISC said about the codelist, then every decision and review mark on it.
+           Its terms' own history is on each term's view. -->
+      <ConceptChangelog
+        :changelog="detail.changelog || []"
+        :findings="detail.findings || []"
+        :reviews="[{ review: detail.review, codelist: null }]"
+        :subject-id="detail.codelist_id"
+        :codelist-id="detail.codelist_id"
+        @undo="undoResolution"
+      />
 
       <!-- Every term the codelist holds, plus the ones this release takes out of it. A
            term's own findings are counted here rather than listed with the codelist's:
            they are about the term, wherever else it is held. -->
       <v-sheet color="white" rounded="xl" elevation="0" class="pa-4 mt-4">
-        <div class="d-flex align-center flex-wrap ga-2 mb-3">
+        <div class="d-flex align-end flex-wrap ga-4 mb-3">
           <div class="card-title">
             {{ $t('StandardsImport.codelist_terms') }}
           </div>
           <v-spacer />
-          <!-- Same toggles as the review tables'. The filters combine: each one only
-               narrows what the others leave. -->
+          <!-- Same controls as the release review tables': each group says which column
+               it filters, and the filters combine - each one only narrows what the others
+               leave. -->
           <template v-if="terms.length">
-            <v-btn
-              variant="outlined"
-              rounded="xl"
-              :color="changedTermsOnly ? 'nnBaseBlue' : undefined"
-              :active="changedTermsOnly"
-              :aria-pressed="changedTermsOnly"
-              :prepend-icon="toggleIcon(changedTermsOnly)"
-              class="filter-toggle"
-              data-cy="standards-import-codelist-terms-only-changed"
-              @click="changedTermsOnly = !changedTermsOnly"
-            >
-              {{ $t('StandardsImport.codelist_terms_only_changed') }}
-            </v-btn>
-            <!-- One membership change at most, so a radio; not `mandatory`, so
-                 clicking the selected one again lifts the filter. Compact, so the group
-                 is as tall as a single button rather than 48px. -->
-            <v-btn-toggle
-              v-model="membershipFilter"
-              divided
-              density="compact"
-              variant="outlined"
-              rounded="xl"
-              color="nnBaseBlue"
-              data-cy="standards-import-codelist-terms-membership"
-            >
+            <div class="filter-group">
+              <div class="filter-group-label">
+                {{ $t('StandardsImport.col_changed_attributes') }}
+              </div>
               <v-btn
-                v-for="change in MEMBERSHIP_CHANGES"
-                :key="change"
-                :value="change"
-                :prepend-icon="toggleIcon(membershipFilter === change)"
-                :data-cy="`standards-import-codelist-terms-membership-${change.toLowerCase()}`"
+                variant="outlined"
+                density="compact"
+                :color="changedTermsOnly ? 'nnBaseBlue' : undefined"
+                :active="changedTermsOnly"
+                :aria-pressed="changedTermsOnly"
+                :prepend-icon="toggleIcon(changedTermsOnly)"
+                class="layoutSelector"
+                data-cy="standards-import-codelist-terms-only-changed"
+                @click="changedTermsOnly = !changedTermsOnly"
               >
-                {{ $t(`StandardsImport.membership_${change.toLowerCase()}`) }}
+                {{ $t('StandardsImport.codelist_terms_only_changed') }}
               </v-btn>
-            </v-btn-toggle>
-            <v-btn
-              variant="outlined"
-              rounded="xl"
-              :color="termsWithFindingsOnly ? 'nnBaseBlue' : undefined"
-              :active="termsWithFindingsOnly"
-              :aria-pressed="termsWithFindingsOnly"
-              :prepend-icon="toggleIcon(termsWithFindingsOnly)"
-              class="filter-toggle"
-              data-cy="standards-import-codelist-terms-only-findings"
-              @click="termsWithFindingsOnly = !termsWithFindingsOnly"
-            >
-              {{ $t('StandardsImport.codelist_terms_only_findings') }}
-            </v-btn>
+            </div>
+            <div class="filter-group">
+              <div class="filter-group-label">
+                {{ $t('StandardsImport.col_membership_changes') }}
+              </div>
+              <v-btn-toggle
+                v-model="membershipFilter"
+                mandatory
+                divided
+                variant="outlined"
+                density="compact"
+                color="nnBaseBlue"
+                class="layoutSelector"
+                data-cy="standards-import-codelist-terms-membership"
+              >
+                <v-btn
+                  v-for="change in MEMBERSHIP_CHANGES"
+                  :key="change"
+                  :value="change"
+                  :data-cy="`standards-import-codelist-terms-membership-${change.toLowerCase()}`"
+                >
+                  {{ $t(`StandardsImport.membership_${change.toLowerCase()}`) }}
+                </v-btn>
+                <v-btn
+                  value="ALL"
+                  data-cy="standards-import-codelist-terms-membership-all"
+                >
+                  {{ $t('StandardsImport.review_filter_all') }}
+                </v-btn>
+              </v-btn-toggle>
+            </div>
+            <div class="filter-group">
+              <div class="filter-group-label">
+                {{ $t('StandardsImport.status') }}
+              </div>
+              <v-btn
+                variant="outlined"
+                density="compact"
+                :color="termsWithFindingsOnly ? 'nnBaseBlue' : undefined"
+                :active="termsWithFindingsOnly"
+                :aria-pressed="termsWithFindingsOnly"
+                :prepend-icon="toggleIcon(termsWithFindingsOnly)"
+                class="layoutSelector"
+                data-cy="standards-import-codelist-terms-only-findings"
+                @click="termsWithFindingsOnly = !termsWithFindingsOnly"
+              >
+                {{ $t('StandardsImport.codelist_terms_only_findings') }}
+              </v-btn>
+            </div>
           </template>
         </div>
         <div v-if="!terms.length" class="text-medium-emphasis">
@@ -325,6 +369,59 @@
           </template>
         </v-data-table>
       </v-sheet>
+
+      <!-- The terms the sponsor added to this codelist themselves, as MDR holds them
+           today: what a CDISC term arriving here could collide with. -->
+      <v-sheet
+        color="white"
+        rounded="xl"
+        elevation="0"
+        class="pa-4 mt-4"
+        data-cy="standards-import-codelist-sponsor-terms"
+      >
+        <div class="card-title mb-3">
+          {{ $t('StandardsImport.codelist_sponsor_terms') }}
+        </div>
+        <div
+          v-if="!detail.sponsor_terms.length"
+          class="text-medium-emphasis"
+          data-cy="standards-import-codelist-no-sponsor-terms"
+        >
+          {{ $t('StandardsImport.codelist_no_sponsor_terms') }}
+        </div>
+        <v-table v-else class="review-table" density="comfortable">
+          <thead>
+            <tr>
+              <th>{{ $t('StandardsImport.col_term') }}</th>
+              <th>{{ $t('_global.name') }}</th>
+              <th>
+                {{ $t('StandardsImport.codelist_sponsor_term_definition') }}
+              </th>
+              <th>{{ $t('StandardsImport.usage_col_changed_by') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="term in detail.sponsor_terms" :key="term.concept_id">
+              <td class="py-2">
+                <div class="font-weight-medium">
+                  {{ term.submission_value || term.concept_id }}
+                </div>
+                <div class="text-caption text-medium-emphasis">
+                  {{ term.concept_id }}
+                </div>
+              </td>
+              <td class="py-2">{{ term.name || '—' }}</td>
+              <td class="py-2">{{ term.definition || '—' }}</td>
+              <td class="py-2">
+                <div>{{ term.last_changed_by || '—' }}</div>
+                <div class="text-caption text-medium-emphasis">
+                  {{ formatDate(term.last_changed_at) }}
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-sheet>
     </template>
 
     <ResolveInconsistencyDialog
@@ -340,7 +437,8 @@
 import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AttributeDiff from './AttributeDiff.vue'
-import ChangelogEntryList from './ChangelogEntryList.vue'
+import ConceptChangelog from './ConceptChangelog.vue'
+import ConceptHistoryButton from './ConceptHistoryButton.vue'
 import FindingIssuesChip from './FindingIssuesChip.vue'
 import ReviewStateChip from './ReviewStateChip.vue'
 import ResolveInconsistencyDialog from './ResolveInconsistencyDialog.vue'
@@ -351,7 +449,6 @@ import { useStandardsImportTypeDescriptionsStore } from '@/stores/standardsImpor
 import codelistsApi from '@/api/standardsImport/codelists'
 import inconsistenciesApi from '@/api/standardsImport/inconsistencies'
 import {
-  FINDING_STATUSES,
   attributeLabelKey,
   canResolveFinding,
   canUndoFinding,
@@ -372,6 +469,12 @@ const props = defineProps({
   codelistId: {
     type: String,
     required: true,
+  },
+  // The catalogue selected on the review page, which the history is of where the
+  // codelist is in it.
+  catalogue: {
+    type: String,
+    default: null,
   },
 })
 // `open-term`: a term row was clicked; the dialog holding this view opens it in place.
@@ -423,23 +526,35 @@ const terms = computed(() => detail.value?.terms || [])
 // The codelist's own findings only; its terms' are counted in the terms card. Each
 // carries the term a membership finding (a duplicate, a changed submission value) is
 // about, from `related_concept_id` - by code alone if the term is not listed.
-// What still needs someone first, settled findings after.
 const findings = computed(() => {
   const termsById = new Map(terms.value.map((term) => [term.concept_id, term]))
-  return (detail.value?.findings || [])
-    .map((finding) => ({
-      ...finding,
-      term: finding.related_concept_id
-        ? termsById.get(finding.related_concept_id) || {
-            concept_id: finding.related_concept_id,
-          }
-        : null,
-    }))
-    .sort(
-      (a, b) =>
-        FINDING_STATUSES.indexOf(a.status) - FINDING_STATUSES.indexOf(b.status)
-    )
+  return (detail.value?.findings || []).map((finding) => ({
+    ...finding,
+    term: finding.related_concept_id
+      ? termsById.get(finding.related_concept_id) || {
+          concept_id: finding.related_concept_id,
+        }
+      : null,
+  }))
 })
+
+// By kind, as the term view groups them; a group with nothing in it is left out.
+const findingGroups = computed(() =>
+  [
+    { key: 'open', title: t('StandardsImport.findings_group_open') },
+    {
+      key: 'informational',
+      title: t('StandardsImport.findings_group_informational'),
+    },
+  ]
+    .map((group) => ({
+      ...group,
+      findings: findings.value.filter(
+        (finding) => finding.status === group.key.toUpperCase()
+      ),
+    }))
+    .filter((group) => group.findings.length)
+)
 // Mirrors `blocks_review` in the API: a review means someone looked at everything on
 // the codelist and its terms, so an unacknowledged INFORMATIONAL finding holds it up
 // too - including the term ones this view only counts.
@@ -458,18 +573,22 @@ const hasOpenFindings = computed(
 const MEMBERSHIP_CHANGES = ['ADDED', 'ENDED']
 const CHANGED_TERM_STATUSES = ['NEW', 'UPDATED']
 const changedTermsOnly = ref(false)
-const membershipFilter = ref(null)
+const membershipFilter = ref('ALL')
 const termsWithFindingsOnly = ref(false)
 const shownTerms = computed(() =>
   terms.value.filter(
     (term) =>
       (!changedTermsOnly.value ||
         CHANGED_TERM_STATUSES.includes(term.change_status)) &&
-      (!membershipFilter.value ||
+      (membershipFilter.value === 'ALL' ||
         term.membership_change === membershipFilter.value) &&
       (!termsWithFindingsOnly.value || term.findings?.length)
   )
 )
+
+function formatDate(value) {
+  return value ? new Date(value).toLocaleDateString() : ''
+}
 
 const termHeaders = [
   { title: t('StandardsImport.col_term'), key: 'term', sortable: false },
@@ -588,9 +707,24 @@ useStandardsImportTypeDescriptionsStore()
 td {
   vertical-align: top;
 }
-/* An outlined button draws its border in the text colour, black at rest and blue when
-   on; the button group beside these keeps the theme's grey border either way. */
-.filter-toggle {
-  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
+/* The same look as the filter controls of the release review tables. */
+.layoutSelector {
+  border-color: rgb(var(--v-theme-nnBaseBlue));
+}
+.layoutSelector :deep(.v-btn) {
+  text-transform: none;
+  height: 100%;
+}
+.filter-group .layoutSelector {
+  height: 40px;
+}
+.layoutSelector.v-btn {
+  text-transform: none;
+}
+.filter-group-label {
+  font-size: 12px;
+  line-height: 16px;
+  margin-bottom: 2px;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
 </style>

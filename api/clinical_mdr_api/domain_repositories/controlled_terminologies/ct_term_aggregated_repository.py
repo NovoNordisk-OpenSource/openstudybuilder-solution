@@ -4,6 +4,7 @@ from typing import Any
 from neomodel import db
 
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_get_all_query_utils import (
+    TERM_LIST_SEARCH_FIELDS,
     create_term_attributes_aggregate_instances_from_cypher_result,
     create_term_codelist_vos_from_cypher_result,
     create_term_filter_statement,
@@ -41,9 +42,36 @@ from clinical_mdr_api.repositories._utils import (
 from common.config import settings
 from common.exceptions import ValidationException
 
+# Restrictions of the codelists of the terms (see create_codelist_restriction_predicate).
+# They apply to codelist_root and to the latest codelist_name_value of the codelist.
+RESPONSE_CODELIST_PREDICATE = (
+    "EXISTS { MATCH (codelist_root)<-[:HAS_VALID_CODELIST_FOR_ITEMS]-() }"
+)
+ORDINAL_CODELIST_PREDICATE = "codelist_name_value.is_ordinal = true"
+
+
+def create_codelist_restriction_predicate(
+    only_response_codelists: bool = False, only_ordinal_codelists: bool = False
+) -> str:
+    """
+    Cypher predicate restricting the codelists of the terms listing.
+
+    :param only_response_codelists: If True, only the codelists valid for items
+        (response codelists, linked by HAS_VALID_CODELIST_FOR_ITEMS) match
+    :param only_ordinal_codelists: If True, only the ordinal codelists match
+    :return: The predicates of the requested restrictions, ANDed, or an empty string
+        if there is no restriction
+    """
+    predicates = []
+    if only_response_codelists:
+        predicates.append(RESPONSE_CODELIST_PREDICATE)
+    if only_ordinal_codelists:
+        predicates.append(ORDINAL_CODELIST_PREDICATE)
+    return " AND ".join(predicates)
+
 
 class CTTermAggregatedRepository:
-    generic_final_alias_clause = """
+    generic_final_alias_clause_template = """
         CALL (rel_data_attributes) {
             OPTIONAL MATCH (attributes_author: User)
             WHERE attributes_author.user_id = rel_data_attributes.author_id
@@ -62,7 +90,7 @@ class CTTermAggregatedRepository:
             term_name_value AS value_node_name,
             library.name AS library_name,
             library.is_editable AS is_library_editable,
-            ANY(cl IN codelists WHERE cl.codelist_uid IN $ts_codelist_uids) AS _is_ts_term,
+            IS_TS_TERM_EXPRESSION AS _is_ts_term,
             {
                 start_date: rel_data_attributes.start_date,
                 end_date: NULL,
@@ -116,20 +144,56 @@ class CTTermAggregatedRepository:
                 ts_props.valid_null_flavor_term_names AS valid_null_flavor_term_names
     """
 
-    def generic_alias_clause(self, package: str | None = None) -> str:
-        if package is not None:
-            has_term_where = ""
+    def generic_final_alias_clause(
+        self, package: str | None = None, codelist_restriction: str = ""
+    ) -> str:
+        """
+        The end of the alias clause, shared by the generic and the sponsor listings.
+
+        A term is a Trial Summary parameter if it is in one of the TS codelists. When the
+        codelists of the terms are restricted, they may no longer include the TS codelists,
+        so the term is looked up in them directly.
+        """
+        if not codelist_restriction:
+            is_ts_term = (
+                "ANY(cl IN codelists WHERE cl.codelist_uid IN $ts_codelist_uids)"
+            )
         else:
-            has_term_where = "WHERE rel_term.end_date IS NULL"
-        return f"""
-            DISTINCT term_root, term_attributes_root, term_attributes_value, term_name_root, term_name_value
-            ORDER BY term_name_value.name
-            WITH DISTINCT term_root, term_attributes_root, term_attributes_value, term_name_root, term_name_value, 
-            COLLECT {{
+            has_term_where = (
+                "" if package is not None else "AND ts_rel.end_date IS NULL"
+            )
+            is_ts_term = f"""EXISTS {{
+                MATCH (ts_codelist:CTCodelistRoot)-[ts_rel:HAS_TERM]->(:CTCodelistTerm)
+                  -[:HAS_TERM_ROOT]->(term_root)
+                WHERE ts_codelist.uid IN $ts_codelist_uids {has_term_where}
+            }}"""
+        return self.generic_final_alias_clause_template.replace(
+            "IS_TS_TERM_EXPRESSION", is_ts_term
+        )
+
+    @staticmethod
+    def _codelists_clause(package: str | None, codelist_restriction: str) -> str:
+        """
+        The codelists of each term, collected as `codelists`.
+
+        :param package: If provided, the codelists the term has been removed from are included,
+            as they may contain it in the package
+        :param codelist_restriction: Cypher predicate on codelist_root and codelist_name_value
+            (see create_codelist_restriction_predicate). If provided, only the codelists matching it
+            are collected
+        """
+        has_term_where = (
+            "" if package is not None else "WHERE rel_term.end_date IS NULL"
+        )
+        restriction_where = (
+            f"WHERE {codelist_restriction}" if codelist_restriction else ""
+        )
+        return f"""COLLECT {{
                 MATCH (codelist_library:Library)-[:CONTAINS_CODELIST]->(codelist_root:CTCodelistRoot)-[rel_term:HAS_TERM]->
                   (codelist_term:CTCodelistTerm)-[rel_term_root:HAS_TERM_ROOT]->(term_root) {has_term_where}
                 MATCH (codelist_name_value:CTCodelistNameValue)<-[:LATEST]-(codelist_name_root:CTCodelistNameRoot)<-[:HAS_NAME_ROOT]-
                   (codelist_root)-[:HAS_ATTRIBUTES_ROOT]->(codelist_attributes_root:CTCodelistAttributesRoot)-[:LATEST]->(codelist_attributes_value:CTCodelistAttributesValue)
+                {restriction_where}
                 RETURN {{
                     codelist_uid: codelist_root.uid,
                     codelist_name: codelist_name_value.name,
@@ -140,7 +204,24 @@ class CTTermAggregatedRepository:
                     library_name: codelist_library.name,
                     start_date: rel_term.start_date
                 }} AS codelists
-            }} AS codelists,
+            }} AS codelists"""
+
+    @staticmethod
+    def _terms_restriction_clause(codelist_restriction: str) -> str:
+        """
+        When the codelists of the terms are restricted, the terms left without any codelist
+        are not listed. It follows the WITH collecting the codelists.
+        """
+        return "WHERE size(codelists) > 0" if codelist_restriction else ""
+
+    def generic_alias_clause(
+        self, package: str | None = None, codelist_restriction: str = ""
+    ) -> str:
+        return f"""
+            DISTINCT term_root, term_attributes_root, term_attributes_value, term_name_root, term_name_value
+            ORDER BY term_name_value.name
+            WITH DISTINCT term_root, term_attributes_root, term_attributes_value, term_name_root, term_name_value, 
+            {self._codelists_clause(package, codelist_restriction)},
             COLLECT {{
                 MATCH (catalogue:CTCatalogue)-[:CONTAINS_PACKAGE]->(:CTPackage)-[:CONTAINS_CODELIST]->
                   (:CTPackageCodelist)-[:CONTAINS_TERM]-(:CTPackageTerm)-[:CONTAINS_ATTRIBUTES]-(term_attributes_value)
@@ -151,6 +232,7 @@ class CTTermAggregatedRepository:
                 RETURN DISTINCT catalogue2.name as catalogue_names
             }} AS catalogue_names,
             head([(lib)-[:CONTAINS_TERM]->(term_root) | lib]) AS library
+            {self._terms_restriction_clause(codelist_restriction)}
             CALL (term_attributes_root, term_attributes_value) {{
                     MATCH (term_attributes_root)-[hv:HAS_VERSION]->(term_attributes_value)
                     WITH hv
@@ -173,35 +255,18 @@ class CTTermAggregatedRepository:
                     WITH collect(hv) as hvs
                     RETURN last(hvs) AS rel_data_name
             }}
-            {self.generic_final_alias_clause}
+            {self.generic_final_alias_clause(package, codelist_restriction)}
         """
 
-    def sponsor_alias_clause(self, package: str | None = None) -> str:
-        if package is not None:
-            has_term_where = ""
-        else:
-            has_term_where = "WHERE rel_term.end_date IS NULL"
+    def sponsor_alias_clause(
+        self, package: str | None = None, codelist_restriction: str = ""
+    ) -> str:
         return f"""
             DISTINCT term_root, term_attributes_root, term_attributes_value, term_name_root, term_name_value, attr_v_rel, name_v_rel
             ORDER BY term_name_value.name
             WITH DISTINCT term_root, term_attributes_root, term_attributes_value, term_name_root, term_name_value,
             attr_v_rel AS rel_data_attributes, name_v_rel AS rel_data_name,
-            COLLECT {{
-                MATCH (codelist_library:Library)-[:CONTAINS_CODELIST]->(codelist_root:CTCodelistRoot)-[rel_term:HAS_TERM]->
-                  (codelist_term:CTCodelistTerm)-[rel_term_root:HAS_TERM_ROOT]->(term_root) {has_term_where}
-                MATCH (codelist_name_value:CTCodelistNameValue)<-[:LATEST]-(codelist_name_root:CTCodelistNameRoot)<-[:HAS_NAME_ROOT]-
-                  (codelist_root)-[:HAS_ATTRIBUTES_ROOT]->(codelist_attributes_root:CTCodelistAttributesRoot)-[:LATEST]->(codelist_attributes_value:CTCodelistAttributesValue)
-                RETURN {{
-                    codelist_uid: codelist_root.uid,
-                    codelist_name: codelist_name_value.name,
-                    codelist_submission_value: codelist_attributes_value.submission_value,
-                    codelist_concept_id: codelist_attributes_value.concept_id,
-                    submission_value: codelist_term.submission_value,
-                    order: rel_term.order,
-                    library_name: codelist_library.name,
-                    start_date: rel_term.start_date
-                }} AS codelists
-            }} AS codelists,
+            {self._codelists_clause(package, codelist_restriction)},
             COLLECT {{
                 MATCH (catalogue:CTCatalogue)-[:CONTAINS_PACKAGE]->(:CTPackage)-[:CONTAINS_CODELIST]->
                   (:CTPackageCodelist)-[:CONTAINS_TERM]-(:CTPackageTerm)-[:CONTAINS_ATTRIBUTES]-(term_attributes_value)
@@ -212,8 +277,8 @@ class CTTermAggregatedRepository:
                 RETURN DISTINCT catalogue2.name as catalogue_names
             }} AS catalogue_names,
             head([(lib)-[:CONTAINS_TERM]->(term_root) | lib]) AS library
-            MATCH (codelist_root)<-[:CONTAINS_CODELIST]-(codelist_library:Library)
-            {self.generic_final_alias_clause}
+            {self._terms_restriction_clause(codelist_restriction)}
+            {self.generic_final_alias_clause(package, codelist_restriction)}
         """
 
     def _create_term_aggregate_instances_from_cypher_result(
@@ -256,6 +321,12 @@ class CTTermAggregatedRepository:
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
         include_ts_parameters: bool = True,
+        term_uids: list[str] | None = None,
+        search_term: str | None = None,
+        search_fields: list[str] | None = None,
+        search_whole_words: bool = False,
+        only_response_codelists: bool = False,
+        only_ordinal_codelists: bool = False,
     ) -> tuple[list[tuple[CTTermNameAR, CTTermAttributesAR, CTTermVO]], int]:
         """
         Method runs a cypher query to fetch all data related to the CTTermName* and CTTermAttributes*.
@@ -275,6 +346,16 @@ class CTTermAggregatedRepository:
         :param filter_by:
         :param filter_operator:
         :param total_count:
+        :param term_uids: If provided, only the terms with these uids are fetched
+        :param search_term: If provided, only the terms containing it in one of the search_fields are fetched.
+            It applies in addition to the filters, whatever the filter operator
+        :param search_fields: Keys of the fields (as in the response, e.g. `name.sponsor_preferred_name`)
+            to look for search_term in. They must have been validated against the table schema
+        :param search_whole_words: If True, search_term must be found as whole words, not inside a word
+        :param only_response_codelists: If True, the codelists of each term are restricted to those
+            valid for items (response codelists, linked by HAS_VALID_CODELIST_FOR_ITEMS)
+        :param only_ordinal_codelists: If True, the codelists of each term are restricted to the ordinal ones.
+            With any restriction of the codelists, the terms left without codelist are not fetched
         :return tuple[list[tuple[CTTermNameAR, CTTermAttributesAR]], int]:
         """
         # Build match_clause
@@ -285,6 +366,12 @@ class CTTermAggregatedRepository:
             package=package,
             is_sponsor=is_sponsor,
             include_removed_terms=include_removed_terms,
+            term_uids=term_uids,
+        )
+
+        codelist_restriction = create_codelist_restriction_predicate(
+            only_response_codelists=only_response_codelists,
+            only_ordinal_codelists=only_ordinal_codelists,
         )
 
         filter_by = validate_filter_by_dict(filter_by)
@@ -294,13 +381,21 @@ class CTTermAggregatedRepository:
             or package is not None
             or codelist_name is not None
             or codelist_uid is not None
+            or term_uids is not None
+            or bool(search_term)
+            # The restricted terms cannot be counted by the count of all the terms
+            or bool(codelist_restriction)
         )
 
         # Build alias_clause
         alias_clause = (
-            self.sponsor_alias_clause(package=package)
+            self.sponsor_alias_clause(
+                package=package, codelist_restriction=codelist_restriction
+            )
             if is_sponsor
-            else self.generic_alias_clause(package=package)
+            else self.generic_alias_clause(
+                package=package, codelist_restriction=codelist_restriction
+            )
         )
 
         query = CypherQueryBuilder(
@@ -317,6 +412,14 @@ class CTTermAggregatedRepository:
             wildcard_properties_list=list_term_wildcard_properties(),
             format_filter_sort_keys=format_term_filter_sort_keys,
             return_model=CTTermNameAndAttributes,
+            search_term=search_term,
+            search_properties=[
+                format_term_filter_sort_keys(field) for field in search_fields or []
+            ],
+            search_whole_words=search_whole_words,
+            search_list_properties=[
+                format_term_filter_sort_keys(field) for field in TERM_LIST_SEARCH_FIELDS
+            ],
         )
 
         query.parameters.update(filter_query_parameters)
@@ -572,7 +675,7 @@ class CTTermAggregatedRepository:
                 }} AS codelists
 
             WITH DISTINCT [x in codelists | x.{db_property}] AS {alias}
-            WITH apoc.coll.toSet(apoc.coll.flatten(collect(DISTINCT {alias}))) AS vals
+            WITH coll.distinct(coll.flatten(collect(DISTINCT {alias}))) AS vals
             UNWIND vals as {alias}
             WITH {alias}
             """
@@ -657,6 +760,7 @@ class CTTermAggregatedRepository:
         package: str | None = None,
         is_sponsor: bool = False,
         include_removed_terms: bool = False,
+        term_uids: list[str] | None = None,
     ) -> tuple[str, dict[Any, Any]]:
         match_clause = ""
         if is_sponsor:
@@ -666,7 +770,7 @@ class CTTermAggregatedRepository:
 
             match_clause += f"""
                 MATCH (package:CTPackage)-[:EXTENDS_PACKAGE]->(parent_package:CTPackage)
-                WITH package, parent_package, datetime(toString(date(package.effective_date)) + 'T23:59:59') AS exact_datetime
+                WITH package, parent_package, datetime(s"{{date(package.effective_date)}}T23:59:59") AS exact_datetime
                 {"WHERE package.name=$package_name" if package else ""}
             """
 
@@ -772,6 +876,11 @@ class CTTermAggregatedRepository:
                 filter_query_parameters["cdisc_library_name"] = (
                     settings.cdisc_library_name
                 )
+
+        if term_uids is not None:
+            # Restrict as early as possible, before the data of each term is gathered
+            match_clause += " WITH * WHERE term_root.uid IN $term_uids "
+            filter_query_parameters["term_uids"] = term_uids
         return match_clause, filter_query_parameters
 
     def count_all(self) -> list[TermCount]:

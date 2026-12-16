@@ -164,6 +164,7 @@ def reset_release_for_reanalysis(session: StagingSession, package_date: str) -> 
         SET import.status = 'FILES_STAGED',
             import.analyzed_at = NULL,
             import.assessed_at = NULL,
+            import.assessment_skipped_count = 0,
             import.open_inconsistency_count = 0,
             import.review_snapshot_at = NULL,
             import.review_snapshot_mdr_head = NULL,
@@ -206,6 +207,7 @@ def record_staged_file(
         SET import.status = 'FILES_STAGED',
             import.analyzed_at = NULL,
             import.assessed_at = NULL,
+            import.assessment_skipped_count = 0,
             import.open_inconsistency_count = 0,
             import.review_snapshot_at = NULL,
             import.review_snapshot_mdr_head = NULL,
@@ -236,6 +238,7 @@ def get_effective_dates(session: StagingSession) -> list[dict[str, Any]]:
                import.status AS status,
                import.analyzed_at AS analyzed_at,
                import.assessed_at AS assessed_at,
+               COALESCE(import.assessment_skipped_count, 0) AS assessment_skipped_count,
                import.imported_at AS imported_at,
                COALESCE(import.open_inconsistency_count, 0) AS open_inconsistency_count,
                // Workbooks, not rows: one workbook contributes hundreds of
@@ -244,12 +247,22 @@ def get_effective_dates(session: StagingSession) -> list[dict[str, Any]]:
                    MATCH (import)-[:HAS_PAIRING]->(p:StagedPairing)
                    RETURN DISTINCT p.source_file
                } AS pairing_files,
+               // A pairing records the sheet it was read from, which is titled after
+               // its catalogue; the service turns these into catalogue names.
+               COLLECT {
+                   MATCH (import)-[:HAS_PAIRING]->(p:StagedPairing)
+                   RETURN DISTINCT p.source
+               } AS pairing_sources,
                // Catalogues, not rows and not files: a changelog upload is replaced
                // per catalogue, so that is the unit an uploader is tracking.
                COUNT {
                    MATCH (import)-[:HAS_CHANGELOG_ENTRY]->(e:ChangelogEntry)
                    RETURN DISTINCT e.catalogue
-               } AS changelog_catalogues
+               } AS changelog_catalogues,
+               COLLECT {
+                   MATCH (import)-[:HAS_CHANGELOG_ENTRY]->(e:ChangelogEntry)
+                   RETURN DISTINCT e.catalogue
+               } AS changelog_catalogue_names
         ORDER BY date(import.effective_date) DESC
         """,
     )
@@ -268,6 +281,7 @@ def find_effective_date(
                import.status AS status,
                import.analyzed_at AS analyzed_at,
                import.assessed_at AS assessed_at,
+               COALESCE(import.assessment_skipped_count, 0) AS assessment_skipped_count,
                import.imported_at AS imported_at,
                COALESCE(import.open_inconsistency_count, 0) AS open_inconsistency_count,
                // Workbooks, not rows: one workbook contributes hundreds of
@@ -276,10 +290,18 @@ def find_effective_date(
                    MATCH (import)-[:HAS_PAIRING]->(p:StagedPairing)
                    RETURN DISTINCT p.source_file
                } AS pairing_files,
+               COLLECT {
+                   MATCH (import)-[:HAS_PAIRING]->(p:StagedPairing)
+                   RETURN DISTINCT p.source
+               } AS pairing_sources,
                COUNT {
                    MATCH (import)-[:HAS_CHANGELOG_ENTRY]->(e:ChangelogEntry)
                    RETURN DISTINCT e.catalogue
-               } AS changelog_catalogues
+               } AS changelog_catalogues,
+               COLLECT {
+                   MATCH (import)-[:HAS_CHANGELOG_ENTRY]->(e:ChangelogEntry)
+                   RETURN DISTINCT e.catalogue
+               } AS changelog_catalogue_names
         """,
         parameters={"effective_date": effective_date},
     )
@@ -332,6 +354,7 @@ def set_analysis_outcome(
                import.status AS status,
                import.analyzed_at AS analyzed_at,
                import.assessed_at AS assessed_at,
+               COALESCE(import.assessment_skipped_count, 0) AS assessment_skipped_count,
                import.imported_at AS imported_at,
                import.open_inconsistency_count AS open_inconsistency_count
         """,
@@ -349,8 +372,12 @@ def set_assessment_outcome(
     effective_date: str,
     status: str,
     open_inconsistency_count: int,
+    skipped_count: int = 0,
 ) -> dict[str, Any]:
     """Stores the outcome of assessing a release's impact on sponsor-defined content.
+
+    `skipped_count` is how many concepts were left out because their staged values were
+    still provisional. Anything above zero means the assessment is partial.
 
     `analyzed_at` is deliberately left alone, and the two timestamps are then compared to
     tell whether the assessment still describes the release: analysis rewrites the settled
@@ -364,11 +391,13 @@ def set_assessment_outcome(
         MATCH (import:EffectiveDateImport {effective_date: $effective_date})
         SET import.status = $status,
             import.assessed_at = datetime(),
+            import.assessment_skipped_count = $skipped_count,
             import.open_inconsistency_count = $open_inconsistency_count
         RETURN import.effective_date AS effective_date,
                import.status AS status,
                import.analyzed_at AS analyzed_at,
                import.assessed_at AS assessed_at,
+               COALESCE(import.assessment_skipped_count, 0) AS assessment_skipped_count,
                import.imported_at AS imported_at,
                import.open_inconsistency_count AS open_inconsistency_count
         """,
@@ -376,6 +405,7 @@ def set_assessment_outcome(
             "effective_date": effective_date,
             "status": status,
             "open_inconsistency_count": open_inconsistency_count,
+            "skipped_count": skipped_count,
         },
     )
     return records[0]

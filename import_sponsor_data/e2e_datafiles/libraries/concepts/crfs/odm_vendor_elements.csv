@@ -1,2 +1,2 @@
-name,compatible_types
-ActivityInstance,ItemDef
+namespace,name,compatible_types
+OpenStudyBuilder,ActivityInstance,ItemDef

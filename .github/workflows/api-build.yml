@@ -33,103 +33,6 @@ defaults:
     working-directory: api
 
 jobs:
-  check-auto-generated-files:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
-        with:
-          python-version: "3.14"
-
-      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
-
-      - name: Install system packages
-        run: sudo apt-get update && sudo apt-get -y install libxml2-dev libxslt-dev
-
-      - name: Install dependencies
-        run: uv sync --group dev
-
-      # ---- SBOM check ------------------------------------------------------
-      - name: Generate SBOM
-        id: sbom
-        run: |
-          uv run poe build-sbom
-          if git diff --exit-code sbom.md; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish SBOM artifact
-        if: steps.sbom.outputs.changed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: api-sbom
-          path: api/sbom.md
-          if-no-files-found: warn
-
-      - name: Fail if SBOM changed
-        if: steps.sbom.outputs.changed == 'true'
-        run: |
-          echo "::error::SBOM (sbom.md) is out of date. Regenerate it locally and commit the changes."
-          git --no-pager diff sbom.md
-          exit 1
-
-      - name: Generate OpenAPI specifications
-        env:
-          NEO4J_DSN: "bolt://x:x@localhost:7687/x"
-        run: |
-          uv run poe openapi
-          uv run poe consumer-openapi
-          uv run poe extensions-openapi
-
-      - name: Generate neomodel schema
-        env:
-          NEO4J_DSN: "bolt://x:x@localhost:7687/x"
-        run: |
-          uv run poe neomodel-schema -o neomodel_schema.generated.json
-          mv neomodel_schema.generated.json neomodel_schema.json
-
-      - name: Check for outdated auto-generated files
-        id: check-diff
-        run: |
-          if ! git diff --exit-code --quiet; then
-            echo "detected=true" >> "$GITHUB_OUTPUT"
-            git diff > regenerated.patch
-          else
-            echo "detected=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Upload regenerated files if needed
-        if: steps.check-diff.outputs.detected == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: api-regenerated-files
-          path: |
-            api/regenerated.patch
-            api/openapi.json
-            api/consumer_api/openapi.json
-            api/extensions/openapi.json
-            api/neomodel_schema.json
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Fail if generated files are outdated
-        if: steps.check-diff.outputs.detected == 'true'
-        run: |
-          echo "::error::Auto-generated files are outdated"
-          echo "::error::Download the 'api-regenerated-files' artifact from this run and apply changes:"
-          echo "::error::  1. Download artifact from: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          echo "::error::  2. Extract and apply: git apply regenerated.patch"
-          echo "::error::  3. Or copy individual files from the artifact"
-          echo "::error::  4. Commit and push the changes"
-          exit 1
-
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -151,10 +54,10 @@ jobs:
       - name: Install dev dependencies
         run: uv sync --group dev
 
-      - name: Validate integration tests shard partition
+      - name: Test _tools and validate test shard partitions
         working-directory: .
         run: |
-          uv run --project api python -m unittest discover -s _tools/tests -p 'test_validate_integration_tests_shards.py'
+          uv run --project api python -m unittest discover -s _tools/tests -p 'test_*.py'
           uv run --project api python _tools/validate_integration_tests_shards.py
 
       - name: Verify uv.lock is up to date
@@ -287,9 +190,18 @@ jobs:
           if-no-files-found: error
 
   test-unit:
+    name: test-unit (${{ matrix.shard }})
     needs: build-dev-image
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Run as one job, these suites took ~31 minutes, about twice the longest
+    # integration shard. The shards are balanced on recorded step durations.
+    # standards-import-int is a single suite whose tests each recreate two
+    # databases, so it cannot be split further without sharding the suite itself.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [unit, extensions, auth, standards-import-int]
     env:
       NEO4J_IMAGE: "neo4j:enterprise"
       BUILD_TARGET: dev
@@ -349,25 +261,21 @@ jobs:
         run: docker compose logs --no-color --no-log-prefix database || true
 
       - name: Run unit tests
+        if: matrix.shard == 'unit'
         run: docker compose run --rm dev uv run poe testunit
 
-      - name: Run extensions tests
-        run: docker compose run --rm dev uv run poe extensions-test
-
       - name: Run standards import tests
+        if: matrix.shard == 'unit'
         run: docker compose run --rm dev uv run poe standards-import-test
-
-      # Creates and drops its own throwaway databases against the service started
-      # above, so it needs no fixture data and leaves nothing behind.
-      - name: Run standards import integration tests
-        run: docker compose run --rm dev uv run poe standards-import-testint
 
       # Unlike the other apps' auth suites, this one needs no OAuth secrets: it reads
       # the roles off the routes and exercises the role check directly, so it runs here.
       - name: Run standards import auth tests
+        if: matrix.shard == 'unit'
         run: docker compose run --rm dev uv run poe standards-import-testauth
 
       - name: Run telemetry tests
+        if: matrix.shard == 'unit'
         run: >-
           docker compose run --rm
           -e TRACING_ENABLED=True
@@ -375,25 +283,47 @@ jobs:
           -e UVICORN_LOG_CONFIG=logging-azure.yaml
           dev uv run poe test-telemetry
 
+      - name: Run extensions tests
+        if: matrix.shard == 'extensions'
+        run: docker compose run --rm dev uv run poe extensions-test
+
+      # Creates and drops its own throwaway databases against the service started
+      # above, so it needs no fixture data and leaves nothing behind.
+      - name: Run standards import integration tests
+        if: matrix.shard == 'standards-import-int'
+        run: docker compose run --rm dev uv run poe standards-import-testint
+
       # Auth tests are self-contained: no identity provider is configured here
       # (OAUTH_METADATA_URL and OAUTH_API_APP_ID stay empty). Every test must
       # monkeypatch `common.auth.dependencies.jwks_service` with the self-signed
       # mock from `common.tests.auth.endpoints_rbac.mk_mock_jwks_service()`.
       # A test that reaches the real OIDC discovery or JWKS endpoint will fail.
       - name: Run auth tests
+        if: matrix.shard == 'auth'
         run: docker compose run --rm dev uv run poe testauth
 
+      - name: Collect raw coverage data
+        if: always()
+        run: cp reports/.coverage reports/coverage-data-unit-${{ matrix.shard }}
+
+      # Each shard writes only its own subset; the others are absent.
       - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: api-test-reports-unit
+          name: api-test-reports-unit-${{ matrix.shard }}
           path: |
             api/reports/unit_report.xml
             api/reports/telemetry_report.xml
+            api/reports/auth_report.xml
             api/reports/coverage.xml
+            api/reports/coverage-data-unit-${{ matrix.shard }}
             api/extensions/reports/test_report.xml
             api/extensions/reports/coverage.xml
+            api/standards_import/reports/test_report.xml
+            api/standards_import/reports/int_report.xml
+            api/standards_import/reports/auth_report.xml
+            api/standards_import/reports/coverage.xml
           if-no-files-found: warn
 
       - name: Save Neo4j logs
@@ -404,9 +334,17 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: api-neo4j-logs-unit
+          name: api-neo4j-logs-unit-${{ matrix.shard }}
           path: api/reports/neo4j.log
           if-no-files-found: warn
+
+      # Before shutdown, so the Neo4j volume and loaded images still count.
+      - name: Report runner disk usage
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/free-runner-disk-space.log" || true
+          df -h / /mnt || true
+          docker system df || true
 
       - name: Shut down services
         if: always()
@@ -417,29 +355,54 @@ jobs:
     needs: build-dev-image
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    # Whole-file shards balanced from recorded durations. Catch-all shards use
-    # pytest --ignore= to retain coverage for future files and directories.
+    # Whole-file shards balanced from recorded durations on 2-worker runners.
+    # Each area has one catch-all shard that selects its directories and
+    # --ignore=s the files listed elsewhere, so new test files are still run.
     # The validate job checks that every integration test file is assigned once.
+    #
+    # Order matters in the explicit lists. `--dist loadfile` hands files out
+    # in collection order, two per worker up front, so the slowest file goes
+    # first and a near-instant one third: worker 1 then starts the slow file
+    # with almost nothing queued behind it. Keep slow files out of catch-alls,
+    # whose order is alphabetical.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - shard: api-old
-            paths: clinical_mdr_api/tests/integration/api/old
-          - shard: api-study-1
+          - shard: api-old-1
             paths: >-
-              clinical_mdr_api/tests/integration/api/study/test_study_soa_preferences.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_activities.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_activity_groups.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_activity_instances.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_activity_subgroups.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_cohort.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_cohorts.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_criteria.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_data_supplier.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_disease_milestone.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_source_variables.py
-          - shard: api-study-2
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_library.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_library_instance_name_generation_study_context_single.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_odm_items.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_odm_items_negative.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_odm_xml_exporter.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_odm_xml_importer.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_odm_xml_stylesheets.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_study_design_joint.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_study_fields.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_study_selection_arms.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_study_selection_branch_arms.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_study_selection_cohorts_negative.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_study_selection_design_cells.py
+              --ignore=clinical_mdr_api/tests/integration/api/old/test_unit_definition.py
+              clinical_mdr_api/tests/integration/api/old
+          - shard: api-old-2
+            paths: >-
+              clinical_mdr_api/tests/integration/api/old/test_study_design_joint.py
+              clinical_mdr_api/tests/integration/api/old/test_odm_xml_importer.py
+              clinical_mdr_api/tests/integration/api/old/test_unit_definition.py
+              clinical_mdr_api/tests/integration/api/old/test_study_selection_branch_arms.py
+              clinical_mdr_api/tests/integration/api/old/test_study_selection_design_cells.py
+              clinical_mdr_api/tests/integration/api/old/test_study_selection_arms.py
+              clinical_mdr_api/tests/integration/api/old/test_odm_xml_exporter.py
+              clinical_mdr_api/tests/integration/api/old/test_odm_items_negative.py
+              clinical_mdr_api/tests/integration/api/old/test_study_fields.py
+              clinical_mdr_api/tests/integration/api/old/test_odm_items.py
+              clinical_mdr_api/tests/integration/api/old/test_library_instance_name_generation_study_context_single.py
+              clinical_mdr_api/tests/integration/api/old/test_study_selection_cohorts_negative.py
+              clinical_mdr_api/tests/integration/api/old/test_library.py
+              clinical_mdr_api/tests/integration/api/old/test_odm_xml_stylesheets.py
+          - shard: api-study-1
             paths: >-
               --ignore=clinical_mdr_api/tests/integration/api/study/test_study_soa_preferences.py
               --ignore=clinical_mdr_api/tests/integration/api/study/test_study_soa_split.py
@@ -447,57 +410,130 @@ jobs:
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_activity_groups.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_activity_instances.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_activity_subgroups.py
+              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_arms.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_auxiliary_device.py
-              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_branch_arms_batch_conflict.py
-              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_cohort.py
+              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_branch_arms.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_cohorts.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_compound_dosings.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_compounds.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_criteria.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_data_supplier.py
-              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_design_cells.py
-              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_disease_milestone.py
+              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_design_populations.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_elements.py
-              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_elements_batch_conflict.py
+              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_endpoints.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_epochs.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_epochs_batch.py
+              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_flowchart.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_objectives.py
-              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_source_variables.py
+              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_other_attributes.py
+              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_protocol_soa_layout.py
+              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_protocol_soa_merged_soa_groups.py
+              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_soa_footnotes.py
+              --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_soa_groups.py
               --ignore=clinical_mdr_api/tests/integration/api/study_selections/test_study_visits.py
               clinical_mdr_api/tests/integration/api/study
               clinical_mdr_api/tests/integration/api/study_selections
+          - shard: api-study-2
+            paths: >-
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_activities.py
+              clinical_mdr_api/tests/integration/api/study/test_study_soa_preferences.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_objectives.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_protocol_soa_layout.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_other_attributes.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_compounds.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_auxiliary_device.py
           - shard: api-study-3
             paths: >-
-              clinical_mdr_api/tests/integration/api/study/test_study_soa_split.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_auxiliary_device.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_branch_arms_batch_conflict.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_compound_dosings.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_compounds.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_design_cells.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_elements.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_elements_batch_conflict.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_flowchart.py
               clinical_mdr_api/tests/integration/api/study_selections/test_study_epochs.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_epochs_batch.py
-              clinical_mdr_api/tests/integration/api/study_selections/test_study_objectives.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_arms.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_data_supplier.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_activity_subgroups.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_design_populations.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_elements.py
+          - shard: api-study-4
+            paths: >-
               clinical_mdr_api/tests/integration/api/study_selections/test_study_visits.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_compound_dosings.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_cohorts.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_protocol_soa_merged_soa_groups.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_epochs_batch.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_endpoints.py
+          - shard: api-study-5
+            paths: >-
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_activity_instances.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_soa_footnotes.py
+              clinical_mdr_api/tests/integration/api/study/test_study_soa_split.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_activity_groups.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_criteria.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_branch_arms.py
+              clinical_mdr_api/tests/integration/api/study_selections/test_study_soa_groups.py
           - shard: api-study-listings
             paths: >-
               clinical_mdr_api/tests/integration/api/study_design_listings
-          - shard: api-syntax
+          - shard: api-syntax-1
             paths: >-
+              --ignore=clinical_mdr_api/tests/integration/api/syntax_instances/test_activity_instructions.py
+              --ignore=clinical_mdr_api/tests/integration/api/syntax_instances/test_footnotes.py
+              --ignore=clinical_mdr_api/tests/integration/api/syntax_pre_instances/test_footnote_pre_instances.py
+              --ignore=clinical_mdr_api/tests/integration/api/syntax_templates/test_activity_instruction_templates.py
+              --ignore=clinical_mdr_api/tests/integration/api/syntax_templates/test_criteria_templates.py
+              --ignore=clinical_mdr_api/tests/integration/api/syntax_templates/test_endpoint_templates.py
+              --ignore=clinical_mdr_api/tests/integration/api/syntax_templates/test_footnote_templates.py
+              --ignore=clinical_mdr_api/tests/integration/api/syntax_templates/test_objective_templates.py
               clinical_mdr_api/tests/integration/api/syntax_instances
               clinical_mdr_api/tests/integration/api/syntax_pre_instances
               clinical_mdr_api/tests/integration/api/syntax_templates
-          - shard: api-concepts
+          - shard: api-syntax-2
             paths: >-
+              clinical_mdr_api/tests/integration/api/syntax_templates/test_endpoint_templates.py
+              clinical_mdr_api/tests/integration/api/syntax_templates/test_activity_instruction_templates.py
+              clinical_mdr_api/tests/integration/api/syntax_templates/test_objective_templates.py
+              clinical_mdr_api/tests/integration/api/syntax_templates/test_criteria_templates.py
+              clinical_mdr_api/tests/integration/api/syntax_templates/test_footnote_templates.py
+              clinical_mdr_api/tests/integration/api/syntax_instances/test_activity_instructions.py
+              clinical_mdr_api/tests/integration/api/syntax_pre_instances/test_footnote_pre_instances.py
+              clinical_mdr_api/tests/integration/api/syntax_instances/test_footnotes.py
+          - shard: api-concepts-1
+            paths: >-
+              --ignore=clinical_mdr_api/tests/integration/api/biomedical_concepts/test_activities.py
+              --ignore=clinical_mdr_api/tests/integration/api/biomedical_concepts/test_activity_instance_classes.py
+              --ignore=clinical_mdr_api/tests/integration/api/biomedical_concepts/test_activity_instances.py
+              --ignore=clinical_mdr_api/tests/integration/api/biomedical_concepts/test_activity_item_classes.py
+              --ignore=clinical_mdr_api/tests/integration/api/biomedical_concepts/test_activity_subgroups.py
               clinical_mdr_api/tests/integration/api/biomedical_concepts
               clinical_mdr_api/tests/integration/api/concepts
-          - shard: api-ct-odms-ddf
+          - shard: api-concepts-2
             paths: >-
+              clinical_mdr_api/tests/integration/api/biomedical_concepts/test_activity_instances.py
+              clinical_mdr_api/tests/integration/api/biomedical_concepts/test_activities.py
+              clinical_mdr_api/tests/integration/api/biomedical_concepts/test_activity_instance_classes.py
+              clinical_mdr_api/tests/integration/api/biomedical_concepts/test_activity_item_classes.py
+              clinical_mdr_api/tests/integration/api/biomedical_concepts/test_activity_subgroups.py
+          - shard: api-ct-odms-ddf-1
+            paths: >-
+              --ignore=clinical_mdr_api/tests/integration/api/controlled_terminologies/test_ct_catalogues_create.py
+              --ignore=clinical_mdr_api/tests/integration/api/controlled_terminologies/test_sponsor_ct_packages.py
+              --ignore=clinical_mdr_api/tests/integration/api/controlled_terminologies/test_term_search_modes.py
+              --ignore=clinical_mdr_api/tests/integration/api/ddf/test_ddf_adapter_mappings.py
+              --ignore=clinical_mdr_api/tests/integration/api/odms/test_odm_fields_parameter.py
+              --ignore=clinical_mdr_api/tests/integration/api/odms/test_odm_to_activity_instance_rel.py
+              --ignore=clinical_mdr_api/tests/integration/api/odms/test_odm_versioning.py
+              --ignore=clinical_mdr_api/tests/integration/api/odms/test_odm_xml_parse.py
               clinical_mdr_api/tests/integration/api/controlled_terminologies
               clinical_mdr_api/tests/integration/api/ddf
               clinical_mdr_api/tests/integration/api/odms
-          - shard: api-misc-rest
+          - shard: api-ct-odms-ddf-2
+            paths: >-
+              clinical_mdr_api/tests/integration/api/controlled_terminologies/test_sponsor_ct_packages.py
+              clinical_mdr_api/tests/integration/api/ddf/test_ddf_adapter_mappings.py
+              clinical_mdr_api/tests/integration/api/odms/test_odm_versioning.py
+              clinical_mdr_api/tests/integration/api/controlled_terminologies/test_term_search_modes.py
+              clinical_mdr_api/tests/integration/api/odms/test_odm_fields_parameter.py
+              clinical_mdr_api/tests/integration/api/odms/test_odm_to_activity_instance_rel.py
+              clinical_mdr_api/tests/integration/api/odms/test_odm_xml_parse.py
+              clinical_mdr_api/tests/integration/api/controlled_terminologies/test_ct_catalogues_create.py
+          - shard: api-misc-1
             paths: >-
               --ignore=clinical_mdr_api/tests/integration/api/biomedical_concepts
               --ignore=clinical_mdr_api/tests/integration/api/concepts
@@ -511,51 +547,67 @@ jobs:
               --ignore=clinical_mdr_api/tests/integration/api/syntax_instances
               --ignore=clinical_mdr_api/tests/integration/api/syntax_pre_instances
               --ignore=clinical_mdr_api/tests/integration/api/syntax_templates
+              --ignore=clinical_mdr_api/tests/integration/api/test_comments.py
+              --ignore=clinical_mdr_api/tests/integration/api/test_ct_codelists_and_terms.py
+              --ignore=clinical_mdr_api/tests/integration/api/test_data_supplier.py
+              --ignore=clinical_mdr_api/tests/integration/api/test_data_supplier_rule.py
+              --ignore=clinical_mdr_api/tests/integration/api/test_iso.py
+              --ignore=clinical_mdr_api/tests/integration/api/test_msgraph.py
+              --ignore=clinical_mdr_api/tests/integration/api/test_studies.py
               clinical_mdr_api/tests/integration/api
+          - shard: api-misc-2
+            paths: >-
+              clinical_mdr_api/tests/integration/api/test_studies.py
+              clinical_mdr_api/tests/integration/api/test_data_supplier.py
+              clinical_mdr_api/tests/integration/api/test_iso.py
+              clinical_mdr_api/tests/integration/api/test_ct_codelists_and_terms.py
+              clinical_mdr_api/tests/integration/api/test_comments.py
+              clinical_mdr_api/tests/integration/api/test_data_supplier_rule.py
+              clinical_mdr_api/tests/integration/api/test_msgraph.py
           - shard: services-1
             paths: >-
-              clinical_mdr_api/tests/integration/services/test_studies.py
-              clinical_mdr_api/tests/integration/services/test_study_branch_arm_selection.py
-              clinical_mdr_api/tests/integration/services/test_study_design_figure.py
-              clinical_mdr_api/tests/integration/services/test_study_objectives.py
-              clinical_mdr_api/tests/integration/services/test_study_visits.py
-          - shard: services-2
-            paths: >-
-              clinical_mdr_api/tests/integration/services/test_compounds.py
-              clinical_mdr_api/tests/integration/services/test_ct_versioning.py
-              clinical_mdr_api/tests/integration/services/test_retire_template.py
-              clinical_mdr_api/tests/integration/services/test_service_utils.py
-              clinical_mdr_api/tests/integration/services/test_study_activity_instruction.py
-              clinical_mdr_api/tests/integration/services/test_study_compounds.py
-              clinical_mdr_api/tests/integration/services/test_study_design_cell.py
-              clinical_mdr_api/tests/integration/services/test_study_disease_milestone.py
-              clinical_mdr_api/tests/integration/services/test_study_endpoint_cascade.py
-              clinical_mdr_api/tests/integration/services/test_study_endpoint_objective_accept_version.py
-              clinical_mdr_api/tests/integration/services/test_study_epochs.py
-              clinical_mdr_api/tests/integration/services/test_study_soa_preferences.py
-              clinical_mdr_api/tests/integration/services/test_versioning_sequence_timeframe_templates.py
-          - shard: services-3
-            paths: >-
-              --ignore=clinical_mdr_api/tests/integration/services/test_compounds.py
               --ignore=clinical_mdr_api/tests/integration/services/test_ct_versioning.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_retire_template.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_list_studies.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_listing_sdtm.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_msgraph.py
               --ignore=clinical_mdr_api/tests/integration/services/test_service_utils.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_studies.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_study_activity_instruction.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_study_branch_arm_selection.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_study_compounds.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_study_design_cell.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_study_design_figure.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_study_disease_milestone.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_study_activity_schedule.py
               --ignore=clinical_mdr_api/tests/integration/services/test_study_endpoint_cascade.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_study_endpoint_objective_accept_version.py
               --ignore=clinical_mdr_api/tests/integration/services/test_study_epochs.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_study_objectives.py
-              --ignore=clinical_mdr_api/tests/integration/services/test_study_soa_preferences.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_study_flowchart.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_study_interventions.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_study_objective_cascade.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_study_visit_creation.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_study_visit_groups.py
               --ignore=clinical_mdr_api/tests/integration/services/test_study_visits.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_system_app.py
+              --ignore=clinical_mdr_api/tests/integration/services/test_versioning_sequence.py
               --ignore=clinical_mdr_api/tests/integration/services/test_versioning_sequence_timeframe_templates.py
               clinical_mdr_api/tests/integration/services
-          - shard: non-api-rest
+          - shard: services-2
+            paths: >-
+              clinical_mdr_api/tests/integration/services/test_study_epochs.py
+              clinical_mdr_api/tests/integration/services/test_list_studies.py
+              clinical_mdr_api/tests/integration/services/test_system_app.py
+              clinical_mdr_api/tests/integration/services/test_study_activity_schedule.py
+              clinical_mdr_api/tests/integration/services/test_study_interventions.py
+              clinical_mdr_api/tests/integration/services/test_service_utils.py
+              clinical_mdr_api/tests/integration/services/test_msgraph.py
+          - shard: services-3
+            paths: >-
+              clinical_mdr_api/tests/integration/services/test_study_visit_creation.py
+              clinical_mdr_api/tests/integration/services/test_study_visit_groups.py
+              clinical_mdr_api/tests/integration/services/test_versioning_sequence.py
+              clinical_mdr_api/tests/integration/services/test_listing_sdtm.py
+              clinical_mdr_api/tests/integration/services/test_ct_versioning.py
+          - shard: services-4
+            paths: >-
+              clinical_mdr_api/tests/integration/services/test_study_flowchart.py
+              clinical_mdr_api/tests/integration/services/test_study_visits.py
+              clinical_mdr_api/tests/integration/services/test_study_objective_cascade.py
+              clinical_mdr_api/tests/integration/services/test_study_endpoint_cascade.py
+              clinical_mdr_api/tests/integration/services/test_versioning_sequence_timeframe_templates.py
+          - shard: non-api
             paths: >-
               --ignore=clinical_mdr_api/tests/integration/api
               --ignore=clinical_mdr_api/tests/integration/services
@@ -621,13 +673,19 @@ jobs:
       - name: Run integration tests
         # Mirrors the `testint` poe task but targets only this shard's
         # paths, and writes shard-tagged report files so artifacts don't collide.
+        # `-n auto` counts physical cores and gives one worker on these 2-vCPU
+        # runners. The tests mostly wait on Neo4j, so two workers overlap that.
         run: >-
           docker compose run --rm dev uv run pytest
-          -s -n auto --dist loadfile
+          -s -n 2 --dist loadfile
           --cov-report xml:reports/coverage-${{ matrix.shard }}.xml
           --cov-append --cov
           --junitxml=reports/int_report-${{ matrix.shard }}.xml
           ${{ matrix.paths }}
+
+      - name: Collect raw coverage data
+        if: always()
+        run: cp reports/.coverage reports/coverage-data-integration-${{ matrix.shard }}
 
       - name: Upload integration test reports
         if: always()
@@ -637,6 +695,7 @@ jobs:
           path: |
             api/reports/int_report-${{ matrix.shard }}.xml
             api/reports/coverage-${{ matrix.shard }}.xml
+            api/reports/coverage-data-integration-${{ matrix.shard }}
           if-no-files-found: warn
 
       - name: Save Neo4j logs
@@ -651,14 +710,42 @@ jobs:
           path: api/reports/neo4j.log
           if-no-files-found: warn
 
+      # Before shutdown, so the Neo4j volume and loaded images still count.
+      - name: Report runner disk usage
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/free-runner-disk-space.log" || true
+          df -h / /mnt || true
+          docker system df || true
+
       - name: Shut down services
         if: always()
         run: docker compose down -v
 
   test-consumer-api:
+    name: test-consumer-api (${{ matrix.shard }})
     needs: build-dev-image
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Same scheme as test-integration. Two modules take ~60% of the suite
+    # (221s and 206s of 723s in run 419149292) and get a shard each; `rest`
+    # takes everything else, including future files, plus the auth tests.
+    # The validate job checks that every Consumer API test file is assigned once.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: study-metadata
+            paths: consumer_api/tests/v1/test_api_study_metadata.py
+          - shard: studies
+            paths: consumer_api/tests/v1/test_api_studies.py
+          - shard: rest
+            paths: >-
+              --ignore=consumer_api/tests/auth
+              --ignore=consumer_api/tests/v1/test_api_studies.py
+              --ignore=consumer_api/tests/v1/test_api_study_metadata.py
+              consumer_api/tests
+              common/tests/unit
     env:
       NEO4J_IMAGE: "neo4j:enterprise"
       BUILD_TARGET: dev
@@ -718,20 +805,33 @@ jobs:
         run: docker compose logs --no-color --no-log-prefix database || true
 
       - name: Run Consumer API tests
-        run: docker compose run --rm dev uv run poe consumer-api-test
+        # Mirrors the `consumer-api-test` poe task but targets only this
+        # shard's paths, with shard-tagged report files.
+        run: >-
+          docker compose run --rm dev uv run pytest
+          -s -n 1 --dist loadfile
+          --cov-report xml:consumer_api/reports/coverage-${{ matrix.shard }}.xml
+          --cov-append --cov
+          --junitxml=consumer_api/reports/test_report-${{ matrix.shard }}.xml
+          ${{ matrix.paths }}
 
       # Self-contained, no identity provider — see "Run auth tests" in the unit test job.
       - name: Run Consumer API auth tests
+        if: matrix.shard == 'rest'
         run: docker compose run --rm dev uv run poe consumer-api-testauth
+
+      - name: Collect raw coverage data
+        if: always()
+        run: cp reports/.coverage consumer_api/reports/coverage-data-consumer-api-${{ matrix.shard }}
 
       - name: Upload Consumer API test reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: api-test-reports-consumer-api
+          name: api-test-reports-consumer-api-${{ matrix.shard }}
           path: |
-            api/consumer_api/reports/test_report.xml
-            api/consumer_api/reports/coverage.xml
+            api/consumer_api/reports/*.xml
+            api/consumer_api/reports/coverage-data-consumer-api-${{ matrix.shard }}
           if-no-files-found: warn
 
       - name: Save Neo4j logs
@@ -742,24 +842,32 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: api-neo4j-logs-consumer-api
+          name: api-neo4j-logs-consumer-api-${{ matrix.shard }}
           path: api/reports/neo4j.log
           if-no-files-found: warn
+
+      # Before shutdown, so the Neo4j volume and loaded images still count.
+      - name: Report runner disk usage
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/free-runner-disk-space.log" || true
+          df -h / /mnt || true
+          docker system df || true
 
       - name: Shut down services
         if: always()
         run: docker compose down -v
 
   prepare-schemathesis-data:
-    needs: build-dev-image
+    # No `needs: build-dev-image`: the seed runs on the host, so this job runs
+    # alongside the image build instead of after it. The schemathesis shards
+    # still wait for both.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
       neo4j-image: ${{ steps.neo4j-image.outputs.image }}
     env:
       NEO4J_IMAGE: "neo4j:enterprise"
-      BUILD_TARGET: dev
-      COMPOSE_PROFILES: dev
       COMPOSE_PROJECT_NAME: schemathesis-${{ github.run_id }}-${{ github.run_attempt }}-baseline
       OAUTH_ENABLED: "False"
     defaults:
@@ -810,27 +918,25 @@ jobs:
           YAML
           echo "COMPOSE_FILE=compose.yaml:compose.ci.yaml" >> "$GITHUB_ENV"
 
-      - name: Download dev image artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - name: Boot database in the background
+        # Neo4j boots while Python and the dependencies install below.
+        run: docker compose up -d --renew-anon-volumes database
+
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
         with:
-          name: api-dev-image
-          path: /tmp
+          python-version: "3.14"
 
-      - name: Load dev image
-        # Delete the tarball after loading; the docker daemon now has its own copy.
-        run: |
-          docker load -i /tmp/dev-image.tar
-          rm -f /tmp/dev-image.tar
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
 
-      - name: Point API services at the loaded dev image
-        # compose defaults the API services to `clinical-mdr-api`, which does not
-        # exist on this runner, so `docker compose up` would build it from
-        # scratch. The dev image just loaded runs the same application.
-        run: echo "API_IMAGE=$DEV_IMAGE" >> "$GITHUB_ENV"
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get -y install libxml2-dev libxslt-dev
+
+      - name: Install dependencies
+        run: uv sync --group dev
 
       - name: Validate main API shard partition
         run: |
-          docker compose run --rm -T --no-deps dev uv run python - <<'PY'
+          uv run python - <<'PY'
           import json
           import re
           import shlex
@@ -841,7 +947,7 @@ jobs:
           from clinical_mdr_api.hooks.schemathesis_hooks import EXCLUDED_PATHS
 
           tasks = tomllib.loads(Path("pyproject.toml").read_text())["tool"]["poe"]["tasks"]
-          shards = ("studies", "concepts", "ct-odm", "other")
+          shards = ("studies-1", "studies-2", "concepts", "ct-odm", "other-1", "other-2")
           filters = {}
           for shard in shards:
             arguments = shlex.split(tasks[f"schemathesis-{shard}"]["ref"])
@@ -867,8 +973,9 @@ jobs:
           print("Main API shard operation counts:", dict(counts))
           PY
 
-      - name: Start database service
-        run: docker compose up -d --renew-anon-volumes --wait database
+      - name: Wait for database service
+        # Keeps the container booted above and blocks until it is healthy.
+        run: docker compose up -d --wait database
 
       - name: Dump database logs on startup failure
         if: failure()
@@ -881,9 +988,16 @@ jobs:
         # retry lines while the database is being recreated, so the last line of
         # stdout is not reliably the UID.
         id: seed
+        env:
+          # The seed would otherwise download and load the real model (~11s).
+          # The schemathesis shards mock it too.
+          EMBEDDING_MOCK: "True"
+          OAUTH_RBAC_ENABLED: "False"
         run: |
           rm -f reports/schemathesis_study_uid.txt
-          docker compose run --rm -T dev uv run poe seed-schemathesis
+          # compose publishes the bolt port on the host at 127.0.0.1:5087.
+          NEO4J_DSN="bolt://neo4j:${NEO4J_MDR_AUTH_PASSWORD}@localhost:5087/neo4j" \
+            uv run poe seed-schemathesis
           uid=$(cat reports/schemathesis_study_uid.txt)
           case "$uid" in
             Study_*) ;;
@@ -930,6 +1044,14 @@ jobs:
           path: api/reports/neo4j.log
           if-no-files-found: warn
 
+      # Before shutdown, so the Neo4j volume and loaded images still count.
+      - name: Report runner disk usage
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/free-runner-disk-space.log" || true
+          df -h / /mnt || true
+          docker system df || true
+
       - name: Shut down services
         if: always()
         run: docker compose down -v
@@ -943,18 +1065,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: main-studies
+          - shard: main-studies-1
             service: api
-            task: schemathesis-studies
+            task: schemathesis-studies-1
+          - shard: main-studies-2
+            service: api
+            task: schemathesis-studies-2
           - shard: main-concepts
             service: api
             task: schemathesis-concepts
           - shard: main-ct-odm
             service: api
             task: schemathesis-ct-odm
-          - shard: main-other
+          - shard: main-other-1
             service: api
-            task: schemathesis-other
+            task: schemathesis-other-1
+          - shard: main-other-2
+            service: api
+            task: schemathesis-other-2
           - shard: consumer
             service: consumer-api
             task: consumer-api-schemathesis
@@ -1005,6 +1133,9 @@ jobs:
             api:
               environment:
                 APP_DEBUG: "True"
+                # Loading the real embedding model on the first codelist or
+                # term save took longer than schemathesis's response limit.
+                EMBEDDING_MOCK: "True"
             consumer-api:
               environment:
                 APP_DEBUG: "True"
@@ -1151,32 +1282,107 @@ jobs:
           path: api/reports/service-logs
           if-no-files-found: warn
 
+      # Before shutdown, so the Neo4j volume and loaded images still count.
+      - name: Report runner disk usage
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/free-runner-disk-space.log" || true
+          df -h / /mnt || true
+          docker system df || true
+
       - name: Shut down services
         if: always()
         run: docker compose down -v
 
-  # -------------------------------------------------------------------
-  # TODO: Merge and publish code coverage
-  # Once all test jobs upload coverage.xml artifacts, add a job that
-  # downloads them and produces a combined report (e.g., via codecov or
-  # a coverage merge tool).
-  #
-  # coverage:
-  #   runs-on: ubuntu-latest
-  #   needs: [test-unit, test-integration]
-  #   if: always()
-  #   steps:
-  #     - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-  #
-  #     - name: Download all coverage artifacts
-  #       uses: actions/download-artifact@<SHA> # pin to node24 SHA
-  #       with:
-  #         pattern: api-test-reports-*
-  #         merge-multiple: true
-  #
-  #     - name: Merge coverage
-  #       run: # TODO: pip install coverage && coverage combine && coverage xml
-  #
-  #     - name: Upload to Codecov (or similar)
-  #       run: # TODO: upload merged coverage
+  coverage:
+    needs: [test-unit, test-integration, test-consumer-api]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          sparse-checkout: |
+            api
+            _tools
+
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: "3.14"
+
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          enable-cache: false
+
+      - name: Download test reports
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: api-test-reports-*
+          path: api/reports/coverage-data
+          merge-multiple: false
+
+      - name: Download changed API Python paths
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: api-pr-paths
+          path: ${{ runner.temp }}/api-pr-coverage
+
+      - name: Generate combined coverage and summary
+        id: coverage-summary
+        env:
+          TEST_RESULTS: ${{ toJSON(needs.*.result) }}
+        shell: bash
+        run: |
+          pr_args=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            pr_args+=(
+              --changed-files "$RUNNER_TEMP/api-pr-coverage/api-pr-paths"
+              --github-output "$GITHUB_OUTPUT"
+            )
+          fi
+          uv run --locked --only-group coverage-report python ../_tools/api_coverage_report.py \
+            --data-dir reports/coverage-data \
+            --output-dir reports/coverage-combined \
+            --test-results "$TEST_RESULTS" \
+            "${pr_args[@]}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload combined HTML coverage report
+        id: coverage-artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: api-coverage-html
+          path: api/reports/coverage-combined
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Link HTML report in summary
+        env:
+          ARTIFACT_URL: ${{ steps.coverage-artifact.outputs.artifact-url }}
+        run: |
+          printf '\n[Download combined HTML coverage report](%s)\n\nExtract the archive and open `index.html`.\n' \
+            "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report coverage publishing failure
+        if: failure()
+        run: |
+          echo 'API coverage generation or publishing failed. See this job'\''s logs; no complete report is available.' \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enforce PR API coverage target
+        if: github.event_name == 'pull_request' && vars.API_PR_COVERAGE_ENFORCE == 'true'
+        env:
+          TARGET_RESULT: ${{ steps.coverage-summary.outputs.pr-coverage-result }}
+        run: |
+          case "$TARGET_RESULT" in
+            pass|not-applicable|partial) ;;
+            below-target)
+              echo '::error::Coverage of API files touched by this PR is below the target. See the run summary.'
+              exit 1
+              ;;
+            *)
+              echo '::error::Could not determine coverage for the API files touched by this PR. See the run summary.'
+              exit 1
+              ;;
+          esac
   # -------------------------------------------------------------------

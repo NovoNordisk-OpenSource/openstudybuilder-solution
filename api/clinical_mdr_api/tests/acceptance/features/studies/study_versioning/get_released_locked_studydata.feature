@@ -1,4 +1,4 @@
-@REQ_ID:1741028
+@REQ_ID:novo-osb-urs-status-versioning-study-definition
 Feature: Get released or locked study definition data from OpenStudyBuilder API
 
     Background: Test user must be able to call the OpenStudyBuilder API and test data exist

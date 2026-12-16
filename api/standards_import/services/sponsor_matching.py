@@ -174,11 +174,21 @@ def describe_match(match: Match) -> str:
     reopen rather than quietly stand when the sponsor edits the value it was about.
     """
 
+    # Said only where it differs: for an exact collision the sponsor's value is the
+    # CDISC one, and repeating it is noise. For the other tiers it is the whole
+    # explanation — `Adipose Tissue Volume` against `ADIPOSE_TISSUE_VOLUME` is not
+    # self-evidently a collision until the second half is on screen.
+    sponsor_clause = (
+        ""
+        if match["tier"] is MatchTier.EXACT
+        else f" (sponsor value: {match['sponsor_value']!r})"
+    )
     return (
         f"{match['tier'].value}"
         f":{match['sponsor_uid'] or '-'}"
         f":this release introduces a CDISC-Sponsor duplicate "
         f"on {FIELD_LABELS[match['sponsor_field']]} {match['cdisc_value']!r}"
+        f"{sponsor_clause}"
     )
 
 

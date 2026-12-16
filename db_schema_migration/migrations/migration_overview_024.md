@@ -47,6 +47,42 @@ N/A
 - HAS_CODELIST
 
 
+### 2a. Move "Created by Library Importer" codelists to the CRF CT Catalogue
+-------------------------------------
+#### Change description
+- Creates the `CRF CT` catalogue in the `Sponsor` library when it does not exist
+  (fails before changing anything when the `Sponsor` library does not exist).
+- For each codelist in the `SDTM CT` catalogue whose latest `CTCodelistAttributesValue` has
+  `definition = "Created by Library Importer"`:
+  - Removed relationship to the codelist from the `SDTM CT` catalogue
+  - Added relationship to the codelist from the `CRF CT` catalogue
+- Idempotent: nothing matches once moved.
+- Note: comment that one out if not interested by `CRF CT` catalogue
+#### Nodes affected
+- `CTCatalogue` (created if missing)
+#### Relationships affected
+- HAS_CODELIST
+- CONTAINS_CATALOGUE (when the catalogue is created)
+
+
+### 2b. Move listed codelists to the OSB CT Catalogue
+-------------------------------------
+#### Change description
+- Creates the `OSB CT` catalogue in the `Sponsor` library when it does not exist
+  (fails before changing anything when the `Sponsor` library does not exist).
+- For each codelist in the `SDTM CT` catalogue whose latest `CTCodelistAttributesValue` has
+  a `submission_value` in a hardcoded list (see `OSB_CT_CODELIST_SUBMISSION_VALUES` in
+  [migration_024.py](migration_024.py)):
+  - Removed relationship to the codelist from the `SDTM CT` catalogue
+  - Added relationship to the codelist from the `OSB CT` catalogue
+- Idempotent: nothing matches once moved.
+#### Nodes affected
+- `CTCatalogue` (created if missing)
+#### Relationships affected
+- HAS_CODELIST
+- CONTAINS_CATALOGUE (when the catalogue is created)
+
+
 ### 3. Move is_ordinal and codelist_type from CTCodelistAttributesValue to CTCodelistNameValue
 -------------------------------------
 #### Change description
@@ -422,9 +458,33 @@ After all relationships are in place, the `datatype` property is removed from ev
   this migration can render existing study versions from them. It is marked with `LEGACY-SOA-SNAPSHOT (242942)`;
   remove it in the next release: `grep -rn LEGACY-SOA-SNAPSHOT api/ verifications/`.
 
+### 16. Add is_for_collected and is_for_derived properties to HAS_ITEM_CLASS relationships
+-------------------------------------
+#### Change description
+- On every `HAS_ITEM_CLASS` relationship between `ActivityInstanceClassRoot` and
+  `ActivityItemClassRoot`, set `is_for_collected` to `true` and `is_for_derived` to `false`.
+- An existing value is never overwritten.
+- Idempotent: only touches relationships missing one of the two properties.
+
 #### Nodes affected
 - None
 
 #### Relationships affected
 - `HAS_PROTOCOL_SOA_CELL` (deleted)
 - `HAS_PROTOCOL_SOA_FOOTNOTE` (deleted)
+- `HAS_ITEM_CLASS` (`is_for_collected` and `is_for_derived` added)
+
+### 17. Backfill StudyCohort cohort_type from StudyDesignClass
+-------------------------------------
+#### Change description
+- Set `cohort_type` on every `StudyCohort` that has none and is linked to a `StudyValue` through `HAS_STUDY_COHORT`:
+  - `STUDY_BRANCHING` if any linked `StudyValue` has a `StudyDesignClass` with `value` `Study with cohorts, branches and subpopulations`.
+  - `GENERAL` otherwise, including when no design class is set.
+- Existing `cohort_type` values are left unchanged.
+- `StudyCohort` nodes not linked to any `StudyValue` are left unchanged.
+
+#### Nodes affected
+- `StudyCohort`
+
+#### Relationships affected
+- None

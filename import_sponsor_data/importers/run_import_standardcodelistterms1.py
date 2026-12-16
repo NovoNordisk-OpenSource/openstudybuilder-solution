@@ -43,28 +43,10 @@ class StandardCodelistTerms1(BaseImporter):
     async def handle_codelist_definitions(self, csvfile, session):
         # General handler for creating codelists in libraries.
         read_csv = csv.DictReader(csvfile, delimiter=",")
-        all_records = []
-        stashed_records = {}
-        added_submvals = set()
-        # Loop through the records and sort them to ensure that any record that has a "codes_submission_value"
-        # is processed after the record that has this submission_value.
-        for row in read_csv:
-            submval = row["submission_value"]
-            codes_submval = row["codes_submission_value"]
-            if codes_submval and codes_submval not in added_submvals:
-                # This codelist has a paired codes codelist that needs to be processd before this one
-                stashed_records[codes_submval] = row
-            else:
-                # There is no codes_submission_value, or the paired list has already been added.
-                all_records.append(row)
-                added_submvals.add(submval)
-            if submval in stashed_records:
-                all_records.append(stashed_records[submval])
-                added_submvals.add(submval)
-                del stashed_records[submval]
-
         api_tasks = []
-        for row in all_records:
+        # (names codelist, codes codelist) submission values, linked once both exist.
+        pairs = []
+        for row in read_csv:
             new_codelist_name = row["new_codelist_name"]
             catalogue_name = row["catalogue"]
             if (
@@ -98,9 +80,7 @@ class StandardCodelistTerms1(BaseImporter):
                 is_ordinal = False
             codes_submission_value = row.get("codes_submission_value", None)
             if codes_submission_value:
-                paired_codelist_uid = self.api.get_codelist_uid(codes_submission_value)
-            else:
-                paired_codelist_uid = None
+                pairs.append((row["submission_value"], codes_submission_value))
 
             data = {
                 "path": "/ct/codelists",
@@ -116,7 +96,6 @@ class StandardCodelistTerms1(BaseImporter):
                     "template_parameter": template_parameter,
                     "library_name": row["library"],
                     "terms": [],
-                    "paired_codes_codelist_uid": paired_codelist_uid,
                 },
             }
             # TODO Add check if we already have the code list
@@ -127,6 +106,39 @@ class StandardCodelistTerms1(BaseImporter):
                 self.post_codelist_approve_name_or_attribute(data=data, session=session)
             )
         await asyncio.gather(*api_tasks)
+        # The codelists are created concurrently, so a codes codelist may not exist
+        # yet while its names codelist is being created. Pair them afterwards, which
+        # also pairs codelists that an earlier import created without the pairing.
+        await self.pair_codelists(pairs, session)
+
+    async def pair_codelists(
+        self, pairs: list[tuple[str, str]], session: aiohttp.ClientSession
+    ):
+        for names_submval, codes_submval in pairs:
+            names_uid = self.api.get_codelist_uid(names_submval)
+            codes_uid = self.api.get_codelist_uid(codes_submval)
+            if names_uid is None or codes_uid is None:
+                missing = names_submval if names_uid is None else codes_submval
+                self.log.error(
+                    f"Cannot pair codelist '{names_submval}' with codes codelist '{codes_submval}': codelist '{missing}' not found"
+                )
+                self.metrics.icrement("/ct/codelists/-PairedError")
+                continue
+            status, result = await self.api.patch_to_api_async(
+                f"/ct/codelists/{names_uid}/paired",
+                {"paired_codes_codelist_uid": codes_uid},
+                session,
+            )
+            if 200 <= status < 300:
+                self.log.info(
+                    f"Paired codelist '{names_submval}' with codes codelist '{codes_submval}'"
+                )
+                self.metrics.icrement("/ct/codelists/-Paired")
+            else:
+                self.log.error(
+                    f"Failed to pair codelist '{names_submval}' with codes codelist '{codes_submval}': {result}"
+                )
+                self.metrics.icrement("/ct/codelists/-PairedError")
 
     @open_file_async()
     async def handle_codelist_parameter_set(self, csvfile, session):

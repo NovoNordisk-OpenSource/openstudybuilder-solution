@@ -1,4 +1,4 @@
-@REQ_ID:1370753 @REQ_ID:1070683
+@REQ_ID:novo-osb-urs-preservation-traceability-gxp-process @REQ_ID:novo-osb-urs-concept-definitions
 Feature: Activity model
     @impact:data_schema
     Scenario: All valid combinations of group and subgroup must be represented by ActivityValidGroup nodes

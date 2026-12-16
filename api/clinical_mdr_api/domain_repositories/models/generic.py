@@ -88,7 +88,7 @@ class ClinicalMdrNodeWithUID(ClinicalMdrNode):
         WITH m
         CALL apoc.atomic.add(m,'count',1,1) yield oldValue, newValue
         WITH toInteger(newValue) as uid_number
-        RETURN "{object_name}_"+apoc.text.lpad(""+(uid_number), {settings.number_of_uid_digits}, "0")
+        RETURN "{object_name}_" + apoc.text.lpad(toString(uid_number), {settings.number_of_uid_digits}, "0")
         """)[0][0][0])
 
     @classmethod
@@ -121,7 +121,7 @@ class ClinicalMdrNodeWithUID(ClinicalMdrNode):
         WITH new_nodes, range(0,size(new_nodes)-1) as indices, m.count - size(new_nodes) as start_uid_number
         UNWIND indices as index
         WITH new_nodes[index] as node, index + start_uid_number as uid_number
-        SET node.uid = "{object_name}_"+apoc.text.lpad(""+(uid_number), {settings.number_of_uid_digits}, "0")
+        SET node.uid = "{object_name}_" + apoc.text.lpad(toString(uid_number), {settings.number_of_uid_digits}, "0")
         """)
 
     def save(self):

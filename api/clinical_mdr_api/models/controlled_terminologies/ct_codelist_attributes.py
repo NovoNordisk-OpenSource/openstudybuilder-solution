@@ -9,6 +9,11 @@ from clinical_mdr_api.domains.controlled_terminologies.ct_codelist_attributes im
     CTCodelistAttributesAR,
 )
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import (
+    FilterKind,
+    SearchRole,
+    table_field,
+)
 from clinical_mdr_api.models.utils import BaseModel, PatchInputModel
 
 
@@ -75,28 +80,44 @@ class CTCodelistAttributes(BaseModel):
         json_schema_extra={"remove_from_wildcard": True}, default_factory=list
     )
 
-    name: Annotated[str, Field()]
+    name: Annotated[str, Field(json_schema_extra=table_field(search=SearchRole.OPT_IN))]
 
-    submission_value: Annotated[str, Field()]
+    submission_value: Annotated[
+        str,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, fulltext=True)),
+    ]
 
     nci_preferred_name: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.DEFAULT, fulltext=True, nullable=True
+            )
+        ),
     ] = None
 
-    definition: Annotated[str, Field()]
+    definition: Annotated[
+        str, Field(json_schema_extra=table_field(search=SearchRole.OPT_IN))
+    ]
 
-    extensible: Annotated[bool, Field()]
+    extensible: Annotated[
+        bool, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ]
 
     library_name: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
         None
     )
     start_date: Annotated[
-        datetime | None, Field(json_schema_extra={"nullable": True})
+        datetime | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.RANGE, nullable=True)),
     ] = None
     end_date: Annotated[
         datetime | None, Field(json_schema_extra={"nullable": True})
     ] = None
-    status: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    status: Annotated[
+        str | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
+    ] = None
     version: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
     change_description: Annotated[
         str | None, Field(json_schema_extra={"nullable": True})

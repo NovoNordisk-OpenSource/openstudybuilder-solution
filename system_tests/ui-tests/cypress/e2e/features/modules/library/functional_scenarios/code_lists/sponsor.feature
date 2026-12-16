@@ -1,4 +1,4 @@
-@REQ_ID:1070680 @REQ_ID:1070679
+@REQ_ID:novo-osb-urs-sponsor-code-list @REQ_ID:novo-osb-urs-sponsor-ct-for-cdisc-ct
 
 Feature: Library - Code Lists - Sponsor
     As a user, I want to verify that the Code Lists - Sponsor page can be displayed correctly and new sponsor can be added to the Librayr successfully.
@@ -20,8 +20,6 @@ Feature: Library - Code Lists - Sponsor
             | table-export-button                                |
             | select-rows                                        |
             | search-field                                       |
-           # | search-with-terms                                               | to be implemented
-           # | or-field                                                        | to be implemented
 
     Scenario: [Table][Columns][Names] User must be able to see the columns list on the main page as below
         Given The '/library/sponsor' page is opened

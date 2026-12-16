@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated, Self
 
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator
@@ -14,11 +15,17 @@ from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemStatus,
     ObjectAction,
 )
+from clinical_mdr_api.models import _generic_descriptions
 from clinical_mdr_api.models.concepts.concept import VersionProperties
 from clinical_mdr_api.models.controlled_terminologies.ct_codelist import (
     CTCodelistNameAndAttributes,
 )
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import (
+    FilterKind,
+    SearchRole,
+    table_field,
+)
 from clinical_mdr_api.models.utils import (
     BaseModel,
     InputModel,
@@ -85,6 +92,24 @@ class CompactActivityInstanceClassForActivityItemClass(BaseModel):
             }
         ),
     ] = False
+    is_for_derived: Annotated[
+        bool | None,
+        Field(
+            json_schema_extra={
+                "source": "has_activity_instance_class|is_for_derived",
+                "nullable": True,
+            }
+        ),
+    ] = False
+    is_for_collected: Annotated[
+        bool | None,
+        Field(
+            json_schema_extra={
+                "source": "has_activity_instance_class|is_for_collected",
+                "nullable": True,
+            }
+        ),
+    ] = True
 
 
 class SimpleDataTypeTerm(BaseModel):
@@ -249,24 +274,32 @@ class ActivityItemClass(VersionProperties):
     ] = None
     name: Annotated[
         str | None,
-        Field(json_schema_extra={"source": "has_latest_value.name", "nullable": True}),
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.DEFAULT,
+                source="has_latest_value.name",
+                nullable=True,
+            )
+        ),
     ] = None
     definition: Annotated[
         str | None,
         Field(
-            json_schema_extra={
-                "source": "has_latest_value.definition",
-                "nullable": True,
-            }
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.definition",
+                nullable=True,
+            )
         ),
     ] = None
     label: Annotated[
         str | None,
         Field(
-            json_schema_extra={
-                "source": "has_latest_value.label",
-                "nullable": True,
-            }
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.label",
+                nullable=True,
+            )
         ),
     ] = None
     order: Annotated[int, Field(json_schema_extra={"source": "has_latest_value.order"})]
@@ -284,24 +317,72 @@ class ActivityItemClass(VersionProperties):
         Field(json_schema_extra={"nullable": True}),
     ] = None
     library_name: Annotated[
-        str, Field(json_schema_extra={"source": "has_library.name"})
+        str,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET, source="has_library.name"
+            )
+        ),
     ]
     nci_concept_id: Annotated[
         str | None,
         Field(
-            json_schema_extra={
-                "source": "has_latest_value.nci_concept_id",
-                "nullable": True,
-            }
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.nci_concept_id",
+                nullable=True,
+            )
         ),
     ] = None
     nci_concept_name: Annotated[
         str | None,
         Field(
-            json_schema_extra={
-                "source": "has_latest_value.nci_concept_name",
-                "nullable": True,
-            }
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.nci_concept_name",
+                nullable=True,
+            )
+        ),
+    ] = None
+    status: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET,
+                source={"path": "latest_version|status", "injected": True},
+                nullable=True,
+            )
+        ),
+    ] = None
+    version: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET,
+                source={"path": "latest_version|version", "injected": True},
+                nullable=True,
+            )
+        ),
+    ] = None
+    author_username: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET,
+                source={"path": "latest_version|author_id", "injected": True},
+                nullable=True,
+            )
+        ),
+    ] = None
+    start_date: Annotated[
+        datetime | None,
+        Field(
+            description=_generic_descriptions.START_DATE,
+            json_schema_extra=table_field(
+                filter=FilterKind.RANGE,
+                source={"path": "latest_version|start_date", "injected": True},
+                nullable=True,
+            ),
         ),
     ] = None
     non_standard_variable: Annotated[
@@ -371,6 +452,8 @@ class ActivityItemClass(VersionProperties):
                     is_adam_param_specific_enabled=activity_instance_class.is_adam_param_specific_enabled,
                     is_additional_optional=activity_instance_class.is_additional_optional,
                     is_default_linked=activity_instance_class.is_default_linked,
+                    is_for_derived=activity_instance_class.is_for_derived,
+                    is_for_collected=activity_instance_class.is_for_collected,
                 )
             )
 
@@ -514,6 +597,8 @@ class ActivityInstanceClassRelInput(InputModel):
     is_adam_param_specific_enabled: Annotated[bool, Field()]
     is_additional_optional: Annotated[bool, Field()]
     is_default_linked: Annotated[bool, Field()]
+    is_for_derived: Annotated[bool, Field()] = False
+    is_for_collected: Annotated[bool, Field()] = True
     mandatory: Annotated[bool, Field()]
 
 

@@ -8,6 +8,11 @@ from clinical_mdr_api.domains.controlled_terminologies.ct_term_attributes import
     CTTermAttributesAR,
 )
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import (
+    FilterKind,
+    SearchRole,
+    table_field,
+)
 from clinical_mdr_api.models.utils import BaseModel
 
 
@@ -20,6 +25,7 @@ class CTTermAttributes(BaseModel):
             concept_id=ct_term_attributes_ar.ct_term_vo.concept_id,
             nci_preferred_name=ct_term_attributes_ar.ct_term_vo.preferred_term,
             definition=ct_term_attributes_ar.ct_term_vo.definition,
+            synonyms=ct_term_attributes_ar.ct_term_vo.synonyms,
             algorithm=ct_term_attributes_ar.ct_term_vo.algorithm,
             library_name=Library.from_library_vo(ct_term_attributes_ar.library).name,
             possible_actions=sorted(
@@ -41,6 +47,7 @@ class CTTermAttributes(BaseModel):
             concept_id=ct_term_attributes_ar.ct_term_vo.concept_id,
             nci_preferred_name=ct_term_attributes_ar.ct_term_vo.preferred_term,
             definition=ct_term_attributes_ar.ct_term_vo.definition,
+            synonyms=ct_term_attributes_ar.ct_term_vo.synonyms,
             algorithm=ct_term_attributes_ar.ct_term_vo.algorithm,
             possible_actions=sorted(
                 [_.value for _ in ct_term_attributes_ar.get_possible_actions()]
@@ -59,15 +66,42 @@ class CTTermAttributes(BaseModel):
         default_factory=list, json_schema_extra={"remove_from_wildcard": True}
     )
 
-    concept_id: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
-        None
-    )
-
-    nci_preferred_name: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+    concept_id: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN, fulltext=True, nullable=True
+            )
+        ),
     ] = None
 
-    definition: Annotated[str, Field(json_schema_extra={"remove_from_wildcard": True})]
+    nci_preferred_name: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.DEFAULT, fulltext=True, nullable=True
+            )
+        ),
+    ] = None
+
+    synonyms: Annotated[
+        list[str],
+        Field(
+            description="Alternative names of the term, as imported from CDISC.",
+            json_schema_extra=table_field(
+                search=SearchRole.DEFAULT, fulltext=True, remove_from_wildcard=True
+            ),
+        ),
+    ] = Field(default_factory=list)
+
+    definition: Annotated[
+        str,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN, fulltext=True, remove_from_wildcard=True
+            )
+        ),
+    ]
 
     algorithm: Annotated[
         str | None,
@@ -81,12 +115,16 @@ class CTTermAttributes(BaseModel):
         None
     )
     start_date: Annotated[
-        datetime | None, Field(json_schema_extra={"nullable": True})
+        datetime | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.RANGE, nullable=True)),
     ] = None
     end_date: Annotated[
         datetime | None, Field(json_schema_extra={"nullable": True})
     ] = None
-    status: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    status: Annotated[
+        str | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
+    ] = None
     version: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
     change_description: Annotated[
         str | None, Field(json_schema_extra={"nullable": True})

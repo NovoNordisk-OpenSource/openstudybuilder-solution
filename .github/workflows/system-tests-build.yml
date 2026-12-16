@@ -48,32 +48,6 @@ jobs:
       - name: Install runtime packages
         run: npm ci
 
-      # ---- SBOM check ------------------------------------------------------
-      - name: Generate SBOM
-        id: sbom
-        run: |
-          npm run build-sbom
-          if git diff --exit-code sbom.md; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish SBOM artifact
-        if: steps.sbom.outputs.changed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: system-tests-ui-sbom
-          path: system_tests/ui-tests/sbom.md
-          if-no-files-found: warn
-
-      - name: Fail if SBOM changed
-        if: steps.sbom.outputs.changed == 'true'
-        run: |
-          echo "::error::SBOM (sbom.md) is out of date. Run 'npm run build-sbom' locally (from ui-tests) and commit the result."
-          git --no-pager diff sbom.md
-          exit 1
-
       - name: Validate Docker cypress image build
         run: docker compose build cypress
 
@@ -145,32 +119,6 @@ jobs:
 
       - name: Install runtime packages
         run: npm ci
-
-      # ---- SBOM check ------------------------------------------------------
-      - name: Generate SBOM
-        id: sbom
-        run: |
-          npm run build-sbom
-          if git diff --exit-code sbom.md; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish SBOM artifact
-        if: steps.sbom.outputs.changed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: system-tests-neodash-sbom
-          path: system_tests/neodash-test/sbom.md
-          if-no-files-found: warn
-
-      - name: Fail if SBOM changed
-        if: steps.sbom.outputs.changed == 'true'
-        run: |
-          echo "::error::SBOM (sbom.md) is out of date. Run 'npm run build-sbom' locally (from neodash-test) and commit the result."
-          git --no-pager diff sbom.md
-          exit 1
 
       - name: Validate Docker cypress image build
         run: docker compose build cypress

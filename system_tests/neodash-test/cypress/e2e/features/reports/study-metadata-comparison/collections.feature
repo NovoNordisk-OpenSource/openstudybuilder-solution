@@ -1,4 +1,4 @@
-@REQ_ID:1741028
+@REQ_ID:novo-osb-urs-status-versioning-study-definition
 @neodash_tests
 Feature: Study Metadata Comparison - Collections
 

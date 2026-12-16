@@ -3,8 +3,8 @@
 
 `NEO4J_DSN` must point at a reachable Neo4j; the whole suite skips if it does not, the
 way the other apps' `testint` runs need a database. The DSN's own database is never
-touched — everything happens in `si-test-mdr` and `si-test-staging`, dropped and
-recreated per test so no test can depend on another's leftovers.
+touched — everything happens in `si-test-mdr` and `si-test-staging`, created once per
+session and emptied before every test so no test can depend on another's leftovers.
 """
 
 import os
@@ -22,7 +22,7 @@ from standards_import.config import settings as si_settings
 from standards_import.models.imports import ImportRequest
 from standards_import.models.inconsistencies import InconsistencyStatus, ResolutionInput
 from standards_import.models.packages import ConceptType
-from standards_import.repositories import rules_repository, staging_db
+from standards_import.repositories import mdr_repository, rules_repository, staging_db
 from standards_import.services import (
     analysis_service,
     codelist_service,
@@ -66,11 +66,15 @@ def neo4j_dsn() -> str:
 
 @pytest.fixture(scope="session")
 def system_driver(neo4j_dsn):
+    """Creates the database pair once for the session and drops it at the end."""
     parsed = urllib.parse.urlparse(neo4j_dsn)
     driver = GraphDatabase.driver(
         database_uri(neo4j_dsn),
         auth=(parsed.username or "neo4j", parsed.password or ""),
     )
+    with driver.session(database="system") as session:
+        for name in (MDR_DB, STAGING_DB):
+            session.run(f"CREATE OR REPLACE DATABASE `{name}` WAIT").consume()
     yield driver
     with driver.session(database="system") as session:
         for name in (MDR_DB, STAGING_DB):
@@ -82,9 +86,13 @@ def system_driver(neo4j_dsn):
 def databases(neo4j_dsn, system_driver, monkeypatch):
     """A clean pair of databases, with both connections pointed at them."""
 
-    with system_driver.session(database="system") as session:
-        for name in (MDR_DB, STAGING_DB):
-            session.run(f"CREATE OR REPLACE DATABASE `{name}` WAIT").consume()
+    # Recreating both databases per test cost ~3.7s each; deleting the few nodes a
+    # test leaves behind is near-instant. Indexes survive on purpose: the app
+    # creates them idempotently (`mdr_repository`, `IF NOT EXISTS`) and no test
+    # depends on their absence.
+    for name in (MDR_DB, STAGING_DB):
+        with system_driver.session(database=name) as session:
+            session.run("MATCH (n) DETACH DELETE n").consume()
 
     # neomodel is process-global, and `mdr_repository` goes through it.
     neomodel_db.set_connection(
@@ -94,9 +102,9 @@ def databases(neo4j_dsn, system_driver, monkeypatch):
     )
 
     # Seeding is guarded by a per-database cache, which self-corrects when a test
-    # points at a database it has not seeded before — but `CREATE OR REPLACE DATABASE`
-    # above keeps reusing this same name with its content wiped, so the cache entry
-    # from a previous test would otherwise survive and wrongly skip reseeding.
+    # points at a database it has not seeded before — but the wipe above keeps
+    # reusing this same name with its content gone, so the cache entry from a
+    # previous test would otherwise survive and wrongly skip reseeding.
     monkeypatch.setattr(rules_repository, "_seeded", set())
 
     # Most of these tests build a two-catalogue release (SDTM + SEND) to exercise
@@ -145,6 +153,22 @@ def signed_in(monkeypatch):
         sponsor_impact_service,
     ):
         monkeypatch.setattr(module, "user", _Author)
+
+
+@pytest.fixture(autouse=True)
+def fake_embeddings(monkeypatch):
+    """Stands in for the sentence-transformers model, which is slow to load and is not
+    what these tests are about. Equal names get equal vectors, different names do not.
+    """
+
+    def fake(texts):
+        return [
+            [float(len(text) + index) for index in range(embedding_dimensions)]
+            for text in texts
+        ]
+
+    embedding_dimensions = 8
+    monkeypatch.setattr(mdr_repository, "embed_texts", fake)
 
 
 @pytest.fixture

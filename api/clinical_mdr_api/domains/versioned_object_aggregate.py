@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Self
 
 from clinical_mdr_api.domains.enums import LibraryItemStatus, ObjectAction
-from clinical_mdr_api.services.user_info import UserInfoService
+from clinical_mdr_api.domains.user_info import UserInfoService
 from common.exceptions import BusinessLogicException
 
 

@@ -1,4 +1,4 @@
-@REQ_ID:1070674
+@REQ_ID:novo-osb-urs-status-versioning-library-elements
 Feature: Library - About Library
 
     As a user I want to have ability of reading information about certain areas of the system and those areas purpose.

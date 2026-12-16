@@ -13,6 +13,14 @@ Given('[API] Get all Study Arms within selected study', () => cy.getArmsUids(get
 
 Given('[API] Delete all Study Arms within selected study', () => cy.deleteArms(getCurrStudyUid()))
 
+Then('User clicks copy icon for arm with name {string}', (value) => {
+    cy.contains('[data-cy="source-arms-table"] table tbody tr', value).find('[data-cy="Copy item"]').click()
+})
+
+Then('Selected arm {string} is visible in the form table', (value) => {
+    cy.contains('[data-cy="selected-arms-table"] table tbody tr', value).should('be.visible')
+})
+
 Then('The study arm {int} with type {string} data is available in the table, including number of participants {int} and connected branches {int}', (index, type, participants, connectedBranches) => {
     checkArmData(type, `Test Arm ${index}`, `Arm ${index}`, `RG${index}`, `AC${index}`, `Arm desc ${index}`, connectedBranches, participants)
 })

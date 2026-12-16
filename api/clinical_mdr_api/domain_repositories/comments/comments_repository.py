@@ -24,8 +24,8 @@ from clinical_mdr_api.domains.comments.comments import (
     CommentThreadStatus,
     CommentTopicAR,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.repositories._utils import sb_clear_cache
-from clinical_mdr_api.services.user_info import UserInfoService
 from common import exceptions
 from common.config import settings
 from common.utils import convert_to_datetime, validate_max_skip_clause

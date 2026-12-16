@@ -24,6 +24,7 @@
 import { onMounted, ref } from 'vue'
 import { useStudiesGeneralStore } from '@/stores/studies-general'
 import study from '@/api/study'
+import { auth } from '@/plugins/auth'
 
 const studiesGeneralStore = useStudiesGeneralStore()
 
@@ -38,6 +39,7 @@ onMounted(() => {
     var iframeDoc = iframe.contentDocument
     iframeDoc.write(resp.data)
     iframeDoc.close()
+    auth.watchFrameActivity(iframe.contentWindow)
     loading.value = false
   })
 })

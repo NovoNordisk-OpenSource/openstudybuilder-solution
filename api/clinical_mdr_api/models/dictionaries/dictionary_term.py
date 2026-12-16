@@ -13,6 +13,7 @@ from clinical_mdr_api.models.controlled_terminologies.ct_term import (
     SimpleDictionaryTermModel,
 )
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import FilterKind, SearchRole, table_field
 from clinical_mdr_api.models.utils import BaseModel, PatchInputModel, PostInputModel
 
 
@@ -43,15 +44,39 @@ class DictionaryTerm(BaseModel):
         )
 
     term_uid: Annotated[str, Field()]
-    dictionary_id: Annotated[str, Field()]
-    name: Annotated[str, Field()]
+    dictionary_id: Annotated[
+        str,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN, filter=FilterKind.FACET
+            )
+        ),
+    ]
+    name: Annotated[
+        str,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.DEFAULT, filter=FilterKind.FACET
+            )
+        ),
+    ]
     name_sentence_case: Annotated[str, Field()]
-    abbreviation: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
-        None
-    )
-    definition: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
-        None
-    )
+    abbreviation: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN, filter=FilterKind.FACET, nullable=True
+            )
+        ),
+    ] = None
+    definition: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN, filter=FilterKind.FACET, nullable=True
+            )
+        ),
+    ] = None
 
     possible_actions: Annotated[
         list[str],
@@ -63,15 +88,24 @@ class DictionaryTerm(BaseModel):
         ),
     ]
 
-    library_name: Annotated[str, Field()]
+    library_name: Annotated[
+        str, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ]
     start_date: Annotated[
-        datetime | None, Field(json_schema_extra={"nullable": True})
+        datetime | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.RANGE, nullable=True)),
     ] = None
     end_date: Annotated[
         datetime | None, Field(json_schema_extra={"nullable": True})
     ] = None
-    status: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
-    version: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    status: Annotated[
+        str | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
+    ] = None
+    version: Annotated[
+        str | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
+    ] = None
     change_description: Annotated[
         str | None, Field(json_schema_extra={"nullable": True})
     ] = None

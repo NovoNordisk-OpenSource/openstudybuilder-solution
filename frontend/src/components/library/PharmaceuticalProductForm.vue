@@ -90,7 +90,8 @@ const { t } = useI18n()
 const formulationsStore = useFormulationsStore()
 const notificationHub = inject('notificationHub')
 const formRules = inject('formRules')
-const { createNumericValue } = useNumericValues()
+const { createNumericValues, createNumericValuePayload, hasNumericValue } =
+  useNumericValues()
 const props = defineProps({
   pharmaceuticalProductUid: {
     type: String,
@@ -175,8 +176,12 @@ function removeIngredient(index) {
 }
 
 async function createLagTime(item) {
-  item.library_name = libConstants.LIBRARY_SPONSOR
-  const resp = await lagTimes.create(item)
+  const payload = createNumericValuePayload(item)
+  // Validate supplied values before skipping optional rows missing a unit or domain.
+  if (!item.unit_definition_uid || !item.sdtm_domain_uid) {
+    return undefined
+  }
+  const resp = await lagTimes.create(payload)
   return resp.data.uid
 }
 
@@ -216,46 +221,38 @@ async function submit() {
   if (form.value.route_of_administration_uid) {
     data.route_of_administration_uids = [form.value.route_of_administration_uid]
   }
-  const ingredients = []
-  for (const ingredient of form.value.formulations) {
-    if (_isEmpty(ingredient)) {
-      continue
-    }
-    const finalIngredient = {}
-    finalIngredient.formulation_name = ingredient.formulation_name
-    finalIngredient.active_substance_uid = ingredient.active_substance_uid
-    if (ingredient.strength) {
-      if (
-        ingredient.strength.value &&
-        ingredient.strength.unit_definition_uid
-      ) {
-        finalIngredient.strength_uid = await createNumericValue(
-          ingredient.strength
-        )
+  try {
+    const ingredients = []
+    for (const ingredient of form.value.formulations) {
+      if (_isEmpty(ingredient)) {
+        continue
       }
-    }
-    if (ingredient.half_life) {
-      if (
-        ingredient.half_life.value &&
-        ingredient.half_life.unit_definition_uid
-      ) {
-        finalIngredient.half_life_uid = await createNumericValue(
-          ingredient.half_life
-        )
-      }
-    }
-    finalIngredient.lag_time_uids = []
-    if (ingredient.lag_times) {
-      for (const item of ingredient.lag_times) {
-        if (item.value && item.unit_definition_uid && item.sdtm_domain_uid) {
-          finalIngredient.lag_time_uids.push(await createLagTime(item))
+      const finalIngredient = {}
+      finalIngredient.formulation_name = ingredient.formulation_name
+      finalIngredient.active_substance_uid = ingredient.active_substance_uid
+      for (const field of ['strength', 'half_life']) {
+        const numericValue = ingredient[field]
+        if (numericValue !== undefined && numericValue !== null) {
+          const [uid] = await createNumericValues([numericValue])
+          if (uid !== undefined) {
+            finalIngredient[`${field}_uid`] = uid
+          }
         }
       }
+      finalIngredient.lag_time_uids = []
+      if (ingredient.lag_times) {
+        for (const item of ingredient.lag_times) {
+          if (hasNumericValue(item.value)) {
+            const uid = await createLagTime(item)
+            if (uid !== undefined) {
+              finalIngredient.lag_time_uids.push(uid)
+            }
+          }
+        }
+      }
+      ingredients.push(finalIngredient)
     }
-    ingredients.push(finalIngredient)
-  }
-  data.formulations = [{ ingredients }]
-  try {
+    data.formulations = [{ ingredients }]
     if (!props.pharmaceuticalProductUid) {
       await addProduct(data)
     } else {

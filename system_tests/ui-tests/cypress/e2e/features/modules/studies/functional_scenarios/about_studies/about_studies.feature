@@ -1,4 +1,4 @@
-@REQ_ID:1741028
+@REQ_ID:novo-osb-urs-status-versioning-study-definition
 
 Feature: Studies - About Studies
 

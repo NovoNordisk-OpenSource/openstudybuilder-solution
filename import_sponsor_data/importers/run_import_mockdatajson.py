@@ -233,6 +233,8 @@ class MockdataJson(BaseImporter):
         self.log.info("Preparing lookup tables")
 
         self.import_dir = IMPORT_DIR
+        # Exported activity instance uid -> uid of the instance in the target
+        self.activity_instance_uid_map = {}
 
         # TODO replace all these lookup tables with lookup functions
         self.all_study_times = self.api.get_all_identifiers(
@@ -259,6 +261,15 @@ class MockdataJson(BaseImporter):
         return self.lookup_concept_uid(name, "activities/activity-sub-groups")
 
     # Unused for now
+    def target_activity_instance_uid(self, exported_uid):
+        """Maps an exported activity instance uid to the target one.
+
+        Falls back to the exported uid when the instance was not imported in this run.
+        """
+        if not exported_uid:
+            return None
+        return self.activity_instance_uid_map.get(exported_uid, exported_uid)
+
     def lookup_activity_instance_uid(self, name):
         return self.lookup_concept_uid(name, "activities/activity-instances")
 
@@ -289,7 +300,7 @@ class MockdataJson(BaseImporter):
         )
         try:
             return data["uid"]
-        except (TypeError, KeyError):
+        except TypeError, KeyError:
             return None
 
     def lookup_study_uid_from_number(self, study_number):
@@ -298,7 +309,7 @@ class MockdataJson(BaseImporter):
         )
         try:
             return data["uid"]
-        except (TypeError, KeyError):
+        except TypeError, KeyError:
             return None
 
     def fetch_study_compounds(self, study_uid):
@@ -1292,6 +1303,257 @@ class MockdataJson(BaseImporter):
             sched_json, visit_names, activity_names, study_name
         )
 
+        # Design populations, stratification and subgroup factors/levels.
+        # They reference library activity instances, which are imported beforehand.
+        population_uid_map = self.handle_study_design_populations(
+            os.path.join(
+                self.import_dir,
+                f"studies.{exported_uid}.study-design-populations.json",
+            ),
+            study_name,
+        )
+        self.link_cohorts_to_design_populations(
+            os.path.join(self.import_dir, f"studies.{exported_uid}.study-cohorts.json"),
+            study_name,
+            population_uid_map,
+        )
+        self.link_criteria_to_design_populations(
+            criteria_json, study_name, population_uid_map
+        )
+        for kind in ("stratification", "subgroup"):
+            self.handle_study_factors_and_levels(
+                kind,
+                os.path.join(
+                    self.import_dir, f"studies.{exported_uid}.study-{kind}-factors.json"
+                ),
+                os.path.join(
+                    self.import_dir, f"studies.{exported_uid}.study-{kind}-levels.json"
+                ),
+                study_name,
+            )
+
+    def _read_json_file(self, filename):
+        try:
+            with open(filename, encoding="utf-8", errors="ignore") as jsonfile:
+                return json.load(jsonfile)
+        except FileNotFoundError:
+            self.log.warning(f"File {filename} not found, skipping")
+            return []
+
+    def _select_data_response_value_uid(self, imported, available_terms):
+        """Find the term matching an exported data response value, by name or uid."""
+        name = imported.get("data_response_value_name")
+        for term in available_terms:
+            if name is not None and term["name"] == name:
+                return term["term_uid"]
+        for term in available_terms:
+            if term["term_uid"] == imported.get("data_response_value_uid"):
+                return term["term_uid"]
+        return None
+
+    def handle_study_design_populations(self, jsonfile, study_name) -> dict:
+        """Import design populations, returns a map of exported to created uids."""
+        self.log.info(
+            f"======== Study design populations for study '{study_name}' ========"
+        )
+        study_uid = self.lookup_study_uid_from_id(study_name)
+        path = f"/studies/{study_uid}/study-design-populations"
+        existing = {
+            (p["name"], p["group_id"]): p["uid"]
+            for p in self.api.get_all_from_api(path) or []
+        }
+        uid_map = {}
+        for imported in self._read_json_file(jsonfile):
+            key = (imported["name"], imported["group_id"])
+            if key in existing:
+                self.log.info(
+                    f"Study design population '{imported['name']}' already exists, skipping"
+                )
+                uid_map[imported["uid"]] = existing[key]
+                continue
+            data = {
+                k: imported.get(k)
+                for k in (
+                    "group_id",
+                    "name",
+                    "definition",
+                    "notes",
+                    "population_type",
+                )
+            }
+            data["activity_instance_uid"] = self.target_activity_instance_uid(
+                (imported.get("activity_instance") or {}).get("uid")
+            )
+            response = self.api.simple_post_to_api(
+                path, data, "/study-design-populations"
+            )
+            if response:
+                uid_map[imported["uid"]] = response["uid"]
+        return uid_map
+
+    def link_cohorts_to_design_populations(
+        self, cohorts_json, study_name, population_uid_map
+    ):
+        """Set the design population and data response value of imported cohorts.
+
+        Cohorts are created before the design populations they refer to exist."""
+        study_uid = self.lookup_study_uid_from_id(study_name)
+        cohorts = {
+            c["name"]: c["cohort_uid"]
+            for c in self.api.get_all_from_api(f"/studies/{study_uid}/study-cohorts")
+            or []
+        }
+        available_terms = {}
+        for imported in self._read_json_file(cohorts_json):
+            new_population_uid = population_uid_map.get(
+                (imported.get("design_population") or {}).get("uid")
+            )
+            cohort_uid = cohorts.get(imported["name"])
+            if new_population_uid is None or cohort_uid is None:
+                continue
+            body = {"design_population_uid": new_population_uid}
+            if imported.get("data_response_value_uid") is not None:
+                if new_population_uid not in available_terms:
+                    available_terms[new_population_uid] = (
+                        self.api.get_all_from_api(
+                            f"/studies/{study_uid}/study-design-populations/"
+                            f"{new_population_uid}/data-response-values"
+                        )
+                        or []
+                    )
+                body["data_response_value_uid"] = self._select_data_response_value_uid(
+                    imported, available_terms[new_population_uid]
+                )
+            self.log.info(
+                f"Link study cohort '{imported['name']}' to its design population"
+            )
+            self.api.simple_patch(
+                body,
+                f"/studies/{study_uid}/study-cohorts/{cohort_uid}",
+                "/study-cohorts",
+            )
+
+    def link_criteria_to_design_populations(
+        self, criteria_json, study_name, population_uid_map
+    ):
+        """Restore the criteria to design population links of an export."""
+        self.log.info(
+            f"======== Study criteria design populations for study '{study_name}' ========"
+        )
+        study_uid = self.lookup_study_uid_from_id(study_name)
+        path = f"/studies/{study_uid}/study-criteria"
+        criteria_uid_by_name = {}
+        for item in self.api.get_all_from_api(path) or []:
+            name = (item.get("criteria") or {}).get("name")
+            if name:
+                criteria_uid_by_name[name] = item["study_criteria_uid"]
+        for imported in self._read_json_file(criteria_json):
+            exported_uids = imported.get("study_design_population_uids") or []
+            name = (imported.get("criteria") or {}).get("name")
+            if not exported_uids or not name:
+                continue
+            criteria_uid = criteria_uid_by_name.get(name)
+            if criteria_uid is None:
+                self.log.warning(
+                    f"Could not find study criteria '{name}', its design populations are not linked"
+                )
+                continue
+            population_uids = [
+                population_uid_map[uid]
+                for uid in exported_uids
+                if uid in population_uid_map
+            ]
+            if len(population_uids) != len(exported_uids):
+                self.log.warning(
+                    f"Some design populations of study criteria '{name}' were not imported"
+                )
+            if not population_uids:
+                continue
+            self.api.simple_patch(
+                {"study_design_population_uids": population_uids},
+                f"{path}/{criteria_uid}/study-design-populations",
+                "/study-criteria",
+            )
+
+    def handle_study_factors_and_levels(
+        self, kind, factors_json, levels_json, study_name
+    ):
+        """Import stratification or subgroup factors and their levels.
+
+        kind is either 'stratification' or 'subgroup'."""
+        self.log.info(
+            f"======== Study {kind} factors for study '{study_name}' ========"
+        )
+        study_uid = self.lookup_study_uid_from_id(study_name)
+        factors_path = f"/studies/{study_uid}/study-{kind}-factors"
+        levels_path = f"/studies/{study_uid}/study-{kind}-levels"
+        factor_uid_key = f"{kind}_factor_uid"
+        level_uid_key = f"{kind}_level_uid"
+
+        factor_uid_map = {
+            f["name"]: f[factor_uid_key]
+            for f in self.api.get_all_from_api(factors_path) or []
+        }
+        exported_factor_names = {}
+        for imported in self._read_json_file(factors_json):
+            exported_factor_names[imported[factor_uid_key]] = imported["name"]
+            if imported["name"] in factor_uid_map:
+                self.log.info(
+                    f"Study {kind} factor '{imported['name']}' already exists, skipping"
+                )
+                continue
+            data = {
+                k: imported.get(k)
+                for k in ("name", "short_name", "code", "description")
+            }
+            data["activity_instance_uid"] = self.target_activity_instance_uid(
+                imported.get("activity_instance_uid")
+            )
+            response = self.api.simple_post_to_api(
+                factors_path, data, f"/study-{kind}-factors"
+            )
+            if response:
+                factor_uid_map[imported["name"]] = response[factor_uid_key]
+
+        self.log.info(f"======== Study {kind} levels for study '{study_name}' ========")
+        existing_levels = {
+            (level[factor_uid_key], level["name"])
+            for level in self.api.get_all_from_api(levels_path) or []
+        }
+        available_terms = {}
+        for imported in self._read_json_file(levels_json):
+            factor_name = exported_factor_names.get(imported[factor_uid_key])
+            factor_uid = factor_uid_map.get(factor_name)
+            if factor_uid is None:
+                self.log.error(
+                    f"Unable to find study {kind} factor of level "
+                    f"'{imported['name']}', skipping this entry"
+                )
+                continue
+            if (factor_uid, imported["name"]) in existing_levels:
+                self.log.info(
+                    f"Study {kind} level '{imported['name']}' already exists, skipping"
+                )
+                continue
+            data = {
+                k: imported.get(k)
+                for k in ("name", "short_name", "code", "description")
+            }
+            data[factor_uid_key] = factor_uid
+            data["data_response_value_uid"] = None
+            if imported.get("data_response_value_uid") is not None:
+                if factor_uid not in available_terms:
+                    available_terms[factor_uid] = (
+                        self.api.get_all_from_api(
+                            f"{factors_path}/{factor_uid}/data-response-values"
+                        )
+                        or []
+                    )
+                data["data_response_value_uid"] = self._select_data_response_value_uid(
+                    imported, available_terms[factor_uid]
+                )
+            self.api.simple_post_to_api(levels_path, data, f"/study-{kind}-levels")
+
     @open_file()
     def handle_study_matrix(self, jsonfile, study_name):
         self.log.info(f"======== Study design matrix for study {study_name} ========")
@@ -1320,7 +1582,7 @@ class MockdataJson(BaseImporter):
                     data["study_arm_uid"] = self.caseless_dict_lookup(
                         study_arms, arm_name
                     )
-                except (StopIteration, AttributeError):
+                except StopIteration, AttributeError:
                     self.log.warning(
                         f"Unable to find study arm {arm_name}, skipping this entry"
                     )
@@ -1333,7 +1595,7 @@ class MockdataJson(BaseImporter):
                     data["study_branch_arm_uid"] = self.caseless_dict_lookup(
                         study_branch_arms, branch_arm_name
                     )
-                except (StopIteration, AttributeError):
+                except StopIteration, AttributeError:
                     self.log.warning(f"Unable to find study arm {branch_arm_name}")
             else:
                 data["study_branch_arm_uid"] = None
@@ -1988,6 +2250,8 @@ class MockdataJson(BaseImporter):
             for key in data.keys():
                 if not key.endswith("uid"):
                     data[key] = imported_cohort.get(key, None)
+            if data["cohort_type"] is None:
+                del data["cohort_type"]
 
             arm_uids = []
             branch_arm_uids = []
@@ -3032,14 +3296,19 @@ class MockdataJson(BaseImporter):
             for key in data.keys():
                 if not key.lower().endswith("uid"):
                     data[key] = unit.get(key, data[key])
+            # Older exports carry the term as "name", newer ones as "term_name"
             data["ct_units"] = []
             for ct in unit["ct_units"]:
-                uid = self.lookup_ct_term_uid(CODELIST_UNIT, ct["name"])
+                uid = self.lookup_ct_term_uid(
+                    CODELIST_UNIT, ct.get("term_name") or ct["name"]
+                )
                 if uid is not None:
                     data["ct_units"].append(uid)
             data["unit_subsets"] = []
             for ct in unit["unit_subsets"]:
-                uid = self.lookup_ct_term_uid(CODELIST_UNIT_SUBSET, ct["name"])
+                uid = self.lookup_ct_term_uid(
+                    CODELIST_UNIT_SUBSET, ct.get("term_name") or ct["name"]
+                )
                 if uid is not None:
                     data["unit_subsets"].append(uid)
             if unit["ucum"] is not None:
@@ -3625,6 +3894,9 @@ class MockdataJson(BaseImporter):
                         activity_instance_name,
                     )
                 if response is not None:
+                    self.activity_instance_uid_map[instance.get("uid")] = response[
+                        "uid"
+                    ]
                     existing_rows_by_name[activity_instance_name] = response
                     if topic_code:
                         existing_rows_by_tc[topic_code] = response
@@ -3651,6 +3923,9 @@ class MockdataJson(BaseImporter):
                 )
                 continue
 
+            self.activity_instance_uid_map[instance.get("uid")] = existing_instance.get(
+                "uid"
+            )
             patch_attributes = not self.are_instance_attributes_equal(
                 activity_instance_data["body"], existing_instance
             )

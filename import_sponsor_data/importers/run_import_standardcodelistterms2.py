@@ -144,6 +144,9 @@ MDR_MIGRATION_CATEGORY_FOR_SUBSTANCE_USE = load_env(
 MDR_DATA_SUPPLIER_TYPE = load_env("MDR_DATA_SUPPLIER_TYPE")
 MDR_MIGRATION_REASON_FOR_LOCK = load_env("MDR_MIGRATION_REASON_FOR_LOCK")
 MDR_MIGRATION_REASON_FOR_UNLOCK = load_env("MDR_MIGRATION_REASON_FOR_UNLOCK")
+MDR_MIGRATION_FDA_TECHNICAL_SPECIFICATION = load_env(
+    "MDR_MIGRATION_FDA_TECHNICAL_SPECIFICATION"
+)
 MDR_MIGRATION_ORDINAL_CODELISTS = load_env("MDR_MIGRATION_ORDINAL_CODELISTS")
 # Optional extra ordinal terms, imported after the main file. Skipped if unset or missing.
 MDR_MIGRATION_ORDINAL_CODELISTS_PRIVATE = load_env(
@@ -287,6 +290,10 @@ class StandardCodelistTerms2(BaseImporter):
             (MDR_DATA_SUPPLIER_TYPE, "Data Supplier Type"),
             (MDR_MIGRATION_REASON_FOR_LOCK, "Reason For Lock"),
             (MDR_MIGRATION_REASON_FOR_UNLOCK, "Reason For Unlock"),
+            (
+                MDR_MIGRATION_FDA_TECHNICAL_SPECIFICATION,
+                "FDA Technical Specification Name and Version",
+            ),
             (MDR_MIGRATION_ORDINAL_CODELISTS, "Ordinal Codelists"),
         ]
         if os.path.isfile(MDR_MIGRATION_ORDINAL_CODELISTS_PRIVATE):

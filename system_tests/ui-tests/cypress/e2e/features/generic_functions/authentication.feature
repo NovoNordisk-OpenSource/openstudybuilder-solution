@@ -1,4 +1,4 @@
-@REQ_ID:xxx
+@REQ_ID:novo-osb-nfr-openid-connect-oauth
 Feature: Authentication
 
     As a system user I want to be able to log into the system using the login options so that I can verify 

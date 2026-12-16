@@ -552,6 +552,264 @@ def test_batch_operations(api_client):
     assert res[1]["content"]["name"] == arm_name_1
 
 
+def _get_arms_in_order(api_client, study_uid: str) -> list[dict[str, Any]]:
+    response = api_client.get(f"/studies/{study_uid}/study-arms")
+    assert_response_status_code(response, 200)
+    arms = response.json()["items"]
+    assert [arm["order"] for arm in arms] == list(range(1, len(arms) + 1))
+    return arms
+
+
+def _arm_names(api_client, study_uid: str) -> list[str]:
+    return [arm["name"] for arm in _get_arms_in_order(api_client, study_uid)]
+
+
+def test_create_study_arm_with_order_inserts_at_position(api_client):
+    test_study = TestUtils.create_study()
+    arm_x = TestUtils.create_study_arm(
+        study_uid=test_study.uid, name="Order Arm X", short_name="OAX"
+    )
+    TestUtils.create_study_arm(
+        study_uid=test_study.uid, name="Order Arm Y", short_name="OAY"
+    )
+    TestUtils.create_study_branch_arm(
+        study_uid=test_study.uid,
+        name="Order Branch Arm X",
+        short_name="OBAX",
+        code="OBAX_code",
+        randomization_group="OBAX_rand",
+        number_of_subjects=3,
+        study_arm_uid=arm_x.arm_uid,
+    )
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-arms",
+        json={"name": "Order Arm First", "short_name": "OAF", "order": 1},
+    )
+    assert_response_status_code(response, 201)
+    assert response.json()["order"] == 1
+    assert _arm_names(api_client, test_study.uid) == [
+        "Order Arm First",
+        "Order Arm X",
+        "Order Arm Y",
+    ]
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-arms",
+        json={"name": "Order Arm Middle", "short_name": "OAM", "order": 3},
+    )
+    assert_response_status_code(response, 201)
+    assert response.json()["order"] == 3
+    assert _arm_names(api_client, test_study.uid) == [
+        "Order Arm First",
+        "Order Arm X",
+        "Order Arm Middle",
+        "Order Arm Y",
+    ]
+
+    # The arm that was shifted down keeps its branch arm and its history
+    response = api_client.get(f"/studies/{test_study.uid}/study-arms/{arm_x.arm_uid}")
+    assert_response_status_code(response, 200)
+    res = response.json()
+    assert res["order"] == 2
+    assert [branch_arm["name"] for branch_arm in res["arm_connected_branch_arms"]] == [
+        "Order Branch Arm X"
+    ]
+
+    response = api_client.get(
+        f"/studies/{test_study.uid}/study-arms/{arm_x.arm_uid}/audit-trail"
+    )
+    assert_response_status_code(response, 200)
+    assert [item["change_type"] for item in response.json()] == [
+        "Edit",
+        "Create",
+    ]
+
+
+def test_create_study_arm_without_order_appends(api_client):
+    test_study = TestUtils.create_study()
+    TestUtils.create_study_arm(
+        study_uid=test_study.uid, name="Append Arm X", short_name="AAX"
+    )
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-arms",
+        json={"name": "Append Arm Last", "short_name": "AAL"},
+    )
+    assert_response_status_code(response, 201)
+    assert response.json()["order"] == 2
+    assert _arm_names(api_client, test_study.uid) == [
+        "Append Arm X",
+        "Append Arm Last",
+    ]
+
+
+def test_create_study_arm_with_order_past_the_end_appends(api_client):
+    test_study = TestUtils.create_study()
+    TestUtils.create_study_arm(
+        study_uid=test_study.uid, name="Clamp Arm X", short_name="CAX"
+    )
+    TestUtils.create_study_arm(
+        study_uid=test_study.uid, name="Clamp Arm Y", short_name="CAY"
+    )
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-arms",
+        json={"name": "Clamp Arm Last", "short_name": "CAL", "order": 99},
+    )
+    assert_response_status_code(response, 201)
+    assert response.json()["order"] == 3
+    assert _arm_names(api_client, test_study.uid) == [
+        "Clamp Arm X",
+        "Clamp Arm Y",
+        "Clamp Arm Last",
+    ]
+
+
+@pytest.mark.parametrize("order", [0, -1])
+def test_create_study_arm_with_non_positive_order_is_rejected(api_client, order):
+    test_study = TestUtils.create_study()
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-arms",
+        json={"name": "Invalid Order Arm", "short_name": "IOA", "order": order},
+    )
+    assert_response_status_code(response, 400)
+    assert _arm_names(api_client, test_study.uid) == []
+
+
+def test_batch_ordered_posts_and_whole_object_patches(api_client):
+    # Mirrors the CohortsStepper save: new rows at the top are POSTed with their
+    # position, existing rows are sent back as whole arm objects and PATCHed
+    test_study = TestUtils.create_study()
+    TestUtils.create_study_arm(
+        study_uid=test_study.uid, name="Batch Arm X", short_name="BAX"
+    )
+    TestUtils.create_study_arm(
+        study_uid=test_study.uid, name="Batch Arm Y", short_name="BAY"
+    )
+    existing_x, existing_y = _get_arms_in_order(api_client, test_study.uid)
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-arms/batch",
+        json=[
+            {
+                "method": "POST",
+                "content": {
+                    "name": "Batch Arm New 1",
+                    "short_name": "BAN1",
+                    "order": 1,
+                },
+            },
+            {
+                "method": "POST",
+                "content": {
+                    "name": "Batch Arm New 2",
+                    "short_name": "BAN2",
+                    "order": 2,
+                },
+            },
+            {
+                "method": "PATCH",
+                "content": {**existing_x, "name": "Batch Arm X edited"},
+            },
+            {
+                "method": "PATCH",
+                "content": {**existing_y, "name": "Batch Arm Y edited"},
+            },
+        ],
+    )
+    assert_response_status_code(response, 207)
+    res = response.json()
+    assert [item["response_code"] for item in res] == [201, 201, 200, 200]
+    assert [item["content"]["name"] for item in res] == [
+        "Batch Arm New 1",
+        "Batch Arm New 2",
+        "Batch Arm X edited",
+        "Batch Arm Y edited",
+    ]
+    assert [item["content"]["order"] for item in res] == [1, 2, 3, 4]
+    assert res[2]["content"]["arm_uid"] == existing_x["arm_uid"]
+    assert res[3]["content"]["arm_uid"] == existing_y["arm_uid"]
+
+    assert _arm_names(api_client, test_study.uid) == [
+        "Batch Arm New 1",
+        "Batch Arm New 2",
+        "Batch Arm X edited",
+        "Batch Arm Y edited",
+    ]
+
+
+def test_batch_ordered_posts_report_final_order(api_client):
+    test_study = TestUtils.create_study()
+    arm_x = TestUtils.create_study_arm(
+        study_uid=test_study.uid, name="Final Arm X", short_name="FAX"
+    )
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-arms/batch",
+        json=[
+            {"method": "PATCH", "content": {"arm_uid": arm_x.arm_uid}},
+            {
+                "method": "POST",
+                "content": {"name": "Final Arm A", "short_name": "FAA", "order": 1},
+            },
+            {
+                "method": "POST",
+                "content": {"name": "Final Arm B", "short_name": "FAB", "order": 1},
+            },
+            {
+                "method": "POST",
+                "content": {"name": "Final Arm Last", "short_name": "FAL", "order": 99},
+            },
+        ],
+    )
+    assert_response_status_code(response, 207)
+    res = response.json()
+    assert [item["response_code"] for item in res] == [200, 201, 201, 201]
+    # Each reported order is the arm's position after the whole batch, not the
+    # position it held when its own operation ran
+    assert {item["content"]["name"]: item["content"]["order"] for item in res} == {
+        "Final Arm X": 3,
+        "Final Arm A": 2,
+        "Final Arm B": 1,
+        "Final Arm Last": 4,
+    }
+    assert _arm_names(api_client, test_study.uid) == [
+        "Final Arm B",
+        "Final Arm A",
+        "Final Arm X",
+        "Final Arm Last",
+    ]
+
+
+def test_copy_from_study_appends_arms_in_source_order(api_client):
+    source_study = TestUtils.create_study()
+    target_study = TestUtils.create_study()
+    TestUtils.create_study_arm(
+        study_uid=source_study.uid, name="Copy Source Arm 1", short_name="CSA1"
+    )
+    TestUtils.create_study_arm(
+        study_uid=source_study.uid, name="Copy Source Arm 2", short_name="CSA2"
+    )
+    TestUtils.create_study_arm(
+        study_uid=target_study.uid, name="Copy Target Arm", short_name="CTA"
+    )
+
+    response = api_client.post(
+        f"/studies/{target_study.uid}/study-arms/copy-from-study/{source_study.uid}"
+    )
+    assert_response_status_code(response, 207)
+    res = response.json()
+    assert [item["response_code"] for item in res] == [201, 201]
+    assert [item["content"]["order"] for item in res] == [2, 3]
+    assert _arm_names(api_client, target_study.uid) == [
+        "Copy Target Arm",
+        "Copy Source Arm 1",
+        "Copy Source Arm 2",
+    ]
+
+
 def test_study_arm_delete_cascade_deletes_study_branch_arms(api_client):
     test_study = TestUtils.create_study()
 

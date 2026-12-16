@@ -19,7 +19,13 @@ from docx.shared import Inches
 from docx.table import Table, _Cell, _Row
 from docx.text.paragraph import Paragraph
 
+from clinical_mdr_api.services.utils.docx_thread_parser import (
+    install_thread_local_docx_parsers,
+)
 from common.telemetry import trace_calls
+
+# after the docx imports above, so this module's own OxmlElement is rebound too
+install_thread_local_docx_parsers()
 
 BLOCK_ELEMENTS_TO_PARAGRAPH = {"p", "div", "li", "dd", "dt"}
 INLINE_ELEMENTS_TO_FONT_PROPERTIES = {"b", "em", "i", "sub", "sup", "s", "strong", "u"}
@@ -28,6 +34,8 @@ log = logging.getLogger(__name__)
 
 
 class DocxBuilder:
+    """Builds a DOCX document from a template."""
+
     DEFAULT_TEMPLATE_FILENAME = "template.docx"
     MARGIN_COUNT = 4  # top, right, bottom, left
 

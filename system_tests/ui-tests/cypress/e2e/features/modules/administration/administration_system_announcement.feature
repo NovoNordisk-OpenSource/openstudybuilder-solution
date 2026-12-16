@@ -1,4 +1,4 @@
-@REQ_ID:2866731
+@REQ_ID:novo-osb-nfr-system-announcement
 
 Feature: Administration - System Announcement
 

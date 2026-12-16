@@ -62,7 +62,7 @@ def given_mdr_head(effective_date: str):
 
     mdr_repository.mdr_query(
         "CREATE (:CTPackage {uid: $uid, effective_date: date($effective_date)})",
-        {"uid": f"head-{effective_date}", "effective_date": effective_date},
+        {"uid": f"SDTM__CT__{effective_date}", "effective_date": effective_date},
     )
 
 
@@ -105,11 +105,25 @@ def test_a_datetime_typed_mdr_package_is_read_as_a_plain_date(databases):
 
     del databases  # depended on for the clean pair it creates, not for a value
     mdr_repository.mdr_query(
-        "CREATE (:CTPackage {uid: 'p', effective_date: datetime('2025-03-28T00:00:00Z')})"
+        "CREATE (:CTPackage {uid: 'SDTM__CT__2025-03-28', effective_date: datetime('2025-03-28T00:00:00Z')})"
     )
 
     assert mdr_repository.get_head_effective_date() == "2025-03-28"
     assert mdr_repository.get_head_effective_date(excluding="2025-03-28") is None
+
+
+def test_a_sponsor_package_is_not_the_mdr_head(databases):
+    """A package the sponsor made for their own terms has a date and sits in a CDISC
+    catalogue, but is not a release: counted, it would refuse every CDISC release."""
+
+    del databases  # depended on for the clean pair it creates, not for a value
+    given_mdr_head("2025-03-28")
+    mdr_repository.mdr_query(
+        "CREATE (:CTPackage {uid: 'Sponsor SDTM CT 2026-11-02', "
+        "effective_date: date('2026-11-02')})"
+    )
+
+    assert mdr_repository.get_head_effective_date() == "2025-03-28"
 
 
 def test_the_release_at_the_mdr_head_is_not_reported_as_new(databases, monkeypatch):

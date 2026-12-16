@@ -8,6 +8,8 @@
 # - Discovers license files from packages directories or from an optional fallback directory if package does not include a license file.
 # - Raises warnings/errors for missing licenses or when the fallback license filename does not include the current version number of the package.
 # - Log messages can be formatted for Azure DevOps pipelines.
+# - GitHub Actions automatically receives warning/error annotations and a job summary.
+# - SBOM_REPORT_PATH collects component results for one combined summary across steps.
 # - Outputs SBOM in Markdown format to standard output or a file.
 # - The built SBOM includes a summary table which list installed packages with name, version, license type, and (optional) author columns.
 # - Packages are sorted by name: Python names normalized by PEP 503, Node names case-insensitively.
@@ -36,12 +38,13 @@
 #
 # Exit code is a bitmask with the following bits:
 # - 0: No issues.
-# - 1: Warning for missing versioned fallback license file.
+# - 1: Warning for missing versioned fallback license file or invalid package metadata.
 # - 2: Error for missing fallback license files.
 # - 4: Error for missing packages.
 # - anything non-0 for an unhandled error.
 
 import argparse
+import html
 import importlib.metadata
 import json
 import logging
@@ -51,8 +54,11 @@ import re
 import sys
 import textwrap
 import tomllib
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
 from glob import glob
-from typing import Callable
+from pathlib import Path
+from typing import ClassVar
 
 log = logging.getLogger(__name__)
 
@@ -385,6 +391,12 @@ def fallback_license_paths(
     non_versioned_paths = sorted(glob(os.path.join(fallback_dir, f"{name}*")))
 
     if not versioned_paths:
+        repository_root = Path(
+            os.environ.get("GITHUB_WORKSPACE") or Path(__file__).resolve().parents[1]
+        ).resolve()
+        expected_location = Path(expected_path).resolve()
+        if expected_location.is_relative_to(repository_root):
+            expected_location = expected_location.relative_to(repository_root)
         if non_versioned_paths:
             # Fallback path for specific version is missing
             log.warning(
@@ -392,9 +404,9 @@ def fallback_license_paths(
                 " needs to be updated at: %s",
                 name,
                 version,
-                expected_path,
+                expected_location.as_posix(),
             )
-            _EXIT_CODE &= 1
+            _EXIT_CODE |= 1
             paths = non_versioned_paths
 
         else:
@@ -402,9 +414,9 @@ def fallback_license_paths(
             log.error(
                 "Missing fallback license for module '%s', needs to be created at: %s",
                 name,
-                expected_path,
+                expected_location.as_posix(),
             )
-            _EXIT_CODE &= 2
+            _EXIT_CODE |= 2
             paths = []
 
     else:
@@ -543,6 +555,8 @@ def read_package_json_if_exists(
 ) -> dict | None:
     """Reads package.json file from Node package directory and returns as dictionary."""
 
+    global _EXIT_CODE
+
     filepath = os.path.join(module_path, filename)
     if not os.path.exists(filepath):
         return None
@@ -556,6 +570,7 @@ def read_package_json_if_exists(
             type(metadata).__name__,
             filepath,
         )
+        _EXIT_CODE |= 1
         return None
 
     return metadata
@@ -574,13 +589,24 @@ def read_uv_lock(filepath: str = "uv.lock") -> list[tuple[str, str, bool]]:
     Markers are not evaluated (that would require a non-stdlib parser), so a
     package reachable only through marked edges is flagged as conditional and
     may legitimately be absent from the installed environment.
+
+    Packages from a local source (a path dependency such as the shared
+    osb_auth package) are first-party code from this repository: they are
+    walked, so their dependencies are listed, but not listed themselves.
     """
 
     with open(filepath, mode="rb") as f:
         lock = tomllib.load(f)
 
     packages = {pkg["name"]: pkg for pkg in lock["package"]}
-    root = next(pkg for pkg in lock["package"] if pkg.get("source") == {"virtual": "."})
+    roots = [
+        pkg
+        for pkg in lock["package"]
+        if pkg.get("source") in ({"virtual": "."}, {"editable": "."})
+    ]
+    if len(roots) != 1:
+        raise ValueError(f"Expected one project root in {filepath}, found {len(roots)}")
+    root = roots[0]
 
     def walk(skip_marked: bool) -> dict[str, str]:
         def dependencies(pkg: dict) -> list[str]:
@@ -606,8 +632,20 @@ def read_uv_lock(filepath: str = "uv.lock") -> list[tuple[str, str, bool]]:
     unconditional = walk(skip_marked=True)
 
     return [
-        (name, version, name not in unconditional) for name, version in closure.items()
+        (name, version, name not in unconditional)
+        for name, version in closure.items()
+        if not is_local_uv_package(packages[name])
     ]
+
+
+# uv.lock source kinds for packages that live in this repository rather than
+# on an index or at a URL
+_LOCAL_UV_SOURCES = {"editable", "directory", "path", "virtual"}
+
+
+def is_local_uv_package(pkg: dict) -> bool:
+    """True for a uv.lock package whose source is a local directory."""
+    return bool(_LOCAL_UV_SOURCES & pkg.get("source", {}).keys())
 
 
 def discover_node_packages(
@@ -793,6 +831,17 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Discover Node packages using package-lock.json",
     )
+    mode.add_argument(
+        "--github-summary-from",
+        metavar="FILE",
+        help="Publish a combined GitHub job summary from collected component results",
+    )
+    parser.add_argument(
+        "--components",
+        nargs="+",
+        default=[],
+        help="Component order for the combined summary; absent results are marked Not run",
+    )
 
     parser.add_argument(
         "--ado",
@@ -865,7 +914,7 @@ def parse_args() -> argparse.Namespace:
 class ADOFormatter(logging.Formatter):
     """Formatter mapping Python log levels to Azure DevOps-style logs messages."""
 
-    LEVELS_MAP = {
+    LEVELS_MAP: ClassVar[dict[int, str]] = {
         logging.CRITICAL: "##vso[task.logissue type=error]",
         logging.ERROR: "##vso[task.logissue type=error]",
         logging.WARNING: "##vso[task.logissue type=warning]",
@@ -876,6 +925,112 @@ class ADOFormatter(logging.Formatter):
         prefix = self.LEVELS_MAP.get(record.levelno, "##[debug]")
         message = super().format(record)
         return f"{prefix}{message}"
+
+
+@dataclass
+class SBOMReport:
+    project: str
+    warnings: int
+    errors: int
+    exit_code: int
+    issues: list[str]
+
+
+def build_github_summary(reports: list[SBOMReport], components: list[str]) -> str:
+    """Build one table followed by all findings grouped by component."""
+    by_project = {report.project: report for report in reports}
+    projects = dict.fromkeys([*components, *by_project])
+    lines = [
+        "## SBOM summary",
+        "",
+        "| Component SBOM | Warnings | Errors | Error Code |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    for project in projects:
+        name = html.escape(project).replace("|", "&#124;")
+        if report := by_project.get(project):
+            lines.append(
+                f"| {name} | {report.warnings} | {report.errors} | {report.exit_code} |"
+            )
+        else:
+            lines.append(f"| {name} | Not run | Not run | Not run |")
+    lines.extend(
+        [
+            "",
+            (
+                "Any nonzero error code blocks merging. Not run means no SBOM result "
+                "was collected (for example, installation or generation failed)."
+            ),
+            "",
+            "## Findings to fix",
+            "",
+        ]
+    )
+    for project in projects:
+        report = by_project.get(project)
+        if report is not None and report.issues:
+            lines.extend(
+                [
+                    f"### {html.escape(project)}",
+                    "",
+                    "<pre>",
+                    html.escape("\n".join(report.issues)),
+                    "</pre>",
+                    "",
+                ]
+            )
+    if not any(report.issues for report in reports):
+        lines.append(
+            "No warnings or errors were reported by completed SBOM generators."
+        )
+    return "\n".join(lines) + "\n"
+
+
+class GitHubActionsHandler(logging.StreamHandler):
+    """Annotates SBOM findings and collects results for the GitHub job summary."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFormatter(logging.Formatter("%(message)s"))
+        self.issues: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.levelno >= logging.WARNING:
+            self.issues.append(record)
+        super().emit(record)
+
+    def format(self, record: logging.LogRecord) -> str:
+        message = super().format(record)
+        if record.levelno < logging.WARNING:
+            return message
+        level = "error" if record.levelno >= logging.ERROR else "warning"
+        message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        return f"::{level} title=SBOM::{message}"
+
+    def write_summary(self, project: str, exit_code: int) -> None:
+        report = SBOMReport(
+            project=project,
+            warnings=sum(
+                logging.WARNING <= record.levelno < logging.ERROR
+                for record in self.issues
+            ),
+            errors=sum(record.levelno >= logging.ERROR for record in self.issues),
+            exit_code=exit_code,
+            issues=[
+                f"{record.levelname}: {record.getMessage()}" for record in self.issues
+            ],
+        )
+        if report_path := os.environ.get("SBOM_REPORT_PATH"):
+            with open(report_path, "a", encoding="utf8") as output:
+                output.write(json.dumps(asdict(report)) + "\n")
+            return
+
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if not summary_path:
+            return
+
+        with open(summary_path, "a", encoding="utf8") as summary:
+            summary.write(build_github_summary([report], []))
 
 
 def main() -> int:
@@ -889,6 +1044,16 @@ def main() -> int:
 
     args = parse_args()
 
+    if args.github_summary_from:
+        reports = []
+        if os.path.exists(args.github_summary_from):
+            with open(args.github_summary_from, encoding="utf8") as source:
+                reports = [SBOMReport(**json.loads(line)) for line in source]
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as summary:
+            summary.write(build_github_summary(reports, args.components))
+        return 0
+
+    github_handler: GitHubActionsHandler | None = None
     if args.ado:
         handler = logging.StreamHandler()
         handler.setFormatter(ADOFormatter("%(message)s"))
@@ -896,6 +1061,9 @@ def main() -> int:
             level=logging.INFO,
             handlers=[handler],
         )
+    elif os.environ.get("GITHUB_ACTIONS") == "true":
+        github_handler = GitHubActionsHandler()
+        logging.basicConfig(level=logging.INFO, handlers=[github_handler])
     else:
         logging.basicConfig(level=logging.INFO)
 
@@ -926,6 +1094,13 @@ def main() -> int:
         ),
         file=args.output,
     )
+
+    if github_handler is not None:
+        project = os.path.relpath(
+            args.DIR or os.getcwd(),
+            os.environ.get("GITHUB_WORKSPACE", os.getcwd()),
+        )
+        github_handler.write_summary(project, _EXIT_CODE)
 
     return _EXIT_CODE
 

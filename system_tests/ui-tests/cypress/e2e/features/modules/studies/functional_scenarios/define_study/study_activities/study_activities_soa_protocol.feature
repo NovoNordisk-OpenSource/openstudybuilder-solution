@@ -1,4 +1,4 @@
-@REQ_ID:1074260 
+@REQ_ID:novo-osb-urs-view-study-definition-for-protocol 
 
 Feature: Studies - Define Study - Study Activities - Schedule of Activities - Protocol
          As a Study Write user,

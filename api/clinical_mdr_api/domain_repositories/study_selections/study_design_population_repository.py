@@ -12,6 +12,7 @@ from clinical_mdr_api.domain_repositories._utils.helpers import (
 from clinical_mdr_api.domain_repositories.generic_repository import (
     _manage_versioning_with_relations,
 )
+from clinical_mdr_api.domain_repositories.models.activities import ActivityInstanceRoot
 from clinical_mdr_api.domain_repositories.models.study import StudyRoot, StudyValue
 from clinical_mdr_api.domain_repositories.models.study_audit_trail import (
     Create,
@@ -23,6 +24,7 @@ from clinical_mdr_api.domain_repositories.models.study_selections import (
 )
 from clinical_mdr_api.domains.study_selections.study_design_population import (
     StudyDesignPopulationHistoryVO,
+    StudyDesignPopulationType,
     StudyDesignPopulationVO,
 )
 from common import exceptions
@@ -64,12 +66,21 @@ class StudyDesignPopulationRepository:
                     -[:HAS_STUDY_DESIGN_POPULATION]
                     ->(sdp:StudyDesignPopulation)
                 MATCH (sdp)<-[:AFTER]-(sa:StudyAction)
+                OPTIONAL MATCH (sv)-[:HAS_STUDY_COHORT]->(sc:StudyCohort)-[:STUDY_COHORT_HAS_DESIGN_POPULATION]->(:StudyDesignPopulation {uid: sdp.uid})
+                WITH sv, sdp, sa, [c IN collect(DISTINCT {uid: sc.uid, name: sc.name}) WHERE c.uid IS NOT NULL] AS study_cohorts
+                OPTIONAL MATCH (sdp)-[:STUDY_DESIGN_POPULATION_HAS_ACTIVITY_INSTANCE]->(aiv:ActivityInstanceValue)<-[:HAS_VERSION]-(air:ActivityInstanceRoot)
+                WITH sdp, sa, study_cohorts, head(collect(DISTINCT {uid: air.uid, name: aiv.name, is_updated: aiv IS NOT NULL AND NOT (air)-[:LATEST_FINAL]->(aiv)})) AS activity_instance
                 RETURN DISTINCT
                     sdp.uid              AS uid,
                     sdp.group_id         AS group_id,
                     sdp.name             AS name,
                     sdp.definition       AS definition,
                     sdp.notes            AS notes,
+                    sdp.population_type  AS population_type,
+                    study_cohorts         AS study_cohorts,
+                    activity_instance.uid  AS activity_instance_uid,
+                    activity_instance.name AS activity_instance_name,
+                    activity_instance.is_updated AS activity_instance_updated,
                     sdp.order            AS order,
                     sdp.accepted_version AS accepted_version,
                     sa.date              AS start_date,
@@ -88,12 +99,21 @@ class StudyDesignPopulationRepository:
                     -[:HAS_STUDY_DESIGN_POPULATION]
                     ->(sdp:StudyDesignPopulation)
                 MATCH (sdp)<-[:AFTER]-(sa:StudyAction)
+                OPTIONAL MATCH (sv)-[:HAS_STUDY_COHORT]->(sc:StudyCohort)-[:STUDY_COHORT_HAS_DESIGN_POPULATION]->(:StudyDesignPopulation {uid: sdp.uid})
+                WITH sv, sdp, sa, [c IN collect(DISTINCT {uid: sc.uid, name: sc.name}) WHERE c.uid IS NOT NULL] AS study_cohorts
+                OPTIONAL MATCH (sdp)-[:STUDY_DESIGN_POPULATION_HAS_ACTIVITY_INSTANCE]->(aiv:ActivityInstanceValue)<-[:HAS_VERSION]-(air:ActivityInstanceRoot)
+                WITH sdp, sa, study_cohorts, head(collect(DISTINCT {uid: air.uid, name: aiv.name, is_updated: aiv IS NOT NULL AND NOT (air)-[:LATEST_FINAL]->(aiv)})) AS activity_instance
                 RETURN
                     sdp.uid              AS uid,
                     sdp.group_id         AS group_id,
                     sdp.name             AS name,
                     sdp.definition       AS definition,
                     sdp.notes            AS notes,
+                    sdp.population_type  AS population_type,
+                    study_cohorts         AS study_cohorts,
+                    activity_instance.uid  AS activity_instance_uid,
+                    activity_instance.name AS activity_instance_name,
+                    activity_instance.is_updated AS activity_instance_updated,
                     sdp.order            AS order,
                     sdp.accepted_version AS accepted_version,
                     sa.date              AS start_date,
@@ -106,6 +126,51 @@ class StudyDesignPopulationRepository:
         rows = utils.db_result_to_list((result, _))
         return [self._row_to_vo(row, study_uid=study_uid) for row in rows]
 
+    def find_cohort_data_response_values(
+        self, study_uid: str, population_uid: str
+    ) -> list[dict[str, str]]:
+        """Cohorts linked to a population that have a Data Response Value set."""
+        rows, _ = db.cypher_query(
+            """
+            MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(sv:StudyValue)
+                -[:HAS_STUDY_COHORT]->(sc:StudyCohort)
+                -[:STUDY_COHORT_HAS_DESIGN_POPULATION]->
+                (:StudyDesignPopulation {uid: $population_uid})
+            MATCH (sc)-[:HAS_DATA_RESPONSE_VALUE]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(term:CTTermRoot)
+            OPTIONAL MATCH (term)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)
+                -[:LATEST]->(name_value:CTTermNameValue)
+            RETURN DISTINCT sc.uid AS cohort_uid, sc.name AS cohort_name,
+                term.uid AS term_uid, name_value.name AS term_name
+            ORDER BY cohort_uid
+            """,
+            {"study_uid": study_uid, "population_uid": population_uid},
+        )
+        return [
+            {
+                "cohort_uid": row[0],
+                "cohort_name": row[1],
+                "term_uid": row[2],
+                "term_name": row[3],
+            }
+            for row in rows
+        ]
+
+    def find_linked_criteria_uids(
+        self, study_uid: str, population_uid: str
+    ) -> list[str]:
+        rows, _ = db.cypher_query(
+            """
+            MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(sv:StudyValue)
+                -[:HAS_STUDY_CRITERIA]->(sc:StudyCriteria)
+                -[:HAS_STUDY_DESIGN_POPULATION]->
+                (:StudyDesignPopulation {uid: $population_uid})
+            RETURN DISTINCT sc.uid AS criteria_uid
+            ORDER BY criteria_uid
+            """,
+            {"study_uid": study_uid, "population_uid": population_uid},
+        )
+        return [row[0] for row in rows]
+
     @staticmethod
     def _row_to_vo(row: dict[str, Any], study_uid: str) -> StudyDesignPopulationVO:
         return StudyDesignPopulationVO(
@@ -115,10 +180,17 @@ class StudyDesignPopulationRepository:
             name=row["name"],
             definition=row["definition"],
             notes=row["notes"],
+            population_type=StudyDesignPopulationType(
+                row.get("population_type") or StudyDesignPopulationType.GENERAL
+            ),
             order=row["order"],
             author_id=row["author_id"],
             start_date=row["start_date"],
             accepted_version=bool(row.get("accepted_version")),
+            study_cohorts=row.get("study_cohorts") or [],
+            activity_instance_uid=row.get("activity_instance_uid"),
+            activity_instance_name=row.get("activity_instance_name"),
+            activity_instance_updated=bool(row.get("activity_instance_updated")),
         )
 
     @staticmethod
@@ -132,6 +204,9 @@ class StudyDesignPopulationRepository:
             name=row["name"],
             definition=row["definition"],
             notes=row["notes"],
+            population_type=StudyDesignPopulationType(
+                row.get("population_type") or StudyDesignPopulationType.GENERAL
+            ),
             order=row["order"],
             author_id=row["author_id"],
             start_date=row["start_date"],
@@ -164,12 +239,21 @@ class StudyDesignPopulationRepository:
                     -[:HAS_STUDY_DESIGN_POPULATION]
                     ->(sdp:StudyDesignPopulation {uid: $population_uid})
                 MATCH (sdp)<-[:AFTER]-(sa:StudyAction)
+                OPTIONAL MATCH (sv)-[:HAS_STUDY_COHORT]->(sc:StudyCohort)-[:STUDY_COHORT_HAS_DESIGN_POPULATION]->(:StudyDesignPopulation {uid: sdp.uid})
+                WITH sv, sdp, sa, [c IN collect(DISTINCT {uid: sc.uid, name: sc.name}) WHERE c.uid IS NOT NULL] AS study_cohorts
+                OPTIONAL MATCH (sdp)-[:STUDY_DESIGN_POPULATION_HAS_ACTIVITY_INSTANCE]->(aiv:ActivityInstanceValue)<-[:HAS_VERSION]-(air:ActivityInstanceRoot)
+                WITH sdp, sa, study_cohorts, head(collect(DISTINCT {uid: air.uid, name: aiv.name, is_updated: aiv IS NOT NULL AND NOT (air)-[:LATEST_FINAL]->(aiv)})) AS activity_instance
                 RETURN
                     sdp.uid              AS uid,
                     sdp.group_id         AS group_id,
                     sdp.name             AS name,
                     sdp.definition       AS definition,
                     sdp.notes            AS notes,
+                    sdp.population_type  AS population_type,
+                    study_cohorts         AS study_cohorts,
+                    activity_instance.uid  AS activity_instance_uid,
+                    activity_instance.name AS activity_instance_name,
+                    activity_instance.is_updated AS activity_instance_updated,
                     sdp.order            AS order,
                     sdp.accepted_version AS accepted_version,
                     sa.date              AS start_date,
@@ -188,12 +272,21 @@ class StudyDesignPopulationRepository:
                     -[:HAS_STUDY_DESIGN_POPULATION]
                     ->(sdp:StudyDesignPopulation {uid: $population_uid})
                 MATCH (sdp)<-[:AFTER]-(sa:StudyAction)
+                OPTIONAL MATCH (sv)-[:HAS_STUDY_COHORT]->(sc:StudyCohort)-[:STUDY_COHORT_HAS_DESIGN_POPULATION]->(:StudyDesignPopulation {uid: sdp.uid})
+                WITH sv, sdp, sa, [c IN collect(DISTINCT {uid: sc.uid, name: sc.name}) WHERE c.uid IS NOT NULL] AS study_cohorts
+                OPTIONAL MATCH (sdp)-[:STUDY_DESIGN_POPULATION_HAS_ACTIVITY_INSTANCE]->(aiv:ActivityInstanceValue)<-[:HAS_VERSION]-(air:ActivityInstanceRoot)
+                WITH sdp, sa, study_cohorts, head(collect(DISTINCT {uid: air.uid, name: aiv.name, is_updated: aiv IS NOT NULL AND NOT (air)-[:LATEST_FINAL]->(aiv)})) AS activity_instance
                 RETURN
                     sdp.uid              AS uid,
                     sdp.group_id         AS group_id,
                     sdp.name             AS name,
                     sdp.definition       AS definition,
                     sdp.notes            AS notes,
+                    sdp.population_type  AS population_type,
+                    study_cohorts         AS study_cohorts,
+                    activity_instance.uid  AS activity_instance_uid,
+                    activity_instance.name AS activity_instance_name,
+                    activity_instance.is_updated AS activity_instance_updated,
                     sdp.order            AS order,
                     sdp.accepted_version AS accepted_version,
                     sa.date              AS start_date,
@@ -232,6 +325,7 @@ class StudyDesignPopulationRepository:
                 after.name       AS name,
                 after.definition AS definition,
                 after.notes      AS notes,
+                after.population_type AS population_type,
                 after.order      AS order,
                 head([lbl IN labels(action) WHERE lbl IN ['Create', 'Edit', 'Delete']]) AS change_type,
                 action.date      AS start_date,
@@ -263,6 +357,7 @@ class StudyDesignPopulationRepository:
                 after.name       AS name,
                 after.definition AS definition,
                 after.notes      AS notes,
+                after.population_type AS population_type,
                 after.order      AS order,
                 head([lbl IN labels(action) WHERE lbl IN ['Create', 'Edit', 'Delete']]) AS change_type,
                 action.date      AS start_date,
@@ -324,12 +419,36 @@ class StudyDesignPopulationRepository:
             name=item.name,
             definition=item.definition,
             notes=item.notes,
+            population_type=item.population_type.value,
         )
         if item.uid is not None:
             new_node.uid = item.uid
         new_node.save()
         if item.uid is None:
             item.uid = new_node.uid
+
+        if item.activity_instance_uid:
+            activity_instance_root = ActivityInstanceRoot.nodes.get_or_none(
+                uid=item.activity_instance_uid
+            )
+            activity_instance_value = (
+                activity_instance_root.latest_final.get_or_none()
+                if activity_instance_root
+                else None
+            )
+            exceptions.NotFoundException.raise_if(
+                activity_instance_value is None,
+                "Final Activity Instance",
+                item.activity_instance_uid,
+            )
+            new_node.has_activity_instance.connect(activity_instance_value)
+            item.activity_instance_name = activity_instance_value.name
+        else:
+            item.activity_instance_name = None
+
+        exclude_relationships = [
+            StudyDesignPopulationNeomodel.has_activity_instance,
+        ]
 
         if create:
             log.info(
@@ -365,6 +484,7 @@ class StudyDesignPopulationRepository:
                     action_type=Edit,
                     before=previous_item,
                     after=new_node,
+                    exclude_relationships=exclude_relationships,
                     author_id=self.author_id,
                 )
                 study_value.has_study_design_population.connect(new_node)
@@ -379,6 +499,7 @@ class StudyDesignPopulationRepository:
                     action_type=Delete,
                     before=previous_item,
                     after=new_node,
+                    exclude_relationships=exclude_relationships,
                     author_id=self.author_id,
                 )
 

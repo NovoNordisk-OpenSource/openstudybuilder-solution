@@ -1,4 +1,4 @@
-@REQ_ID:1074260
+@REQ_ID:novo-osb-urs-study-activity-soa
 Feature: Studies - Study Activities - Study Visits groups
     See shared notes for study visits in file study-visit-intro-notes.txt
 
@@ -32,6 +32,7 @@ Feature: Studies - Study Activities - Study Visits groups
         Then Visits are collapsed as 'V2-V4' in detailed SoA view
         And Visits study weeks are collapsed as '1-4' in detailed SoA view
         And The page 'study_structure/visits' is opened for current study
+        And The 'visit-view-type-table' button is clicked
         And Visits 'V2, V3, V4' have group displayed as 'V2-V4' in table
 
     Scenario: [Collapse][List] User must be able to collapse visit in list
@@ -50,6 +51,7 @@ Feature: Studies - Study Activities - Study Visits groups
         Then Visits are collapsed as 'V2,V3,V4' in detailed SoA view
         And Visits study weeks are collapsed as '1,2,4' in detailed SoA view
         And The page 'study_structure/visits' is opened for current study
+        And The 'visit-view-type-table' button is clicked
         And Visits 'V2, V3, V4' have group displayed as 'V2,V3,V4' in table
 
     @pending_implementation
@@ -96,6 +98,7 @@ Feature: Studies - Study Activities - Study Visits groups
         Then Visits are collapsed as 'V1,V2' in detailed SoA view
         And Visits study weeks are collapsed as '0,1' in detailed SoA view
         And The page 'study_structure/visits' is opened for current study
+        And The 'visit-view-type-table' button is clicked
         And Visits 'V1, V2' have group displayed as 'V1,V2' in table
 
     Scenario: [Collapse][Range][Remove] User must be able to remove range visit group
@@ -112,6 +115,7 @@ Feature: Studies - Study Activities - Study Visits groups
         Then Visits are no longer collapsed in detailed SoA view
         And Visits study weeks are no longer collapsed in detailed SoA view
         And The page 'study_structure/visits' is opened for current study
+        And The 'visit-view-type-table' button is clicked
         And Visits are no longer grouped in table
 
     Scenario: [Collapse][List][Remove] User must be able to remove list visit group
@@ -128,6 +132,7 @@ Feature: Studies - Study Activities - Study Visits groups
         Then Visits are no longer collapsed in detailed SoA view
         And Visits study weeks are no longer collapsed in detailed SoA view
         And The page 'study_structure/visits' is opened for current study
+        And The 'visit-view-type-table' button is clicked
         And Visits are no longer grouped in table
 
     Scenario: [Collapse][Negative case][Inconsecutive visit] User must be able to collapse inconsecutive visits as List
@@ -218,6 +223,7 @@ Feature: Studies - Study Activities - Study Visits groups
         And Option for collapsing in 'list' is selected
         And Form save button is clicked
         And The page 'study_structure/visits' is opened for current study
+        And The 'visit-view-type-table' button is clicked
         And User search for visit with name 'Visit 2'
         And The 'Delete' option is clicked from the three dot menu list
         Then The pop up displays "The study visit can't be deleted as it is part of visit group V2,V3. The visit group should be uncollapsed first."
@@ -234,12 +240,12 @@ Feature: Studies - Study Activities - Study Visits groups
         And Option for collapsing in 'list' is selected
         And Form save button is clicked
         And The page 'study_structure/visits' is opened for current study
-        And User search for visit with name 'Visit 2'
-        And The 'Edit' option is clicked from the three dot menu list
-        And Form continue button is clicked
-        And Epoch 'Intervention' is selected for the visit
-        And Form continue button is clicked
-        And Form save button is clicked
+        And The 'visit-view-type-table' button is clicked
+        And User waits for the table
+        And The pencil button is clicked
+        And The user edits the visit 'Visit 2' in table view with following data:
+         | epoch             | Intervention        |
+        And The save visit changes button is clicked
         Then The pop up displays "The study visit can't be edited as it is part of visit group V2,V3. The visit group should be uncollapsed first."
 
     Scenario: [Collapse][Negative case][Edit visit] User must not be able to edit visit attributes if it is part of the visit group
@@ -254,18 +260,13 @@ Feature: Studies - Study Activities - Study Visits groups
         And Option for collapsing in 'list' is selected
         And Form save button is clicked
         And The page 'study_structure/visits' is opened for current study
-        And User search for visit with name 'Visit 2'
-        And The 'Edit' option is clicked from the three dot menu list
-        And Form continue button is clicked
-        And Form continue button is clicked
-        And Time unit 'days' is selected for the visit
-        And Form save button is clicked
+        And The 'visit-view-type-table' button is clicked
+        And User waits for the table
+        And The pencil button is clicked
+        And The user edits the visit 'Visit 2' in table view with following data:
+         | timeUnit             | days        |
+        And The save visit changes button is clicked
         Then The pop up displays "The study visit can't be edited as it is part of visit group V2,V3. The visit group should be uncollapsed first."
 
     @manual_test
     Scenario: Footnote must be applied to all visits in visit group when collapsing
-        Given The page 'activities/soa' is opened for current study
-        And Multiple visits are defined for that study
-        When User applies a footnote to one of the visits
-        And The user collapses multiple visits including visit with footnote
-        Then The footnote is applied onto all visits in the visit group

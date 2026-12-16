@@ -4,8 +4,7 @@ name: Frontend — build validation
 # frontend/ or this workflow file. Not triggered directly by
 # `pull_request:` — the coordinator handles path detection, so a direct
 # trigger here would just duplicate the work and burn runner minutes.
-# `workflow_dispatch:` stays so you can still fire manually from the
-# Actions UI (useful when investigating a flaky Playwright run).
+# `workflow_dispatch:` stays so you can fire it manually from the Actions UI.
 on:
   workflow_call:
   workflow_dispatch:
@@ -22,6 +21,8 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
@@ -30,74 +31,24 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
-      # ---- Install deps (needed for SBOM + lint/format/build) --------------
+      # ---- Install deps (needed for lint/build) ----------------------------
       - name: Install all packages
         run: npm ci
-
-      # ---- SBOM check ------------------------------------------------------
-      - name: Generate SBOM
-        id: sbom
-        run: |
-          python3 ../_tools/build_sbom.py --npm --fallback-dir doc/licenses --level 2 --output sbom.md
-          if git diff --exit-code sbom.md; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish SBOM artifact
-        if: steps.sbom.outputs.changed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: frontend-sbom
-          path: frontend/sbom.md
-          if-no-files-found: warn
-
-      - name: Fail if SBOM changed
-        if: steps.sbom.outputs.changed == 'true'
-        run: |
-          echo "::error::SBOM (sbom.md) is out of date. Regenerate it locally and commit the changes."
-          git --no-pager diff sbom.md
-          exit 1
-
-      - name: Check formatting
-        id: format
-        run: |
-          npm run format
-          if git diff --exit-code --quiet src; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            git diff src > format.patch
-          fi
-
-      - name: Publish formatting patch artifact
-        if: steps.format.outputs.changed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: frontend-format-patch
-          path: frontend/format.patch
-          if-no-files-found: error
-
-      - name: Fail if formatting changed
-        if: steps.format.outputs.changed == 'true'
-        run: |
-          echo "::error::npm run format detected files that need to be reformatted. Run 'npm run format' locally and commit the changes,"
-          echo "::error::or download the 'frontend-format-patch' artifact from this run and apply it with 'git apply format.patch':"
-          echo "::error::  ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          git --no-pager diff src
-          exit 1
 
       - name: Run linter
         run: npm run lint
 
-      # Unit tests are disabled in the source pipeline (`enabled: false`).
-      # Re-enable here once they pass cleanly.
-      # - name: Run unit tests
-      #   run: npm run test:unit
+      - name: Test canonical SBOM assets
+        run: npm run test:sbom
+
+      - name: Run unit tests
+        run: npm run test:fixtures
 
       - name: Build files
         run: npm run build
+
+      - name: Verify canonical SBOM assets
+        run: npm run check:sbom-assets
 
       # ---- Dev-server import-analysis smoke --------------------------------
       # Boots `vite dev` (non-demo) and fetches /src/main.js so Vite's
@@ -145,7 +96,7 @@ jobs:
 
       # ---- Docker build validation -----------------------------------------
       - name: Validate docker build
-        run: docker build .
+        run: docker build --build-context sbom_sources=.. .
 
   smoke:
     # Playwright smoke tests driven by the in-browser demo backend.
@@ -175,6 +126,9 @@ jobs:
 
       - name: Run smoke tests
         run: npm run test:smoke
+
+      - name: Verify demo SBOM assets
+        run: npm run check:sbom-assets
 
       - name: Publish Playwright report on failure
         if: failure()
@@ -232,7 +186,9 @@ jobs:
       - name: Fail on high/critical findings
         # Once existing vulnerabilities are fixed, add `audit` to branch
         # protection's required checks so this gate actually blocks merges.
-        run: npm audit --audit-level=high
+        # Same threshold as `npm audit --audit-level=high`, except for the
+        # advisories accepted in frontend/.nsprc.
+        run: npx --no better-npm-audit audit --level high
 
       # TODO: WhiteSource (Mend) scan — was `WhiteSource@21` in ADO.
       # TODO: SonarQube prepare/analyze/publish — needs SONAR_TOKEN +

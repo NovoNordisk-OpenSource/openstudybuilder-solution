@@ -516,6 +516,8 @@ import ConfirmDialog from '@/components/tools/ConfirmDialog.vue'
 import { useUnitsStore } from '@/stores/units'
 import filteringParameters from '@/utils/filteringParameters'
 import _isEmpty from 'lodash/isEmpty'
+import _omit from 'lodash/omit'
+import formUtils from '@/utils/forms'
 import { useAccessGuard } from '@/composables/accessGuard'
 import { useEditableLibraries } from '@/composables/editableLibraries'
 import { useDragAndDrop } from '@formkit/drag-and-drop/vue'
@@ -1025,20 +1027,21 @@ function checkFieldAvailable(dataType) {
   originFieldCheck.value = true
   lengthFieldCheck.value = true
 
-  if (
-    !['text', 'string', 'integer', 'float'].includes(
-      dataType?.submission_value?.toLowerCase()
-    )
-  ) {
+  // The data type is a CT term; its ODM type name is the submission value
+  const type = dataType?.submission_value?.toLowerCase()
+
+  if (!['text', 'string', 'integer', 'float'].includes(type)) {
     lengthFieldCheck.value = false
     form.value.length = null
   }
 
-  if (dataType === 'float') {
+  if (type === 'float') {
     digitsFieldCheck.value = true
+  } else {
+    form.value.significant_digits = null
   }
 
-  if (dataType === 'comment') {
+  if (type === 'comment') {
     originFieldCheck.value = false
   }
 }
@@ -1298,12 +1301,10 @@ async function submit() {
     form.value.terms = []
   }
 
-  if (form.value.length == '') {
-    form.value.length = null
-  }
-  if (form.value.significant_digits == '') {
-    form.value.significant_digits = null
-  }
+  form.value.length = formUtils.toNumberOrNull(form.value.length)
+  form.value.significant_digits = formUtils.toNumberOrNull(
+    form.value.significant_digits
+  )
 
   const elements = []
   const attributes = []
@@ -1338,9 +1339,15 @@ async function submit() {
       selectedExternalQuestionCodelist.value?.codelist_uid
   }
 
-  const payload = isComment.value
+  const fields = isComment.value
     ? { ...form.value, ...COMMENT_ITEM_EMPTY_PROPERTIES }
     : form.value
+  // datatype_uid carries the chosen type. Activity instances are linked only
+  // when editing (creating has no such step), so a new item sends none.
+  const payload = _omit(
+    fields,
+    isEdit() ? ['datatype'] : ['datatype', 'activity_instances']
+  )
 
   try {
     if (isEdit()) {

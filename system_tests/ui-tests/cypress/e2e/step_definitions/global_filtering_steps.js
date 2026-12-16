@@ -49,12 +49,18 @@ When('The user adds status to filters', () => cy.addTableFilter('Status'))
 
 function filterByStatus(statusValue, initialFiltering) {
     cy.longWaitForTable()
-    if (initialFiltering) cy.clickButton("filters-button", false)
-    cy.get('button.clearAllBtn').filter(':visible').click()
+    initialFiltering ? cy.clickButton("filters-button", false) : clearFilters()
     cy.contains('[data-cy="filter-field"]', 'Status').click()
     cy.get('.v-overlay__content .v-list').filter(':visible').should('not.contain', 'No data available')
-    cy.get('.v-overlay__content .v-list').filter(':visible').contains('.v-list-item', statusValue).find('input').click()
+    cy.get('.v-overlay__content .v-list').filter(':visible').contains('.v-list-item', statusValue).find('input').check()
     cy.wait(500)
+}
+
+function clearFilters() {
+    cy.intercept('*?page_number=1&page_size=*&total_count=true*').as('statusFilterRequest')
+    cy.get('button.clearAllBtn').filter(':visible').click()
+    cy.wait('@statusFilterRequest')
+    cy.longWaitForTable()
 }
 
 function filterTable(timeoutValue) {

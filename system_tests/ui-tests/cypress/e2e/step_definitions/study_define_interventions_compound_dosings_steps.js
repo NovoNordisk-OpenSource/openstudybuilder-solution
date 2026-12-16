@@ -36,7 +36,7 @@ Then('The dose value drop-down is not displayed', () => {
 })
 
 When('The user enters {string} in the composition field', (value) => {
-    cy.get('[data-cy="composition"]').clear().type(value)
+    cy.get('[data-cy="composition"] input').clear().type(value)
 })
 
 Then('The composition field is empty', () => {

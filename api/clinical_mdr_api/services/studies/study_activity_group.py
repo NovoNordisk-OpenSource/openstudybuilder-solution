@@ -23,7 +23,7 @@ from clinical_mdr_api.services._meta_repository import MetaRepository
 from clinical_mdr_api.services.studies.study_activity_selection_base import (
     StudyActivitySelectionBaseService,
 )
-from common.exceptions import BusinessLogicException, ValidationException
+from common.exceptions import BusinessLogicException
 
 
 class StudyActivityGroupService(
@@ -135,18 +135,22 @@ class StudyActivityGroupService(
     ):
         pass
 
+    def _patch_changes_nothing(
+        self,
+        request_object: StudyActivityGroupEditInput,
+        current_object: StudySelectionActivityGroupVO,
+    ) -> bool:
+        # Already shown or hidden, as one of several merged into one Protocol SoA row may be
+        return (
+            request_object.show_activity_group_in_protocol_flowchart
+            == current_object.show_activity_group_in_protocol_flowchart
+        )
+
     def _patch_prepare_new_value_object(
         self,
         request_object: StudyActivityGroupEditInput,
         current_object: StudySelectionActivityGroupVO,
     ) -> StudySelectionActivityGroupVO:
-        ValidationException.raise_if(
-            request_object.show_activity_group_in_protocol_flowchart
-            == current_object.show_activity_group_in_protocol_flowchart,
-            msg=f"The StudyActivityGroup is already set to be "
-            f"{'visible' if request_object.show_activity_group_in_protocol_flowchart else 'not visible'}' in the protocol flowchart",
-        )
-
         return StudySelectionActivityGroupVO.from_input_values(
             study_uid=current_object.study_uid,
             activity_group_uid=current_object.activity_group_uid,

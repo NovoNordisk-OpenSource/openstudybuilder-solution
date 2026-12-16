@@ -15,9 +15,10 @@ from clinical_mdr_api.models.biomedical_concepts.activity_item_class import (
     SimpleActivityInstanceClassForItem,
     ValidCodelistMappingInput,
 )
+from clinical_mdr_api.models.table_schema import SearchMode, TableSchema
 from clinical_mdr_api.models.utils import CustomPage, GenericFilteringReturn
 from clinical_mdr_api.repositories._utils import FilterOperator
-from clinical_mdr_api.routers import _generic_descriptions, decorators
+from clinical_mdr_api.routers import _generic_descriptions, _search_params, decorators
 from clinical_mdr_api.services.biomedical_concepts.activity_item_class import (
     ActivityItemClassService,
 )
@@ -121,6 +122,9 @@ def get_activity_item_classes(
     operator: _generic_descriptions.FILTER_OPERATOR_QUERY = settings.default_filter_operator,
     total_count: _generic_descriptions.TOTAL_COUNT_QUERY = False,
     is_nsv: bool | None = Query(default=None, description=_IS_NSV_DESCRIPTION),
+    search: _search_params.SEARCH_QUERY = None,
+    search_fields: _search_params.SEARCH_FIELDS_QUERY = None,
+    search_mode: _search_params.SEARCH_MODE_QUERY = SearchMode.CONTAINS,
 ) -> CustomPage[ActivityItemClass]:
     activity_item_class_service = ActivityItemClassService()
     results = activity_item_class_service.get_all_items(
@@ -131,6 +135,9 @@ def get_activity_item_classes(
         filter_by=filters,
         filter_operator=FilterOperator.from_str(operator),
         is_nsv=is_nsv,
+        search=search,
+        search_fields=search_fields,
+        search_mode=search_mode,
     )
     return CustomPage(
         items=results.items, total=results.total, page=page_number, size=page_size
@@ -191,6 +198,24 @@ def get_activity_item_classes_versions(
     return CustomPage(
         items=results.items, total=results.total, page=page_number, size=page_size
     )
+
+
+@router.get(
+    "/table-schema",
+    dependencies=[security, rbac.LIBRARY_READ],
+    summary="Returns how the activity item classes listing can be searched and filtered.",
+    description="Lists every field of the activity item classes returned by the listing, "
+    "with the way it can be searched (by default, only when selected, or not) and filtered "
+    "(pick among few values, range, or not). There is no full-text or semantic search on this listing. "
+    "It is the same for the non-standard variables, which are activity item classes. "
+    "Clients use it to build their search and filter controls instead of hardcoding the fields.",
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+    },
+)
+def get_activity_item_classes_table_schema() -> TableSchema:
+    return ActivityItemClassService.get_table_schema()
 
 
 @router.get(

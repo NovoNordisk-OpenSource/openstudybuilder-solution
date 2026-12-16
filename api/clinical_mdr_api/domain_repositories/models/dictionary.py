@@ -146,3 +146,19 @@ class UCUMTermRoot(DictionaryTermRoot):
         UCUMTermValue, "LATEST_RETIRED", model=ClinicalMdrRel
     )
     latest_draft = RelationshipTo(UCUMTermValue, "LATEST_DRAFT", model=ClinicalMdrRel)
+
+
+class MeddraTermValue(DictionaryTermValue):
+    pass
+
+
+class MeddraTermRoot(DictionaryTermRoot):
+    has_version = RelationshipTo(
+        MeddraTermValue, "HAS_VERSION", model=VersionRelationship
+    )
+    has_latest_value = RelationshipTo(MeddraTermValue, "LATEST", model=ClinicalMdrRel)
+    latest_final = RelationshipTo(MeddraTermValue, "LATEST_FINAL", model=ClinicalMdrRel)
+    latest_retired = RelationshipTo(
+        MeddraTermValue, "LATEST_RETIRED", model=ClinicalMdrRel
+    )
+    latest_draft = RelationshipTo(MeddraTermValue, "LATEST_DRAFT", model=ClinicalMdrRel)

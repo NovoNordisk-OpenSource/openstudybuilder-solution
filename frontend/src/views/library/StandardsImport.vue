@@ -70,7 +70,22 @@
           />
         </template>
         <template #[`item.files`]="{ item }">
-          {{ (item.files || []).length }}
+          <CatalogueBadges
+            :catalogues="(item.files || []).map((file) => file.catalogue)"
+            data-cy="standards-import-release-package-files"
+          />
+        </template>
+        <template #[`item.pairing_catalogue_names`]="{ item }">
+          <CatalogueBadges
+            :catalogues="item.pairing_catalogue_names"
+            data-cy="standards-import-release-pairing-workbooks"
+          />
+        </template>
+        <template #[`item.changelog_catalogue_names`]="{ item }">
+          <CatalogueBadges
+            :catalogues="item.changelog_catalogue_names"
+            data-cy="standards-import-release-changelog-workbooks"
+          />
         </template>
         <template #[`item.open_inconsistency_count`]="{ item }">
           <span
@@ -84,8 +99,34 @@
         <template #[`item.analyzed_at`]="{ item }">
           {{ item.analyzed_at ? $filters.date(item.analyzed_at) : '-' }}
         </template>
-        <template #[`item.imported_at`]="{ item }">
-          {{ item.imported_at ? $filters.date(item.imported_at) : '-' }}
+        <template #[`item.ready_for_import`]="{ item }">
+          <span v-if="item.status === 'IMPORTED'" class="text-no-wrap">
+            {{
+              item.imported_at
+                ? $t('StandardsImport.imported_on', {
+                    date: $filters.date(item.imported_at),
+                  })
+                : $t('StandardsImport.imported')
+            }}
+          </span>
+          <v-icon
+            v-else-if="releaseReadyForImport(item)"
+            color="success"
+            icon="mdi-check-circle"
+            role="img"
+            :aria-label="$t('StandardsImport.ready_for_import_yes')"
+            :title="$t('StandardsImport.ready_for_import_yes')"
+            data-cy="standards-import-release-ready"
+          />
+          <v-icon
+            v-else
+            color="error"
+            icon="mdi-close-circle"
+            role="img"
+            :aria-label="$t('StandardsImport.ready_for_import_no')"
+            :title="$t('StandardsImport.ready_for_import_no')"
+            data-cy="standards-import-release-not-ready"
+          />
         </template>
         <template #[`item.actions`]> </template>
       </v-data-table>
@@ -107,10 +148,15 @@ import { useStandardsImportTypeDescriptionsStore } from '@/stores/standardsImpor
 import HelpButton from '@/components/tools/HelpButton.vue'
 import EnumInfoTooltip from '@/components/tools/EnumInfoTooltip.vue'
 import CdiscApiKeyForm from '@/components/library/CdiscApiKeyForm.vue'
+import CatalogueBadges from '@/components/library/standardsImport/CatalogueBadges.vue'
 import effectiveDatesApi from '@/api/standardsImport/effectiveDates'
 import packagesApi from '@/api/standardsImport/packages'
 import jobsApi from '@/api/standardsImport/jobs'
-import { releaseStage, releaseStatusColor } from '@/utils/standardsImport'
+import {
+  releaseReadyForImport,
+  releaseStage,
+  releaseStatusColor,
+} from '@/utils/standardsImport'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -129,18 +175,24 @@ const headers = [
   { title: t('StandardsImport.files_staged'), key: 'files', sortable: false },
   {
     title: t('StandardsImport.pairing_workbooks'),
-    key: 'pairing_files',
+    key: 'pairing_catalogue_names',
+    sortable: false,
   },
   {
-    title: t('StandardsImport.changelog_catalogues'),
-    key: 'changelog_catalogues',
+    title: t('StandardsImport.changelog_workbooks'),
+    key: 'changelog_catalogue_names',
+    sortable: false,
   },
   {
     title: t('StandardsImport.open_inconsistencies'),
     key: 'open_inconsistency_count',
   },
-  { title: t('StandardsImport.analysed_at'), key: 'analyzed_at' },
-  { title: t('StandardsImport.imported_at'), key: 'imported_at' },
+  { title: t('StandardsImport.last_analysed_at'), key: 'analyzed_at' },
+  {
+    title: t('StandardsImport.ready_for_import'),
+    key: 'ready_for_import',
+    sortable: false,
+  },
   { title: '', key: 'actions', sortable: false },
 ]
 

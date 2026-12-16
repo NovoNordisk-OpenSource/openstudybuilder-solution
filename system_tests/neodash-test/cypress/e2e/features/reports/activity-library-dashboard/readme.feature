@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-concept-definitions
 @neodash_tests
 Feature: Activity Library Dashboard - ReadMe
 
@@ -16,6 +16,6 @@ Feature: Activity Library Dashboard - ReadMe
             | Number of Activities and Instances                       |
             | Number of Activities and Instances by Group and Subgroup |
             | Number of Activities and Instances by Type and Subtype   |
-
+        And The panel 'Guide' displays 'browsing Activity Concepts'
 
 

@@ -35,6 +35,9 @@ const color = computed(() => {
   switch (props.review.status) {
     case 'REVIEWED':
       return 'success'
+    // Out of scope: nothing changed on it, so nobody is asked to look.
+    case 'NOTHING_TO_REVIEW':
+      return 'nnBaseGray'
     // NOT_REVIEWED, and REVIEWED_STALE - a record exists, but a later analysis reopened
     // something on it. Both still want someone to look.
     default:

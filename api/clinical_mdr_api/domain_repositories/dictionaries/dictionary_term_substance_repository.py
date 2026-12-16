@@ -22,6 +22,7 @@ from clinical_mdr_api.domains.dictionaries.dictionary_term_substance import (
     DictionaryTermSubstanceAR,
     DictionaryTermSubstanceVO,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemMetadataVO,
     LibraryItemStatus,
@@ -35,7 +36,6 @@ from clinical_mdr_api.repositories._utils import (
     calculate_total_count_from_query_result,
     validate_filters_and_add_search_string,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
 from common.config import settings
 from common.utils import convert_to_datetime
 
@@ -151,6 +151,9 @@ class DictionaryTermSubstanceRepository(DictionaryTermGenericRepository):
         page_size: int = 0,
         total_count: bool = False,
         codelist_name: str | None = None,
+        search_term: str | None = None,
+        search_fields: list[str] | None = None,
+        search_whole_words: bool = False,
     ) -> tuple[list[DictionaryTermSubstanceAR], int]:
         """
         Method runs a cypher query to fetch all needed data to create objects of type AggregateRootType.
@@ -166,6 +169,11 @@ class DictionaryTermSubstanceRepository(DictionaryTermGenericRepository):
         :param filter_by:
         :param filter_operator:
         :param total_count:
+        :param search_term: If provided, only the terms containing it in one of the search_fields are fetched.
+            It applies in addition to the filters, whatever the filter operator
+        :param search_fields: Keys of the fields (as in the response, e.g. `name`) to look for search_term in.
+            They must have been validated against the table schema
+        :param search_whole_words: If True, search_term must be found as whole words, not inside a word
         :return GenericFilteringReturn[_AggregateRootType]:
         """
         match_clause = self.generic_match_clause()
@@ -181,6 +189,9 @@ class DictionaryTermSubstanceRepository(DictionaryTermGenericRepository):
             filter_operator=filter_operator,
             total_count=total_count,
             return_model=DictionaryTermSubstance,
+            search_term=search_term,
+            search_properties=search_fields or [],
+            search_whole_words=search_whole_words,
         )
 
         query.parameters.update({"codelist_name": codelist_name})

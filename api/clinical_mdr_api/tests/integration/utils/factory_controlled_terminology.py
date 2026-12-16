@@ -1,3 +1,5 @@
+from neomodel import db
+
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_codelist_attributes_repository import (
     CTCodelistAttributesRepository,
 )
@@ -47,6 +49,8 @@ from clinical_mdr_api.services.controlled_terminologies.ct_term_name import (
 )
 from clinical_mdr_api.tests.integration.utils.utils import (
     CT_CATALOGUE_NAME,
+    OSB_CT_CATALOGUE_NAME,
+    OSB_CT_CODELIST_SUBMVALS,
     SPONSOR_LIBRARY_NAME,
 )
 from clinical_mdr_api.tests.unit.domain.controlled_terminology_aggregates.test_ct_codelist_attributes import (
@@ -68,6 +72,9 @@ def get_catalogue_name_library_name(use_test_utils: bool = False):
 def create_codelist(
     name, uid, catalogue, library, submission_value=None, paired_code_codelist_uid=None
 ):
+    if submission_value in OSB_CT_CODELIST_SUBMVALS:
+        catalogue = OSB_CT_CATALOGUE_NAME
+    db.cypher_query("MERGE (:CTCatalogue {name: $name})", {"name": catalogue})
     ct_codelist_attributes_ar = CTCodelistAttributesAR.from_input_values(
         generate_uid_callback=lambda: uid,
         ct_codelist_attributes_vo=create_random_ct_codelist_attributes_vo(
@@ -114,6 +121,19 @@ def create_ct_term(
     definition="123",
     codelists=None,
 ):
+    if codelists:
+        # Terms follow the catalogue of the codelist they are added to
+        codelist_catalogues, _ = db.cypher_query(
+            """
+            MATCH (catalogue:CTCatalogue)-[:HAS_CODELIST]->(:CTCodelistRoot {uid: $uid})
+            RETURN catalogue.name
+            """,
+            {"uid": codelists[0]["uid"]},
+        )
+        if codelist_catalogues and catalogue_name not in [
+            row[0] for row in codelist_catalogues
+        ]:
+            catalogue_name = codelist_catalogues[0][0]
     library = LibraryVO.from_repository_values(
         library_name=library_name, is_editable=True
     )

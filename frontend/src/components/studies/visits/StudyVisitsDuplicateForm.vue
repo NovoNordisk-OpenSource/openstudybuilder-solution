@@ -63,7 +63,7 @@
             style="flex: 1 1 0"
             :label="$t('StudyVisitForm.time_unit_name')"
             data-cy="time-unit"
-            :items="epochsStore.studyTimeUnits"
+            :items="timeUnitOptions(visit.time_unit_uid)"
             item-title="name"
             item-value="uid"
             :rules="[formRules.required]"
@@ -169,6 +169,7 @@ import { useI18n } from 'vue-i18n'
 import SimpleFormDialog from '@/components/tools/SimpleFormDialog.vue'
 import epochs from '@/api/studyEpochs'
 import visitConstants from '@/constants/visits'
+import unitConstants from '@/constants/units'
 import { useStudiesGeneralStore } from '@/stores/studies-general'
 import { useEpochsStore } from '@/stores/studies-epochs'
 
@@ -197,6 +198,22 @@ function createVisit() {
     unique_visit_number: null,
     status: null,
   }
+}
+
+const timeUnits = computed(() =>
+  epochsStore.studyTimeUnits.filter((unit) =>
+    unitConstants.VISIT_TIME_UNIT_NAMES.includes(unit.name?.toLowerCase())
+  )
+)
+// The copy starts with the source visit's unit; keep it in the list even when
+// it is not one of the offered ones (day, week, year), so it shows its name.
+function timeUnitOptions(currentUnitUid) {
+  const current = epochsStore.studyTimeUnits.find(
+    (unit) => unit.uid === currentUnitUid
+  )
+  return current && !timeUnits.value.includes(current)
+    ? [...timeUnits.value, current]
+    : timeUnits.value
 }
 
 // Only manual-mode studies take typed names and numbers (see canDuplicateVisit)

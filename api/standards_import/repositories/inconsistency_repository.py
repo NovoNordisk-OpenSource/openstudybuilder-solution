@@ -27,7 +27,13 @@ INCONSISTENCY_RETURN = """
     inc.submission_values AS submission_values,
     inc.status AS status,
     inc.detected_at AS detected_at,
-    [(inc)-[:HAS_CANDIDATE]->(cand) | {value: cand.value, catalogues: cand.catalogues, source: cand.source}] AS candidates,
+    apoc.coll.sortMaps(
+        [(inc)-[:HAS_CANDIDATE]->(cand) | {
+            value: cand.value, catalogues: cand.catalogues, source: cand.source,
+            position: coalesce(cand.position, 0)
+        }],
+        '^position'
+    ) AS candidates,
     head([(inc)-[:RESOLVED_BY]->(dec) |
         dec{.*, rule_uid: head([(dec)-[:APPLIES_RULE]->(rule) | rule.uid])}
     ]) AS resolution
@@ -91,10 +97,12 @@ def upsert_findings(
             DETACH DELETE stale
         }
         SET inc.candidate_fingerprint = finding.fingerprint
-        FOREACH (candidate IN finding.candidates |
+        FOREACH (position IN range(0, size(finding.candidates) - 1) |
             CREATE (inc)-[:HAS_CANDIDATE]->(:CandidateValue:CDISCStaging {
-                value: candidate.value, catalogues: candidate.catalogues,
-                source: candidate.source
+                value: finding.candidates[position].value,
+                catalogues: finding.candidates[position].catalogues,
+                source: finding.candidates[position].source,
+                position: position
             })
         )
         """,
@@ -107,7 +115,11 @@ def upsert_findings(
 
 
 def prune_findings(
-    session: StagingSession, package_date: str, run_id: str, types: list[str]
+    session: StagingSession,
+    package_date: str,
+    run_id: str,
+    types: list[str],
+    retain: dict[str, list[str]] | None = None,
 ) -> int:
     """Removes findings this run did not re-raise, because the data no longer disagrees.
 
@@ -118,14 +130,31 @@ def prune_findings(
     analysis and the sponsor impact assessment — and each runs on its own schedule, so a
     prune that matched every kind would have analysis silently delete the assessment's
     findings, decisions and all, every time it ran.
+
+    `retain` names what the run did not look at: a finding about one of those was not
+    re-raised because nothing was compared, not because the data stopped supporting it,
+    so it stays — decisions and all — until the concept is assessed again. Keys:
+    `codelists`, `terms`, `memberships` (as `codelist|term`), and `semantic_codelists`,
+    which protects only the language model's findings, since that pass skips a codelist
+    as a whole.
     """
 
+    retain = retain or {}
     records = run_query(
         session,
         """
         MATCH (:EffectiveDateImport {effective_date: $package_date})-[:HAS_INCONSISTENCY]->(inc:Inconsistency)
         WHERE inc.type IN $types
           AND (inc.analysis_run_id IS NULL OR inc.analysis_run_id <> $run_id)
+          AND NOT (
+              (inc.entity_type = 'CODELIST' AND inc.concept_id IN $keep_codelists)
+              OR (inc.entity_type = 'TERM' AND inc.concept_id IN $keep_terms)
+              OR (inc.related_concept_id IS NOT NULL AND (
+                  inc.related_concept_id IN $keep_terms
+                  OR inc.concept_id + '|' + inc.related_concept_id IN $keep_memberships))
+              OR (inc.type = 'SPONSOR_TERM_SEMANTIC_DUPLICATE'
+                  AND inc.concept_id IN $keep_semantic_codelists)
+          )
         OPTIONAL MATCH (inc)-[:HAS_CANDIDATE]->(cand:CandidateValue)
         OPTIONAL MATCH (inc)-[:RESOLVED_BY]->(dec:ResolutionDecision)
         WITH collect(DISTINCT inc) AS findings, collect(DISTINCT cand) AS cands, collect(DISTINCT dec) AS decs
@@ -134,7 +163,15 @@ def prune_findings(
         FOREACH (n IN decs | DETACH DELETE n)
         RETURN size(findings) AS pruned
         """,
-        parameters={"package_date": package_date, "run_id": run_id, "types": types},
+        parameters={
+            "package_date": package_date,
+            "run_id": run_id,
+            "types": types,
+            "keep_codelists": retain.get("codelists", []),
+            "keep_terms": retain.get("terms", []),
+            "keep_memberships": retain.get("memberships", []),
+            "keep_semantic_codelists": retain.get("semantic_codelists", []),
+        },
     )
     return records[0]["pruned"] if records else 0
 
@@ -199,6 +236,23 @@ def get_findings(
     )
 
 
+# One row per finding and codelist it belongs to. Which field names the codelist varies
+# by kind — see `get_finding_counts_by_codelist`.
+FINDING_CODELISTS = """
+    MATCH (:EffectiveDateImport {effective_date: $package_date})-[:HAS_INCONSISTENCY]->(inc:Inconsistency)
+    OPTIONAL MATCH (:RawPackage {effectiveDate: $package_date})-[:HAS_GROUPED_CODELIST]->(gc:GroupedCodelist)-[:HAS_GROUPED_TERM_MEMBER]->(:GroupedTerm {conceptId: inc.concept_id})
+      WHERE inc.entity_type = 'TERM' AND (inc.codelist_ids IS NULL OR size(inc.codelist_ids) = 0)
+    WITH inc,
+         CASE
+           WHEN inc.entity_type = 'CODELIST' THEN [inc.concept_id]
+           WHEN inc.codelist_ids IS NOT NULL AND size(inc.codelist_ids) > 0 THEN inc.codelist_ids
+           WHEN gc IS NOT NULL THEN [gc.conceptId]
+           ELSE []
+         END AS codelist_ids
+    UNWIND codelist_ids AS codelist_id
+"""
+
+
 def get_finding_counts_by_codelist(
     session: StagingSession, package_date: str
 ) -> dict[str, dict[str, int]]:
@@ -214,18 +268,7 @@ def get_finding_counts_by_codelist(
 
     records = run_query(
         session,
-        """
-        MATCH (:EffectiveDateImport {effective_date: $package_date})-[:HAS_INCONSISTENCY]->(inc:Inconsistency)
-        OPTIONAL MATCH (:RawPackage {effectiveDate: $package_date})-[:HAS_GROUPED_CODELIST]->(gc:GroupedCodelist)-[:HAS_GROUPED_TERM_MEMBER]->(:GroupedTerm {conceptId: inc.concept_id})
-          WHERE inc.entity_type = 'TERM' AND (inc.codelist_ids IS NULL OR size(inc.codelist_ids) = 0)
-        WITH inc,
-             CASE
-               WHEN inc.entity_type = 'CODELIST' THEN [inc.concept_id]
-               WHEN inc.codelist_ids IS NOT NULL AND size(inc.codelist_ids) > 0 THEN inc.codelist_ids
-               WHEN gc IS NOT NULL THEN [gc.conceptId]
-               ELSE []
-             END AS codelist_ids
-        UNWIND codelist_ids AS codelist_id
+        FINDING_CODELISTS + """
         RETURN codelist_id, inc.status AS status, count(*) AS count
         """,
         parameters={"package_date": package_date},
@@ -233,6 +276,58 @@ def get_finding_counts_by_codelist(
     counts: dict[str, dict[str, int]] = {}
     for record in records:
         counts.setdefault(record["codelist_id"], {})[record["status"]] = record["count"]
+    return counts
+
+
+def get_finding_counts_by_codelist_and_entity(
+    session: StagingSession, package_date: str
+) -> dict[str, dict[str, dict[str, int]]]:
+    """`get_finding_counts_by_codelist`, with each count also split by what the finding
+    is about: `CODELIST` for the codelist itself, `TERM` for one of its terms.
+
+    Keyed by codelist, then entity type, then status — the same attribution, so summing
+    over entity types gives what `get_finding_counts_by_codelist` returns.
+    """
+
+    records = run_query(
+        session,
+        FINDING_CODELISTS + """
+        RETURN codelist_id, inc.entity_type AS entity_type, inc.status AS status, count(*) AS count
+        """,
+        parameters={"package_date": package_date},
+    )
+    counts: dict[str, dict[str, dict[str, int]]] = {}
+    for record in records:
+        counts.setdefault(record["codelist_id"], {}).setdefault(
+            record["entity_type"], {}
+        )[record["status"]] = record["count"]
+    return counts
+
+
+def get_finding_counts_by_catalogue(
+    session: StagingSession, package_date: str
+) -> dict[str, dict[str, int]]:
+    """Every finding of this release, grouped by status and the catalogues it touches.
+
+    A finding is attributed to codelists as `get_finding_counts_by_codelist` does, then
+    to every catalogue of this release that ships one of them — once per catalogue, so
+    a disagreement between SDTM and SEND counts under both. Keyed by package name.
+    """
+
+    records = run_query(
+        session,
+        FINDING_CODELISTS + """
+        MATCH (:RawPackage {effectiveDate: $package_date})-[:HAS_RAW_CATALOGUE]->(cat:RawCatalogue)-[:HAS_RAW_CODELIST]->(:RawCodelist {conceptId: codelist_id})
+        WITH DISTINCT inc, cat.name AS package_name
+        RETURN package_name, inc.status AS status, count(*) AS count
+        """,
+        parameters={"package_date": package_date},
+    )
+    counts: dict[str, dict[str, int]] = {}
+    for record in records:
+        counts.setdefault(record["package_name"], {})[record["status"]] = record[
+            "count"
+        ]
     return counts
 
 
@@ -567,6 +662,36 @@ def count_decisions_since_analysis(
         parameters={"package_date": package_date, "types": types},
     )
     return records[0]["count"] if records else 0
+
+
+def get_unsettled_findings(
+    session: StagingSession, package_date: str, types: list[str]
+) -> list[dict[str, Any]]:
+    """Findings whose concept still has a placeholder in the staged values.
+
+    Open ones, and ones decided since the last analysis: a decision is applied to the
+    staged values by the next analysis and not before, so until then the value is as
+    provisional as when the item was open. `types` is for the same reason as in
+    `count_decisions_since_analysis`.
+    """
+
+    return run_query(
+        session,
+        """
+        MATCH (import:EffectiveDateImport {effective_date: $package_date})
+              -[:HAS_INCONSISTENCY]->(inc:Inconsistency)
+        WHERE inc.type IN $types
+        OPTIONAL MATCH (inc)-[:RESOLVED_BY]->(dec:ResolutionDecision)
+        WITH import, inc, dec
+        WHERE inc.status = 'OPEN'
+           OR (dec IS NOT NULL
+               AND (import.analyzed_at IS NULL OR dec.decided_at > import.analyzed_at))
+        RETURN DISTINCT inc.type AS type, inc.entity_type AS entity_type,
+               inc.concept_id AS concept_id,
+               inc.related_concept_id AS related_concept_id
+        """,
+        parameters={"package_date": package_date, "types": types},
+    )
 
 
 def get_resolutions_for_date(

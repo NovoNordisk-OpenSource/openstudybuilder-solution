@@ -8,19 +8,22 @@ from starlette.requests import Request
 
 from clinical_mdr_api.models.controlled_terminologies.ct_codelist import (
     CTCodelist,
-    CTCodelistCompact,
+    CTCodelistCatalogues,
+    CTCodelistCataloguesInput,
     CTCodelistCreateInput,
+    CTCodelistListItem,
     CTCodelistNameAndAttributes,
     CTCodelistPaired,
     CTCodelistPairedInput,
-    CTCodelistTerm,
     CTCodelistTermInput,
+    CTCodelistTermListItem,
     CTPairedCodelistCreateInput,
-    CTPairedCodelistTerm,
+    CTPairedCodelistTermListItem,
 )
+from clinical_mdr_api.models.table_schema import SearchMode, TableSchema
 from clinical_mdr_api.models.utils import CustomPage
 from clinical_mdr_api.repositories._utils import FilterOperator
-from clinical_mdr_api.routers import _generic_descriptions, decorators
+from clinical_mdr_api.routers import _generic_descriptions, _search_params, decorators
 from clinical_mdr_api.services.controlled_terminologies.ct_codelist import (
     CTCodelistService,
 )
@@ -161,7 +164,17 @@ def get_codelists(
             },
         ),
     ] = None,
-) -> CustomPage[CTCodelistNameAndAttributes]:
+    search: _search_params.SEARCH_QUERY = None,
+    search_fields: _search_params.SEARCH_FIELDS_QUERY = None,
+    search_mode: _search_params.SEARCH_MODE_QUERY = SearchMode.CONTAINS,
+    only_response_codelists: Annotated[
+        bool,
+        _generic_descriptions.STRICT_BOOL_VALIDATOR,
+        Query(
+            description="If True, only return codelists that are valid for items (response codelists).",
+        ),
+    ] = False,
+) -> CustomPage[CTCodelistListItem]:
     ct_codelist_service = CTCodelistService()
     results = ct_codelist_service.get_all_codelists(
         catalogue_name=catalogue_name,
@@ -175,6 +188,10 @@ def get_codelists(
         filter_by=filters,
         filter_operator=FilterOperator.from_str(operator),
         term_filter=term_filter,
+        search=search,
+        search_fields=search_fields,
+        search_mode=search_mode,
+        only_response_codelists=only_response_codelists,
     )
     return CustomPage(
         items=results.items, total=results.total, page=page_number, size=page_size
@@ -182,121 +199,22 @@ def get_codelists(
 
 
 @router.get(
-    "/codelists/full-text-search",
+    "/codelists/table-schema",
     dependencies=[security, rbac.LIBRARY_READ],
-    summary="Searches codelists using full-text search on submission value.",
-    description="Returns a compact list of codelists matching the search string, "
-    "with optional filtering for response codelists and ordinal codelists.",
-    response_model_exclude_unset=True,
+    summary="Returns how the codelists listing can be searched and filtered.",
+    description="Lists every field of the codelists returned by `GET /ct/codelists`, "
+    "with the way it can be searched (by default, only when selected, or not) and filtered "
+    "(pick among few values, free text, range, or not), "
+    "and the search modes (`search_mode`) of `GET /ct/codelists`: whether each one is enabled, "
+    "whether it ranks the results, and the fields (`search_fields`) it can search. "
+    "Clients use it to build their search and filter controls instead of hardcoding the fields.",
     status_code=200,
     responses={
         403: _generic_descriptions.ERROR_403,
-        404: _generic_descriptions.ERROR_404,
     },
 )
-def search_codelists_fulltext(
-    search_string: Annotated[
-        str,
-        Query(
-            description="The search string to use for full-text search on submission value.",
-            min_length=1,
-        ),
-    ],
-    only_response_codelists: Annotated[
-        bool,
-        _generic_descriptions.STRICT_BOOL_VALIDATOR,
-        Query(
-            description="If True, only return codelists that are valid for items (response codelists).",
-        ),
-    ] = False,
-    only_ordinal_codelists: Annotated[
-        bool,
-        _generic_descriptions.STRICT_BOOL_VALIDATOR,
-        Query(
-            description="If True, only return ordinal codelists.",
-        ),
-    ] = False,
-    match_whole_words: Annotated[
-        bool,
-        _generic_descriptions.STRICT_BOOL_VALIDATOR,
-        Query(
-            description="If True, match whole words only in the search.",
-        ),
-    ] = False,
-    page_number: _generic_descriptions.PAGE_NUMBER_QUERY = settings.default_page_number,
-    page_size: _generic_descriptions.PAGE_SIZE_QUERY = settings.default_page_size,
-) -> CustomPage[CTCodelistCompact]:
-    ct_codelist_service = CTCodelistService()
-    results = ct_codelist_service.search_codelists_fulltext(
-        search_string=search_string,
-        only_response_codelists=only_response_codelists,
-        only_ordinal_codelists=only_ordinal_codelists,
-        match_whole_words=match_whole_words,
-        page_number=page_number,
-        page_size=page_size,
-    )
-    return CustomPage(
-        items=results.items, total=results.total, page=page_number, size=page_size
-    )
-
-
-@router.get(
-    "/codelists/full-text-search-by-term",
-    dependencies=[security, rbac.LIBRARY_READ],
-    summary="Searches codelists by term using full-text search.",
-    description="Searches terms using full-text search and returns codelists containing those terms, "
-    "with optional filtering for response codelists and ordinal codelists.",
-    response_model_exclude_unset=True,
-    status_code=200,
-    responses={
-        403: _generic_descriptions.ERROR_403,
-        404: _generic_descriptions.ERROR_404,
-    },
-)
-def search_codelists_fulltext_by_term(
-    search_string: Annotated[
-        str,
-        Query(
-            description="The search string to use for full-text search on term name and attributes.",
-            min_length=1,
-        ),
-    ],
-    only_response_codelists: Annotated[
-        bool,
-        _generic_descriptions.STRICT_BOOL_VALIDATOR,
-        Query(
-            description="If True, only return codelists that are valid for items (response codelists).",
-        ),
-    ] = False,
-    only_ordinal_codelists: Annotated[
-        bool,
-        _generic_descriptions.STRICT_BOOL_VALIDATOR,
-        Query(
-            description="If True, only return ordinal codelists.",
-        ),
-    ] = False,
-    match_whole_words: Annotated[
-        bool,
-        _generic_descriptions.STRICT_BOOL_VALIDATOR,
-        Query(
-            description="If True, match whole words only in the search.",
-        ),
-    ] = False,
-    page_number: _generic_descriptions.PAGE_NUMBER_QUERY = settings.default_page_number,
-    page_size: _generic_descriptions.PAGE_SIZE_QUERY = settings.default_page_size,
-) -> CustomPage[CTCodelistCompact]:
-    ct_codelist_service = CTCodelistService()
-    results = ct_codelist_service.search_codelists_fulltext_by_term(
-        search_string=search_string,
-        only_response_codelists=only_response_codelists,
-        only_ordinal_codelists=only_ordinal_codelists,
-        match_whole_words=match_whole_words,
-        page_number=page_number,
-        page_size=page_size,
-    )
-    return CustomPage(
-        items=results.items, total=results.total, page=page_number, size=page_size
-    )
+def get_codelists_table_schema() -> TableSchema:
+    return CTCodelistService.get_table_schema()
 
 
 @router.get(
@@ -388,6 +306,39 @@ def update_paired_codelist(
     )
 
 
+@router.patch(
+    "/codelists/{codelist_uid}/catalogues",
+    dependencies=[security, rbac.LIBRARY_WRITE],
+    summary="Sets the catalogues a codelist belongs to.",
+    description="""Replaces the list of catalogues the codelist is linked to.
+
+Only codelists of the Sponsor library can be changed.""",
+    response_model=CTCodelistCatalogues,
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+        400: {
+            "model": ErrorResponse,
+            "description": "Forbidden - Reasons include e.g.: \n"
+            "- The codelist doesn't belong to the Sponsor library.\n"
+            "- A catalogue doesn't exist.\n",
+        },
+        404: _generic_descriptions.ERROR_404,
+    },
+)
+def update_codelist_catalogues(
+    codelist_uid: Annotated[str, CTCodelistUID],
+    catalogues_input: Annotated[
+        CTCodelistCataloguesInput,
+        Body(description="The complete list of catalogues for the codelist."),
+    ],
+) -> CTCodelistCatalogues:
+    ct_codelist_service = CTCodelistService()
+    return ct_codelist_service.update_catalogues(
+        codelist_uid=codelist_uid, catalogues_input=catalogues_input
+    )
+
+
 @router.post(
     "/paired-codelists",
     dependencies=[security, rbac.LIBRARY_WRITE],
@@ -425,18 +376,43 @@ def create_paired_codelists(
 
 
 @router.get(
+    "/paired-codelists/terms/table-schema",
+    dependencies=[security, rbac.LIBRARY_READ],
+    summary="Returns how the listing of the terms of paired codelists can be searched and filtered.",
+    description="Lists every field of the terms returned by `GET /ct/paired-codelists/{codelist_uid}/terms`, "
+    "with the way it can be searched (by default, only when selected, or not) "
+    "and filtered (pick among few values, range, or not), "
+    "and the search modes (`search_mode`) of this listing: whether each one is enabled, "
+    "whether it ranks the results, and the fields (`search_fields`) it can search. "
+    "The search is always limited to the terms of the two codelists of the pair, "
+    "`name_submission_value` being the submission value of the term in the names codelist "
+    "and `code_submission_value` the one in the codes codelist. "
+    "Clients use it to build their search and filter controls instead of hardcoding the fields.",
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+    },
+)
+def get_paired_codelist_terms_table_schema() -> TableSchema:
+    return CTCodelistService.get_paired_codelist_terms_table_schema()
+
+
+@router.get(
     "/paired-codelists/{codelist_uid}/terms",
     dependencies=[security, rbac.LIBRARY_READ],
     summary="Returns terms from the paired codelists identified by the given codelist UID.",
     description="Returns the list of all terms coming from the codelist specified by the given UID and its paired codelist. "
     "Each term includes both the code_submission_value (from the codes codelist) and "
-    "the name_submission_value (from the names codelist).",
-    response_model=CustomPage[CTPairedCodelistTerm],
+    "the name_submission_value (from the names codelist). "
+    "The terms can be searched, the fields and search modes being described by "
+    "`GET /ct/paired-codelists/terms/table-schema`.",
+    response_model=CustomPage[CTPairedCodelistTermListItem],
     status_code=200,
     responses={
         400: {
             "model": ErrorResponse,
-            "description": "Bad Request - The codelist does not have a paired codelist.",
+            "description": "Bad Request - The codelist does not have a paired codelist, "
+            "or the search is not supported.",
         },
         403: _generic_descriptions.ERROR_403,
         404: _generic_descriptions.ERROR_404,
@@ -450,6 +426,9 @@ def get_paired_codelist_terms(
     filters: _generic_descriptions.FILTERS_QUERY = None,
     operator: _generic_descriptions.FILTER_OPERATOR_QUERY = settings.default_filter_operator,
     total_count: _generic_descriptions.TOTAL_COUNT_QUERY = False,
+    search: _search_params.SEARCH_QUERY = None,
+    search_fields: _search_params.SEARCH_FIELDS_QUERY = None,
+    search_mode: _search_params.SEARCH_MODE_QUERY = SearchMode.CONTAINS,
 ):
     ct_codelist_service = CTCodelistService()
     results = ct_codelist_service.get_paired_codelist_terms(
@@ -460,6 +439,9 @@ def get_paired_codelist_terms(
         total_count=total_count,
         filter_by=filters,
         filter_operator=FilterOperator.from_str(operator),
+        search=search,
+        search_fields=search_fields,
+        search_mode=search_mode,
     )
     return CustomPage.create(
         items=results.items, total=results.total, page=page_number, size=page_size
@@ -526,7 +508,7 @@ def get_distinct_values_for_header(
     "/codelists/{codelist_uid}/terms",
     dependencies=[security, rbac.LIBRARY_READ],
     summary="List the CTTerms of a CTCodelist.",
-    response_model=CustomPage[CTCodelistTerm],
+    response_model=CustomPage[CTCodelistTermListItem],
     response_model_exclude_unset=True,
     status_code=200,
     responses={
@@ -556,6 +538,9 @@ def get_codelist_terms(
     operator: _generic_descriptions.FILTER_OPERATOR_QUERY = settings.default_filter_operator,
     total_count: _generic_descriptions.TOTAL_COUNT_QUERY = False,
     include_ts_parameters: _generic_descriptions.INCLUDE_TS_PARAMETERS_QUERY = False,
+    search: _search_params.SEARCH_QUERY = None,
+    search_fields: _search_params.SEARCH_FIELDS_QUERY = None,
+    search_mode: _search_params.SEARCH_MODE_QUERY = SearchMode.CONTAINS,
 ):
     ct_codelist_service = CTCodelistService()
 
@@ -571,6 +556,9 @@ def get_codelist_terms(
         filter_by=filters,
         filter_operator=FilterOperator.from_str(operator),
         include_ts_parameters=include_ts_parameters,
+        search=search,
+        search_fields=search_fields,
+        search_mode=search_mode,
     )
     return CustomPage.create(
         items=results.items, total=results.total, page=page_number, size=page_size
@@ -582,7 +570,7 @@ def get_codelist_terms(
     dependencies=[security, rbac.LIBRARY_READ],
     summary="List the CTTerms of a CTCodelist identified either by codelist uid, submission value or name",
     description=_generic_descriptions.DATA_EXPORTS_HEADER,
-    response_model=CustomPage[CTCodelistTerm],
+    response_model=CustomPage[CTCodelistTermListItem],
     response_model_exclude_unset=True,
     status_code=200,
     responses={
@@ -652,6 +640,9 @@ def get_codelist_terms_by_name_or_submval(
     operator: _generic_descriptions.FILTER_OPERATOR_QUERY = settings.default_filter_operator,
     total_count: _generic_descriptions.TOTAL_COUNT_QUERY = False,
     include_ts_parameters: _generic_descriptions.INCLUDE_TS_PARAMETERS_QUERY = False,
+    search: _search_params.SEARCH_QUERY = None,
+    search_fields: _search_params.SEARCH_FIELDS_QUERY = None,
+    search_mode: _search_params.SEARCH_MODE_QUERY = SearchMode.CONTAINS,
 ):
     ct_codelist_service = CTCodelistService()
 
@@ -669,10 +660,34 @@ def get_codelist_terms_by_name_or_submval(
         filter_by=filters,
         filter_operator=FilterOperator.from_str(operator),
         include_ts_parameters=include_ts_parameters,
+        search=search,
+        search_fields=search_fields,
+        search_mode=search_mode,
     )
     return CustomPage.create(
         items=results.items, total=results.total, page=page_number, size=page_size
     )
+
+
+@router.get(
+    "/codelists/terms/table-schema",
+    dependencies=[security, rbac.LIBRARY_READ],
+    summary="Returns how the listing of the terms of a codelist can be searched and filtered.",
+    description="Lists every field of the terms returned by `GET /ct/codelists/{codelist_uid}/terms` "
+    "and `GET /ct/codelists/terms`, with the way it can be searched (by default, only when selected, or not) "
+    "and filtered (pick among few values, range, or not), "
+    "and the search modes (`search_mode`) of these listings: whether each one is enabled, "
+    "whether it ranks the results, and the fields (`search_fields`) it can search. "
+    "The search is always limited to the terms of the codelist, a submission value being the one of the term "
+    "in this codelist. "
+    "Clients use it to build their search and filter controls instead of hardcoding the fields.",
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+    },
+)
+def get_codelist_terms_table_schema() -> TableSchema:
+    return CTCodelistService.get_codelist_terms_table_schema()
 
 
 @router.post(
@@ -734,6 +749,7 @@ def add_term(
             "- The codelist doesn't have passed term.\n",
         },
         403: _generic_descriptions.ERROR_403,
+        404: _generic_descriptions.ERROR_404,
     },
 )
 def remove_term(

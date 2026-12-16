@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 from neomodel import db
@@ -5,6 +6,7 @@ from neomodel import db
 from clinical_mdr_api.domain_repositories._generic_repository_interface import (
     _AggregateRootType,
 )
+from clinical_mdr_api.domain_repositories._utils.helpers import get_root_or_raise
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_codelist_attributes_repository import (
     CTCodelistAttributesRepository,
 )
@@ -44,6 +46,9 @@ from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryVO,
 )
 from common.config import settings
+from common.embeddings import embed_text
+
+log = logging.getLogger(__name__)
 
 
 class CTTermNameRepository(  # type: ignore[misc]
@@ -52,6 +57,31 @@ class CTTermNameRepository(  # type: ignore[misc]
     root_class = CTTermNameRoot
     value_class = CTTermNameValue
     relationship_from_root = "has_name_root"
+
+    def _save_embedding(self, value: CTTermNameValue) -> None:
+        """
+        Computes the embedding of the term name and stores it on the value node.
+        A failure here must not prevent the term from being saved; missing
+        embeddings can be backfilled later.
+        """
+        if not settings.embedding_enabled or not value.name:
+            return
+        try:
+            db.cypher_query(
+                """
+                MATCH (v:CTTermNameValue) WHERE elementId(v) = $element_id
+                CALL db.create.setNodeVectorProperty(v, 'embedding', $embedding)
+                """,
+                {
+                    "element_id": value.element_id,
+                    "embedding": embed_text(value.name),
+                },
+            )
+        except Exception:  # pylint: disable=broad-except
+            log.exception(
+                "Could not compute or save embedding for CTTermNameValue '%s'",
+                value.name,
+            )
 
     # Per-call flag controlling whether TS-parameter graph traversals run
     # when materialising aggregates (set by find_all / find_by_uid /
@@ -407,6 +437,7 @@ class CTTermNameRepository(  # type: ignore[misc]
             short_code=ar.ct_term_vo.short_code,
         )
         self._db_save_node(new_value)
+        self._save_embedding(new_value)
         return new_value
 
     def _has_data_changed(self, ar: CTTermNameAR, value: VersionValue):
@@ -472,6 +503,7 @@ class CTTermNameRepository(  # type: ignore[misc]
         ) = self._db_create_and_link_nodes(
             root, value, self._library_item_metadata_vo_to_datadict(relation_data)
         )
+        self._save_embedding(value)
 
         ct_term_root_node = CTTermRoot.nodes.get_or_none(uid=item.uid)
         ct_term_root_node.has_name_root.connect(root)
@@ -537,7 +569,9 @@ class CTTermNameRepository(  # type: ignore[misc]
         # via RELATED_STUDY_FIELD_SELECTION.
         if vo.semantic_data_type_uid:
             ct_codelist_repo = CTCodelistAttributesRepository()
-            dt_term = CTTermRoot.nodes.get(uid=vo.semantic_data_type_uid)
+            dt_term = get_root_or_raise(
+                CTTermRoot, vo.semantic_data_type_uid, "Semantic data type term"
+            )
             ctx_node = ct_codelist_repo.get_or_create_selected_term(
                 dt_term,
                 codelist_submission_value=settings.data_type_cl_submval,
@@ -604,24 +638,28 @@ class CTTermNameRepository(  # type: ignore[misc]
 
         # RESPONSE_CODELIST
         if vo.response_codelist_uid:
-            cl_node = CTCodelistRoot.nodes.get(uid=vo.response_codelist_uid)
+            cl_node = get_root_or_raise(
+                CTCodelistRoot, vo.response_codelist_uid, "Response codelist"
+            )
             value.response_codelist.connect(cl_node)
 
         # RESPONSE_DICTIONARY
         if vo.response_dictionary_uids:
             for d_uid in vo.response_dictionary_uids:
-                dict_node = DictionaryCodelistRoot.nodes.get(uid=d_uid)
+                dict_node = get_root_or_raise(
+                    DictionaryCodelistRoot, d_uid, "Response dictionary"
+                )
                 value.response_dictionary.connect(dict_node)
 
         # VALID_NULL_FLAVOR
         if vo.valid_null_flavor_term_uids:
             ct_codelist_repo = CTCodelistAttributesRepository()
             for nf_uid in vo.valid_null_flavor_term_uids:
-                nf_term = CTTermRoot.nodes.get(uid=nf_uid)
+                nf_term = get_root_or_raise(CTTermRoot, nf_uid, "Null flavor term")
                 ctx_node = ct_codelist_repo.get_or_create_selected_term(
                     nf_term,
                     codelist_submission_value=settings.null_flavor_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
                 value.valid_null_flavor.connect(ctx_node)
 

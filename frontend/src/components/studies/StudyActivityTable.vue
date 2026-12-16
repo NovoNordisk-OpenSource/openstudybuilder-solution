@@ -13,6 +13,9 @@
       <v-btn v-for="tab in statusTabs" :key="tab.value" :value="tab.value">
         <v-icon v-if="tab.icon" :color="tab.color">{{ tab.icon }}</v-icon>
         {{ tab.label }}
+        <v-tooltip v-if="tab.tooltip" activator="parent" location="top">
+          {{ tab.tooltip }}
+        </v-tooltip>
       </v-btn>
     </v-btn-toggle>
   </div>
@@ -202,6 +205,7 @@
     :open="showBatchEditForm"
     :selection="currentSelection"
     @updated="onStudyActivitiesChanged"
+    @deleted="clearTableSelection"
     @close="closeBatchEditForm"
     @remove="unselectItem"
   />
@@ -355,9 +359,24 @@ const showHistory = ref(false)
 const selectedStatusTab = ref('all')
 const statusTabs = [
   { value: 'all', label: t('_global.all') },
-  { value: 'updated', icon: 'mdi-alert-circle-outline', color: 'error' },
-  { value: 'reviewed', icon: 'mdi-alert-outline', color: 'warning' },
-  { value: 'commented', icon: 'mdi-comment-text-outline', color: 'blue' },
+  {
+    value: 'updated',
+    icon: 'mdi-alert-circle-outline',
+    color: 'error',
+    tooltip: t('StudyActivityTable.updated_tooltip'),
+  },
+  {
+    value: 'reviewed',
+    icon: 'mdi-alert-outline',
+    color: 'warning',
+    tooltip: t('StudyActivityTable.reviewed_tooltip'),
+  },
+  {
+    value: 'commented',
+    icon: 'mdi-comment-text-outline',
+    color: 'blue',
+    tooltip: t('StudyActivityTable.commented_tooltip'),
+  },
 ]
 const headers = [
   { title: '', key: 'actions', width: '1%' },
@@ -565,6 +584,9 @@ function actionsMenuBadge(item) {
       icon: item.keep_old_version
         ? 'mdi-alert-outline'
         : 'mdi-alert-circle-outline',
+      tooltip: item.keep_old_version
+        ? t('StudyActivityTable.reviewed_tooltip')
+        : t('StudyActivityTable.updated_tooltip'),
     }
   }
   return undefined
@@ -773,6 +795,11 @@ function onStudyActivitiesUpdated() {
 function onStudyActivitiesChanged() {
   onStudyActivitiesUpdated()
   emit('activitiesChanged')
+}
+
+// The table keeps its selection across pages and refetches, so deleted rows would stay selected
+function clearTableSelection() {
+  if (table.value) table.value.selected = []
 }
 
 function unselectItem(item) {

@@ -1,4 +1,4 @@
-@REQ_ID:1074256
+@REQ_ID:novo-osb-urs-study-criteria
 Feature: Studies - Define Study - Study Criteria - Exclusion Criteria
 
     Background: User is logged in and study has been selected

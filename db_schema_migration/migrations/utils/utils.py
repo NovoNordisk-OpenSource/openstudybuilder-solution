@@ -4,14 +4,13 @@ import logging
 import math
 import os
 import re
-import ssl
 import time
 import uuid
 from typing import Any, List, Optional
 
-import httpx
-import httpx_auth
+import httpx2
 import neo4j.exceptions
+import osb_auth
 from neo4j import GraphDatabase
 from neomodel import config as neoconfig
 from neomodel import db
@@ -55,119 +54,23 @@ API_HEADERS = {"User-Agent": "Data-Migrator"}
 
 # Authentication
 #
-# The auth object is built once and shared by every API call. httpx_auth caches
-# the token on it and refreshes on expiry (off the refresh token where there is
-# one). For the interactive branch it also means one browser login per run. The cache is in memory only;
-# nothing is written to disk.
-#
-# Secrets are read with os.environ.get, not load_env, because load_env logs the
-# value it fetched.
-_api_auth = None
-_api_auth_built = False
+# The client is built once and shared by every API call. Its auth is chosen
+# from the environment by osb_auth.auth_from_env (see osb_auth/README.md for
+# the modes and variables), holds the token in memory, and refreshes it before
+# it expires. For the browser login that means one login per run. Nothing is
+# written to disk.
 _api_client = None
 
 
-def get_api_auth():
-    """Build the httpx auth object the environment implies, once.
-
-    Four modes, in priority order:
-
-      * STUDYBUILDER_API_TOKEN    -> that token, verbatim, as a bearer header
-      * CLIENT_ID + CLIENT_SECRET -> OAuth2 client credentials (unattended)
-      * CLIENT_ID, no secret      -> interactive auth code + PKCE, opens a
-                                     browser on the first request
-      * none of the above         -> no Authorization header at all
-    """
-    global _api_auth, _api_auth_built  # pylint: disable=global-statement
-    if _api_auth_built:
-        return _api_auth
-    _api_auth = _build_api_auth()
-    _api_auth_built = True
-    return _api_auth
-
-
-def _build_api_auth():
-    api_token = os.environ.get("STUDYBUILDER_API_TOKEN", "")
-    client_id = os.environ.get("CLIENT_ID", "")
-    client_secret = os.environ.get("CLIENT_SECRET", "")
-
-    if api_token:
-        logger.info("Using API access token from STUDYBUILDER_API_TOKEN env variable")
-        return httpx_auth.HeaderApiKey(
-            f"Bearer {api_token}", header_name="Authorization"
-        )
-
-    if not client_id:
-        logger.info(
-            "No authentication method specified, proceeding without Authorization header"
-        )
-        return None
-
-    token_endpoint = load_env("TOKEN_ENDPOINT")
-    scope = load_env("SCOPE")
-
-    if client_secret:
-        logger.info(
-            "Fetching API access token using CLIENT_SECRET, TOKEN_ENDPOINT, SCOPE env variables"
-        )
-        return httpx_auth.OAuth2ClientCredentials(
-            token_url=token_endpoint,
-            client_id=client_id,
-            client_secret=client_secret,
-            scope=scope,
-        )
-
-    logger.info(
-        "CLIENT_ID provided without CLIENT_SECRET, using interactive authentication"
-    )
-    return httpx_auth.OAuth2AuthorizationCodePKCE(
-        authorization_url=load_env("AUTH_ENDPOINT"),
-        token_url=token_endpoint,
-        client_id=client_id,
-        scope=scope,
-    )
-
-
-def get_ca_bundle_context():
-    """An SSL context for REQUESTS_CA_BUNDLE, or None.
-
-    requests read this env variable by itself and httpx does not, so without
-    this a corporate CA bundle would stop being honoured with the switch.
-    """
-    ca_bundle = os.environ.get("REQUESTS_CA_BUNDLE", "")
-    if not ca_bundle:
-        return None
-    logger.info("Using CA bundle from REQUESTS_CA_BUNDLE: %s", ca_bundle)
-    return ssl.create_default_context(cafile=ca_bundle)
-
-
-def get_api_client() -> httpx.Client:
+def get_api_client() -> httpx2.Client:
     """The shared API client, built on first use so that importing this module
-    never triggers a login."""
+    never triggers a login (the login itself waits for the first request)."""
     global _api_client  # pylint: disable=global-statement
     if _api_client is None:
-        verify = get_ca_bundle_context()
-        _api_client = httpx.Client(
-            headers=API_HEADERS,
-            auth=get_api_auth(),
-            # requests followed redirects by default, httpx does not
-            follow_redirects=True,
-            **({"verify": verify} if verify is not None else {}),
+        _api_client = osb_auth.build_api_client(
+            auth=osb_auth.auth_from_env(), headers=API_HEADERS
         )
     return _api_client
-
-
-def get_token():
-    """Returns the current API access token, or None when no auth is configured.
-
-    Runs the configured auth flow against a request that is never sent, so it
-    goes through the same token cache as the API calls.
-    """
-    auth = get_api_auth()
-    if auth is None:
-        return None
-    request = next(auth.auth_flow(httpx.Request("GET", API_BASE_URL)))
-    return request.headers["Authorization"].removeprefix("Bearer ")
 
 
 def get_db_connection():

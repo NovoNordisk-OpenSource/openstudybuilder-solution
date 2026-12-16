@@ -6,16 +6,23 @@
         <v-select
           v-model="form.activity_item_class"
           :label="$t('ActivityInstanceForm.activity_item_class')"
-          :items="compatibleActivityItemClasses"
+          :items="filteredCompatibleActivityItemClasses"
           bg-color="white"
-          item-title="label"
+          :item-title="getActivityItemClassTitle"
           item-value="uid"
           return-object
           :disabled="selectValueOnly || props.disabled"
           :rules="[formRules.required]"
           class="w-50"
           @update:model-value="resetAndUpdate"
-        />
+        >
+          <template #menu-header>
+            <SelectMenuSearch
+              v-model="classSearch"
+              :placeholder="$t('_global.search')"
+            />
+          </template>
+        </v-select>
         <SelectActivityItemTermField
           v-if="!form.activity_item_class || (!isUnitClass && isCTTerm)"
           ref="termField"
@@ -24,11 +31,15 @@
           v-model:search="search"
           :activity-item-class="form.activity_item_class"
           :data-domain="props.dataDomain"
+          :label="valueLabel"
           item-title="sponsor_preferred_name"
           class="ml-4 w-50"
           :multiple="props.multiple"
           :disabled="props.disabled"
-          :rules="isAllTermsSelected ? [] : [formRules.required]"
+          :rules="
+            isAllTermsSelected || props.optional ? [] : [formRules.required]
+          "
+          :clearable="props.optional"
           @update:model-value="update"
           @update:codelist="update"
         />
@@ -36,7 +47,7 @@
           v-else-if="isUnitClass"
           ref="unitSelectRef"
           v-model="form.unit_definition_uid"
-          :label="$t('ActivityInstanceForm.value')"
+          :label="valueLabel"
           :items="unitDropdownItems"
           item-title="name"
           item-value="uid"
@@ -45,7 +56,12 @@
           :loading="loading"
           :multiple="props.multiple"
           :disabled="props.disabled"
-          :rules="[formRules.required, validateUnitSelection]"
+          :rules="
+            props.optional
+              ? [validateUnitSelection]
+              : [formRules.required, validateUnitSelection]
+          "
+          :clearable="props.optional"
           @update:model-value="onUnitSelected"
         />
         <slot name="append" />
@@ -79,7 +95,14 @@ import { computed, inject, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SelectActivityItemTermField from './SelectActivityItemTermField.vue'
 import TermsSelectionForm from '@/components/library/TermsSelectionForm.vue'
+import SelectMenuSearch from '@/components/tools/SelectMenuSearch.vue'
 import unitsApi from '@/api/units'
+import { getActivityItemClassTitle } from '@/utils/activityItemClasses'
+import {
+  getCtTermUid,
+  replacePrimaryCtTerm,
+  selectCtTermsPreservingVersions,
+} from '@/utils/activityItemCtTerms'
 
 const hasInvalidTerms = computed(
   () => termField.value?.hasInvalidTerms ?? false
@@ -134,6 +157,11 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  // The value can be left empty or cleared
+  optional: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -152,10 +180,27 @@ const unitSelectRef = ref(null)
 
 const ALL_TERMS_UID = '__ALL_TERMS__'
 
+const classSearch = ref('')
+const filteredCompatibleActivityItemClasses = computed(() => {
+  const query = classSearch.value?.toLowerCase()
+  if (!query) return props.compatibleActivityItemClasses
+  return props.compatibleActivityItemClasses?.filter((item) =>
+    item.label?.toLowerCase().includes(query)
+  )
+})
+
 const isAllTermsSelected = computed(
   () =>
     Array.isArray(form.value.ct_term_uid) &&
     form.value.ct_term_uid.includes(ALL_TERMS_UID)
+)
+
+const valueLabel = computed(() =>
+  t(
+    props.optional
+      ? 'ActivityInstanceForm.optional_value'
+      : 'ActivityInstanceForm.value'
+  )
 )
 
 const isUnitClass = computed(() => {
@@ -274,24 +319,33 @@ function update() {
   }
   if (form.value.activity_item_class) {
     value.activity_item_class_uid = form.value.activity_item_class.uid
+    // Existing SDTMIG-versioned mappings only carry over while the item class
+    // is unchanged
+    const previousTerms =
+      props.modelValue?.activity_item_class_uid ===
+      value.activity_item_class_uid
+        ? props.modelValue?.ct_terms || []
+        : []
     if (!isUnitClass.value) {
       if (isAllTermsSelected.value && codelist.value) {
         // "All terms in codelist" selected — send ct_codelist_uid, no ct_terms
         value.ct_codelist_uid = codelist.value
       } else if (!props.multiple) {
         if (selectedTerm.value) {
-          value.ct_terms = [
+          // The selector edits the first mapping; other versioned mappings are kept
+          value.ct_terms = replacePrimaryCtTerm(
             { term_uid: form.value.ct_term_uid, codelist_uid: codelist.value },
-          ]
+            previousTerms
+          )
           value.ct_term_name = selectedTerm.value.sponsor_preferred_name // Only useful to propagate unit dimension name
         }
       } else {
         // We assume there won't be any unit based activity item class in multiple mode
-        value.ct_terms = (form.value.ct_term_uid || [])
-          .filter((uid) => uid !== ALL_TERMS_UID)
-          .map((term_uid) => {
-            return { term_uid, codelist_uid: codelist.value }
-          })
+        value.ct_terms = selectCtTermsPreservingVersions(
+          (form.value.ct_term_uid || []).filter((uid) => uid !== ALL_TERMS_UID),
+          codelist.value,
+          previousTerms
+        )
       }
     } else if (form.value.unit_definition_uid) {
       if (props.multiple) {
@@ -317,7 +371,11 @@ function onUnitSelected(uidOrUids) {
 function resetAndUpdate() {
   codelist.value = null
   form.value.ct_term_uid = null
-  termField.value.allowedValues = []
+  form.value.unit_definition_uid = props.multiple ? [] : null
+  // The term field is not rendered when the previous class was a unit or non-CT class
+  if (termField.value) {
+    termField.value.allowedValues = []
+  }
   update()
 }
 
@@ -355,9 +413,10 @@ watch(
           codelist.value = value.ct_terms[0].codelist_uid
         } else {
           codelist.value = value.ct_terms[0].codelist_uid
-          form.value.ct_term_uid = value.ct_terms.map(
-            (ct_term) => ct_term.term_uid || ct_term.uid
-          )
+          // A term mapped for several SDTMIG versions appears once in the selection
+          form.value.ct_term_uid = [
+            ...new Set(value.ct_terms.map((ct_term) => getCtTermUid(ct_term))),
+          ]
         }
       }
     } else {
@@ -372,7 +431,7 @@ watch(
 )
 
 watch(
-  () => props.unitDimension,
+  () => [props.unitDimension, isUnitClass.value],
   () => {
     if (isUnitClass.value) {
       fetchUnits()

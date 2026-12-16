@@ -127,7 +127,7 @@ at time of correction (not a code)",Previous UCUM version (with Errors or Omissi
 124,{absorbance},absorbance,,,,,,,
 125,{activity},activity,,,,,,,
 126,[AU],allergy unit,,,,,,,
-127,{AHF'U},American Hospital Formulary unit,,31-01-2014,v 1.2 released 2/6/2014,RG,10.0,{AHFU},Changed apostrophe format from  to '
+127,{AHF'U},American Hospital Formulary unit,,31-01-2014,v 1.2 released 2/6/2014,RG,10.0,{AHF’U},Changed apostrophe format from ’ to '
 128,A,ampere,,,,,,,
 129,A/m,ampere per meter,,,,,,,
 130,[arb'U],arbitrary unit,,,,,,,
@@ -137,7 +137,7 @@ at time of correction (not a code)",Previous UCUM version (with Errors or Omissi
 134,ag/{cell},attogram per cell,,,,,,,
 135,bar,bar,,,,,,,
 136,Bq,Becquerel,,,,,,,
-137,[beth'U],Bethesda unit,,31-01-2014,v 1.2 released 2/6/2014,RG,20.0,[bethU],Changed apostrophe format from  to '
+137,[beth'U],Bethesda unit,,31-01-2014,v 1.2 released 2/6/2014,RG,20.0,[beth’U],Changed apostrophe format from ’ to '
 138,10*9/L,billion per liter,,,,,,,
 139,10*9/uL,billion per microliter,,,,,,,
 140,10*9/mL,billion per milliliter,,,,,,,
@@ -197,10 +197,10 @@ at time of correction (not a code)",Previous UCUM version (with Errors or Omissi
 194,[drp],drop (1/12 milliliter),,,,,,,
 195,dyn.s/cm,dyne second per centimeter,,,,,,,
 196,dyn.s/(cm.m2),dyne second per centimeter per square meter,,,,,,,
-197,{Ehrlich'U},Ehrlich unit,,31-01-2014,v 1.2 released 2/6/2014,RG,73.0,{EhrlichU},Changed apostrophe format from  to '
-198,{Ehrlich'U}/100.g,Ehrlich unit per 100 gram,,31-01-2014,v 1.2 released 2/6/2014,RG,74.0,{EhrlichU}/100g,Changed apostrophe format from  to ' and added period between 100 and g
-199,{Ehrlich'U}/(2.h),Ehrlich unit per 2 hour,,31-01-2014,v 1.2 released 2/6/2014,RG,75.0,{EhrlichU}/(2.h),Changed apostrophe format from  to '
-200,{Ehrlich'U}/d,Ehrlich unit per day,,31-01-2014,v 1.2 released 2/6/2014,RG,76.0,{EhrlichU}/d,Changed apostrophe format from  to '
+197,{Ehrlich'U},Ehrlich unit,,31-01-2014,v 1.2 released 2/6/2014,RG,73.0,{Ehrlich’U},Changed apostrophe format from ’ to '
+198,{Ehrlich'U}/100.g,Ehrlich unit per 100 gram,,31-01-2014,v 1.2 released 2/6/2014,RG,74.0,{Ehrlich’U}/100g,Changed apostrophe format from ’ to ' and added period between 100 and g
+199,{Ehrlich'U}/(2.h),Ehrlich unit per 2 hour,,31-01-2014,v 1.2 released 2/6/2014,RG,75.0,{Ehrlich’U}/(2.h),Changed apostrophe format from ’ to '
+200,{Ehrlich'U}/d,Ehrlich unit per day,,31-01-2014,v 1.2 released 2/6/2014,RG,76.0,{Ehrlich’U}/d,Changed apostrophe format from ’ to '
 201,{Ehrlich'U}/dL,Ehrlich unit per deciliter,,,,,,,
 202,{EIA_index},EIA index,,,,,,,
 203,{EIA_titer},EIA titer,,,,,,,
@@ -326,7 +326,7 @@ at time of correction (not a code)",Previous UCUM version (with Errors or Omissi
 323,[MPL'U],IgM anticardiolipin unit**,"(**anticardiolipin can also be called ""biologic activity of anticardiolipin"" or ""antiphospholipid"")",,,,,,
 324,{MPS'U},IgM antiphosphatidylserine unit,,,,,,,
 325,{MPS'U}/mL,IgM antiphosphatidylserine unit per milliliter,,,,,,,
-326,{ImmuneComplex'U},immune complex unit,,31-01-2014,v 1.2 released 2/6/2014,RG,198.0,{ImmuneComplexU},Changed apostrophe format from  to '
+326,{ImmuneComplex'U},immune complex unit,,31-01-2014,v 1.2 released 2/6/2014,RG,198.0,{ImmuneComplex’U},Changed apostrophe format from ’ to '
 327,{ISR},immune status ratio,,,,,,,
 328,{IFA_index},immunofluorescence assay index,,,,,,,
 329,{IFA_titer},Immunofluorescence assay titer,,,,,,,
@@ -388,10 +388,10 @@ at time of correction (not a code)",Previous UCUM version (with Errors or Omissi
 385,km,kilometer,,,,,,,
 386,kPa,kilopascal,,,,,,,
 387,ks,kilosecond,,,,,,,
-388,[ka'U],King Armstrong unit,,31-01-2014,v 1.2 released 2/6/2014,RG,259.0,[kaU],Changed apostrophe format from  to '
+388,[ka'U],King Armstrong unit,,31-01-2014,v 1.2 released 2/6/2014,RG,259.0,[ka’U],Changed apostrophe format from ’ to '
 389,{KRONU'U}/mL,Kronus unit per milliliter,,,,,,,
-390,[knk'U],Kunkel unit,,18-07-2016,v 1.4 released 7/18/2016,RG,259.0,[KNKU] ,"v1.4: deleted trailing spaces
-v1.2: Changed apostrophe format from  to ' and deleted trailing space after closing bracket"
+390,[knk'U],Kunkel unit,,18-07-2016,v 1.4 released 7/18/2016,RG,259.0,[KNK’U],"v1.4: deleted trailing spaces
+v1.2: Changed apostrophe format from ’ to ' and deleted trailing space after closing bracket"
 391,L,liter,,,,,,,
 392,L/(24.h),liter per 24 hour,,,,,,,
 393,L/(8.h),liter per 8 hour,,,,,,,
@@ -412,7 +412,7 @@ v1.2: Changed apostrophe format from  to ' and deleted trailing space after cl
 408,lm,lumen,,,,,,,
 409,lm.m2,lumen square meter,,,,,,,
 410,{Lyme_index_value},Lyme index value,,,,,,,
-411,[mclg'U],Maclagan unit,,31-01-2014,v 1.2 released 2/6/2014,RG,281.0,[MCLGU],Changed apostrophe format from  to '
+411,[mclg'U],Maclagan unit,,31-01-2014,v 1.2 released 2/6/2014,RG,281.0,[MCLG’U],Changed apostrophe format from ’ to '
 412,Ms,megasecond,,,,,,,
 413,[MET].min/wk,metabolic equivalent minute per week,,,,,,,
 414,m,meter,,,,,,,
@@ -954,7 +954,7 @@ v1.2: Changed apostrophe format from  to ' and deleted trailing space after cl
 950,{TSI_index},thyroid-stimulating immunoglobulin index,,,,,,,
 951,{TmStp},time stamp,,,,,,,
 952,{titer},titer,,,,,,,
-953,[todd'U],Todd unit,,31-01-2014,v 1.2 released 2/6/2014,RG,805.0,[ToddU],Changed apostrophe format from  to '
+953,[todd'U],Todd unit,,31-01-2014,v 1.2 released 2/6/2014,RG,805.0,[Todd’U],Changed apostrophe format from ’ to '
 954,Torr,"Torr 
 ",Note:  1atm=760Torr=760mmHg=101kPa=101000Pa=14.7psi,,,,,,
 955,10*12/L,trillion per liter,,,,,,,

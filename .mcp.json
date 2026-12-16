@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "neo4j": {
+      "command": "python3",
+      "args": ["_tools/neo4j_mcp.py"]
+    }
+  }
+}

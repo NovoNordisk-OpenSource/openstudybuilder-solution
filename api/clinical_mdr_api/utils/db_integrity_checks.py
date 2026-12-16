@@ -271,7 +271,7 @@ QUERIES: list[tuple[str, str, str]] = [
                 ss1_before_saction IS NULL
                 AND NOT ss1_after_saction:Delete
             then 
-                datetime({epochMillis: apoc.date.currentTimestamp()})
+                datetime({epochMillis: datetime.realtime().epochMillis})
             WHEN 
                 ss1_before_saction IS NULL
                 AND ss1_after_saction:Delete

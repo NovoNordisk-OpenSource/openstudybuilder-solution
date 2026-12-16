@@ -8,8 +8,8 @@ carries the same `uid` `/inconsistencies` returns, and is settled the same way.
 """
 
 from collections import defaultdict
-from collections.abc import Callable
-from datetime import date
+from collections.abc import Callable, Iterable
+from datetime import UTC, date, datetime
 from typing import Any
 
 from common.auth.user import user
@@ -18,12 +18,14 @@ from standards_import.models.changelog import ChangelogEntry
 from standards_import.models.codelists import (
     AttributeChange,
     AttributeValue,
+    CatalogueReviewStats,
     ChangeStatus,
     CodelistDetail,
     CodelistPage,
     CodelistReview,
     CodelistSummary,
     CodelistTermSummary,
+    DownstreamUsage,
     FindingStatusCounts,
     ImpactedProperty,
     MembershipChange,
@@ -31,31 +33,39 @@ from standards_import.models.codelists import (
     ReleaseInconsistencyStats,
     ReleaseReviewStats,
     ReviewStatus,
+    SponsorTerm,
     TermChangeStatus,
     TermCodelistMembership,
     TermDetail,
+    TermMembershipFilter,
     TermPage,
     TermSummary,
-    TermUsage,
 )
 from standards_import.models.imports import ChangeCounts, MembershipChanges
 from standards_import.models.inconsistencies import (
+    ANALYSIS_TYPES,
     SPONSOR_IMPACT_TYPES,
     EntityType,
     Inconsistency,
     InconsistencyStatus,
 )
 from standards_import.repositories import (
+    analysis_repository,
     changelog_repository,
     codelist_review_repository,
     inconsistency_repository,
     mdr_repository,
     release_repository,
 )
-from standards_import.repositories.staging_db import staging_session, to_native
+from standards_import.repositories.staging_db import (
+    StagingSession,
+    staging_session,
+    to_native,
+)
 from standards_import.services import (
     analysis_service,
     changelog_service,
+    downstream_usage_service,
     import_service,
     inconsistency_service,
     review_snapshot_service,
@@ -91,6 +101,10 @@ def dashboard(effective_date: date) -> ReleaseDashboard:
             session, package_date
         )
         reviews = codelist_review_repository.get_reviews(session, package_date)
+        catalogues_of = codelist_catalogues(session, package_date)
+        pending_decisions = inconsistency_repository.count_decisions_since_analysis(
+            session, package_date, sorted(ANALYSIS_TYPES)
+        )
         type_counts = analysis_service.summarise(
             inconsistency_repository.count_by_type_and_status(session, package_date)
         )
@@ -111,8 +125,10 @@ def dashboard(effective_date: date) -> ReleaseDashboard:
 
     summaries = summarise_codelists(rows, finding_counts, reviews)
     in_scope = [summary for in_scope, summary in summaries if in_scope]
-    reviewed = sum(1 for s in in_scope if s.review.status == ReviewStatus.REVIEWED)
-    stale = sum(1 for s in in_scope if s.review.status == ReviewStatus.REVIEWED_STALE)
+    by_catalogue: dict[str, list[CodelistSummary]] = defaultdict(list)
+    for codelist in in_scope:
+        for catalogue in catalogues_of.get(codelist.codelist_id, set()):
+            by_catalogue[catalogue].append(codelist)
 
     return ReleaseDashboard(
         effective_date=effective_date,
@@ -129,14 +145,40 @@ def dashboard(effective_date: date) -> ReleaseDashboard:
             analysis=analysis_counts,
             sponsor_impact=sponsor_counts,
             assessed_at=to_native(release.get("assessed_at")),
+            pending_decisions=pending_decisions,
         ),
-        review=ReleaseReviewStats(
-            in_scope=len(in_scope),
-            reviewed=reviewed,
-            stale=stale,
-            not_reviewed=len(in_scope) - reviewed - stale,
-        ),
+        review=ReleaseReviewStats(**review_stats(in_scope)),
+        catalogue_review=[
+            CatalogueReviewStats(catalogue=catalogue, **review_stats(codelists))
+            for catalogue, codelists in sorted(by_catalogue.items())
+        ],
     )
+
+
+def codelist_catalogues(
+    session: StagingSession, package_date: str
+) -> dict[str, set[str]]:
+    """The catalogues shipping each codelist of the release, keyed by codelist id."""
+
+    return {
+        row["concept_id"]: {
+            analysis_repository.catalogue_name(package) for package in row["packages"]
+        }
+        for row in release_repository.get_codelists(session, package_date)
+    }
+
+
+def review_stats(in_scope: list[CodelistSummary]) -> dict[str, int]:
+    """`ReleaseReviewStats`' fields over these in-scope codelists."""
+
+    reviewed = sum(1 for s in in_scope if s.review.status == ReviewStatus.REVIEWED)
+    stale = sum(1 for s in in_scope if s.review.status == ReviewStatus.REVIEWED_STALE)
+    return {
+        "in_scope": len(in_scope),
+        "reviewed": reviewed,
+        "stale": stale,
+        "not_reviewed": len(in_scope) - reviewed - stale,
+    }
 
 
 def list_codelists(
@@ -145,8 +187,11 @@ def list_codelists(
     change_status: ChangeStatus | None = None,
     has_findings: bool | None = None,
     has_open_findings: bool | None = None,
-    review_status: ReviewStatus | None = None,
+    review_status: list[ReviewStatus] | None = None,
     search: str | None = None,
+    catalogue: str | None = None,
+    term_membership: TermMembershipFilter | None = None,
+    has_sponsor_terms: bool | None = None,
     page_number: int = 1,
     page_size: int = 10,
 ) -> CodelistPage:
@@ -160,20 +205,59 @@ def list_codelists(
     with staging_session() as session:
         import_service.require_release(session, package_date)
         rows = review_snapshot_service.codelist_rows(session, package_date)
-        finding_counts = inconsistency_repository.get_finding_counts_by_codelist(
-            session, package_date
+        if catalogue:
+            catalogues_of = codelist_catalogues(session, package_date)
+            rows = [
+                row
+                for row in rows
+                if catalogue in catalogues_of.get(row["codelist_id"], set())
+            ]
+        counts_by_entity = (
+            inconsistency_repository.get_finding_counts_by_codelist_and_entity(
+                session, package_date
+            )
         )
         reviews = codelist_review_repository.get_reviews(session, package_date)
+        changelog_subjects = changelog_repository.get_changelog_subjects(
+            session, package_date
+        )
 
-    summaries = summarise_codelists(rows, finding_counts, reviews)
+    finding_counts = {
+        codelist_id: sum_counts(by_entity.values())
+        for codelist_id, by_entity in counts_by_entity.items()
+    }
+    term_finding_counts = {
+        codelist_id: by_entity.get(EntityType.TERM.value, {})
+        for codelist_id, by_entity in counts_by_entity.items()
+    }
+    summaries = summarise_codelists(
+        rows,
+        finding_counts,
+        reviews,
+        changelog_subjects=changelog_subjects,
+        term_finding_counts=term_finding_counts,
+    )
+    listed = [summary for in_scope, summary in summaries if show == "all" or in_scope]
+    if has_sponsor_terms is not None:
+        # Read from MDR, and only when asked: it is the one filter that is not about the
+        # release itself, so it costs a query over every codelist listed.
+        with_sponsor_terms = mdr_repository.get_codelists_with_sponsor_terms(
+            sorted(summary.codelist_id for summary in listed)
+        )
+        listed = [
+            summary
+            for summary in listed
+            if (summary.codelist_id in with_sponsor_terms) == has_sponsor_terms
+        ]
     page_items, total = filter_and_paginate(
-        [summary for in_scope, summary in summaries if show == "all" or in_scope],
+        listed,
         change_status=change_status,
         has_findings=has_findings,
         has_open_findings=has_open_findings,
         review_status=review_status,
         search=search,
         search_fields=lambda s: (s.codelist_id, s.submission_value, s.name),
+        matches=term_membership_matcher(term_membership),
         page_number=page_number,
         page_size=page_size,
         # The ones still waiting on a decision first - what blocks import ahead of what
@@ -191,8 +275,11 @@ def list_terms(
     change_status: TermChangeStatus | None = None,
     has_findings: bool | None = None,
     has_open_findings: bool | None = None,
-    review_status: ReviewStatus | None = None,
+    review_status: list[ReviewStatus] | None = None,
     search: str | None = None,
+    catalogue: str | None = None,
+    attributes_changed: bool | None = None,
+    membership_change: MembershipChange | None = None,
     page_number: int = 1,
     page_size: int = 10,
 ) -> TermPage:
@@ -207,12 +294,29 @@ def list_terms(
     with staging_session() as session:
         import_service.require_release(session, package_date)
         rows = review_snapshot_service.term_rows(session, package_date)
+        # Through the codelists covering the term, the one it just left included, so a
+        # term this release drops from the catalogue is still listed under it.
+        if catalogue:
+            catalogues_of = codelist_catalogues(session, package_date)
+            rows = [
+                row
+                for row in rows
+                if any(
+                    catalogue in catalogues_of.get(codelist_id, set())
+                    for codelist_id in row["covering_codelist_ids"]
+                )
+            ]
         finding_counts = inconsistency_repository.get_finding_counts_by_term(
             session, package_date
         )
         reviews = codelist_review_repository.get_reviews(session, package_date)
+        changelog_subjects = changelog_repository.get_changelog_subjects(
+            session, package_date
+        )
 
-    summaries = summarise_terms(rows, finding_counts, reviews)
+    summaries = summarise_terms(
+        rows, finding_counts, reviews, changelog_subjects=changelog_subjects
+    )
     page_items, total = filter_and_paginate(
         summaries,
         change_status=change_status,
@@ -220,7 +324,11 @@ def list_terms(
         has_open_findings=has_open_findings,
         review_status=review_status,
         search=search,
-        search_fields=lambda s: (s.concept_id, s.preferred_term),
+        search_fields=lambda s: (s.concept_id, s.preferred_term, *s.submission_values),
+        matches=all_of(
+            attributes_changed_matcher(attributes_changed),
+            membership_change_matcher(membership_change),
+        ),
         page_number=page_number,
         page_size=page_size,
         key=lambda s: s.concept_id,
@@ -344,20 +452,86 @@ def get_codelist_detail(
     # reported, each with no old value: that is what there is to look at on it.
     changes = attribute_changes(row) if change_status != ChangeStatus.UNCHANGED else []
     has_open = any(blocks_review(f) for f in findings)
+    # The same rule as `summarise_codelists`, worked out from this view's own diff.
+    in_scope = (
+        change_status != ChangeStatus.UNCHANGED
+        or bool(findings)
+        or any(
+            t.change_status not in (ChangeStatus.UNCHANGED, None)
+            or t.membership_change is not None
+            for t in terms
+        )
+    )
 
     return CodelistDetail(
         codelist_id=codelist_id,
         name=row["attributes"].get("name"),
         submission_value=row["attributes"].get("submission_value"),
         change_status=change_status,
+        catalogues=sorted(
+            {
+                analysis_repository.catalogue_name(name)
+                for name in row.get("packages") or []
+            }
+        ),
         changes=changes,
         attributes=attribute_values(row),
         findings=codelist_findings,
         changelog=codelist_changelog,
         terms=terms,
         term_count=len(terms_delta["all"]),
-        review=to_codelist_review(review_record, has_open),
+        sponsor_terms=sponsor_terms_of(codelist_id),
+        review=(
+            to_codelist_review(review_record, has_open)
+            if in_scope
+            else CodelistReview(status=ReviewStatus.NOTHING_TO_REVIEW)
+        ),
     )
+
+
+def sponsor_terms_of(codelist_id: str) -> list[SponsorTerm]:
+    """The sponsor-defined terms MDR holds in a codelist, each with who changed it last.
+
+    A term has a name and attributes that version separately; whichever was changed most
+    recently is the term's last change.
+    """
+
+    rows = mdr_repository.get_sponsor_terms_in_codelists([codelist_id])
+    users = mdr_repository.get_user_names(
+        sorted(
+            {
+                author
+                for row in rows
+                for author in (row["name_author"], row["attributes_author"])
+                if author
+            }
+        )
+    )
+    terms = []
+    for row in rows:
+        changes = sorted(
+            (
+                (downstream_usage_service.parse_time(at), author)
+                for at, author in (
+                    (row["name_changed_at"], row["name_author"]),
+                    (row["attributes_changed_at"], row["attributes_author"]),
+                )
+                if at
+            ),
+            key=lambda change: change[0] or datetime.min.replace(tzinfo=UTC),
+        )
+        last_at, last_by = changes[-1] if changes else (None, None)
+        terms.append(
+            SponsorTerm(
+                concept_id=row["uid"],
+                name=row["name"],
+                submission_value=row["submission_value"],
+                definition=row["definition"],
+                last_changed_by=users.get(last_by, last_by) if last_by else None,
+                last_changed_at=last_at,
+            )
+        )
+    return terms
 
 
 def get_term_detail(effective_date: date, concept_id: str) -> TermDetail:
@@ -377,6 +551,7 @@ def get_term_detail(effective_date: date, concept_id: str) -> TermDetail:
             row["codelist_id"]: row
             for row in review_snapshot_service.codelist_rows(session, package_date)
         }
+        catalogues_of = codelist_catalogues(session, package_date)
         staged = release_repository.get_term(session, package_date, concept_id)
         head = mdr_repository.get_term_heads([concept_id], package_date).get(concept_id)
         existing = {
@@ -411,6 +586,13 @@ def get_term_detail(effective_date: date, concept_id: str) -> TermDetail:
         m["codelist_id"]: m["submission_value"]
         for m in (staged["memberships"] if staged else [])
     }
+    # Only worth asking MDR when this release adds the term somewhere: that is where it
+    # may be putting back one that an earlier release took out.
+    removed_before = (
+        mdr_repository.get_closed_memberships_of_term(concept_id, package_date)
+        if wanted.keys() - existing.keys()
+        else {}
+    )
 
     row: dict[str, Any]
     change_status: ChangeStatus | None
@@ -451,12 +633,15 @@ def get_term_detail(effective_date: date, concept_id: str) -> TermDetail:
     ):
         membership: MembershipChange | None = None
         previous = None
+        previously_removed_on = None
         if codelist_id in wanted and codelist_id in existing:
             # Both sides: the same membership, unless its submission value moved.
             if wanted[codelist_id] != existing[codelist_id]:
                 previous = existing[codelist_id]
         elif codelist_id in wanted:
             membership = MembershipChange.ADDED
+            removed_on = to_native(removed_before.get(codelist_id))
+            previously_removed_on = removed_on.date() if removed_on else None
         elif codelist_id in existing:
             membership = MembershipChange.ENDED
         codelist_row = codelist_rows.get(codelist_id) or {}
@@ -471,6 +656,7 @@ def get_term_detail(effective_date: date, concept_id: str) -> TermDetail:
                 ),
                 previous_submission_value=previous,
                 membership_change=membership,
+                previously_removed_on=previously_removed_on,
                 findings=findings_by_codelist.get(codelist_id, []),
                 review=to_codelist_review(
                     reviews.get(codelist_id), bool(counts.open or counts.informational)
@@ -482,23 +668,25 @@ def get_term_detail(effective_date: date, concept_id: str) -> TermDetail:
     # term collides or is changed under a reference, and only as of the last assessment.
     # A term MDR does not hold yet has nothing to refer to it.
     usage = (
-        mdr_repository.get_term_usage([concept_id]).get(concept_id, [])
+        downstream_usage_service.get_downstream_usage(
+            concept_id, sorted(wanted.keys() | existing.keys())
+        )
         if head is not None or existing
-        else []
+        else DownstreamUsage()
     )
 
     return TermDetail(
         concept_id=concept_id,
         preferred_term=row["attributes"].get("preferred_term"),
         change_status=change_status,
+        catalogues=sorted(
+            set().union(*(catalogues_of.get(c.codelist_id, set()) for c in codelists))
+        ),
         changes=changes,
         attributes=attribute_values(row, fields=TERM_FIELDS),
         findings=term_findings,
         codelists=codelists,
-        usage=[
-            TermUsage(**entry)
-            for entry in sorted(usage, key=lambda entry: -entry["count"])
-        ],
+        usage=usage,
         changelog=changelog,
         # The codelists `list_terms` covers the term with: the ones holding it and the
         # ones it is leaving - not one only a finding names.
@@ -535,6 +723,11 @@ def mark_reviewed(effective_date: date, codelist_id: str) -> CodelistReview:
     """
 
     detail = get_codelist_detail(effective_date, codelist_id, show="all")
+    ValidationException.raise_if(
+        detail.review.status == ReviewStatus.NOTHING_TO_REVIEW,
+        msg=f"Codelist '{codelist_id}' has nothing to review in this release: neither "
+        "it, its terms nor its memberships change, and it carries no finding.",
+    )
     open_count = sum(
         1
         for finding in detail.findings + [f for t in detail.terms for f in t.findings]
@@ -575,12 +768,13 @@ def filter_and_paginate[Summary: (CodelistSummary, TermSummary)](
     change_status: ChangeStatus | TermChangeStatus | None,
     has_findings: bool | None,
     has_open_findings: bool | None,
-    review_status: ReviewStatus | None,
+    review_status: list[ReviewStatus] | None,
     search: str | None,
     search_fields: Callable[[Summary], tuple[str | None, ...]],
     page_number: int,
     page_size: int,
     key: Callable[[Summary], Any],
+    matches: Callable[[Summary], bool] | None = None,
 ) -> tuple[list[Summary], int]:
     """The filter-sort-slice `list_codelists` and `list_terms` both apply.
 
@@ -607,8 +801,10 @@ def filter_and_paginate[Summary: (CodelistSummary, TermSummary)](
         filtered = [s for s in filtered if any_findings(s.findings) == has_findings]
     if has_open_findings is not None:
         filtered = [s for s in filtered if bool(s.findings.open) == has_open_findings]
-    if review_status is not None:
-        filtered = [s for s in filtered if s.review.status == review_status]
+    if review_status:
+        filtered = [s for s in filtered if s.review.status in review_status]
+    if matches is not None:
+        filtered = [s for s in filtered if matches(s)]
     filtered.sort(key=key)
 
     total = len(filtered)
@@ -618,10 +814,84 @@ def filter_and_paginate[Summary: (CodelistSummary, TermSummary)](
     return filtered[start : start + page_size], total
 
 
+def sum_counts(counts: Iterable[dict[str, int]]) -> dict[str, int]:
+    """Adds up per-status counts, as the same finding split by entity type."""
+
+    total: dict[str, int] = {}
+    for one in counts:
+        for status, count in one.items():
+            total[status] = total.get(status, 0) + count
+    return total
+
+
+def term_membership_matcher(
+    term_membership: TermMembershipFilter | None,
+) -> Callable[[CodelistSummary], bool] | None:
+    """The filter behind `term_membership`: the same figure each chip of the review row
+    shows, so a row listed under one is a row that chip is on."""
+
+    if term_membership is None:
+        return None
+    return {
+        TermMembershipFilter.ADDED: lambda s: s.memberships.added > 0,
+        TermMembershipFilter.CHANGED: lambda s: s.term_changes.updated > 0,
+        TermMembershipFilter.REMOVED: lambda s: s.memberships.ended > 0,
+    }[term_membership]
+
+
+def all_of[Summary](
+    *matchers: Callable[[Summary], bool] | None,
+) -> Callable[[Summary], bool] | None:
+    """Several optional filters as one: a row must pass every one that was given."""
+
+    given = [matcher for matcher in matchers if matcher is not None]
+    if not given:
+        return None
+    return lambda s: all(matcher(s) for matcher in given)
+
+
+def membership_change_matcher(
+    membership_change: MembershipChange | None,
+) -> Callable[[TermSummary], bool] | None:
+    """The filter behind a term's `membership_change`: the two lines of its membership
+    column that say it moves, the third (where it stays) being no change."""
+
+    if membership_change is None:
+        return None
+    if membership_change == MembershipChange.ADDED:
+        return lambda s: s.memberships.added > 0
+    return lambda s: s.memberships.ended > 0
+
+
+def changes_attributes(term: TermSummary) -> bool:
+    """Whether the term's own attributes differ. A term listed only because it moved
+    between codelists does not: that is its membership, not an attribute."""
+
+    return any(prop != ImpactedProperty.MEMBERSHIP for prop in term.impacted)
+
+
+def attributes_changed_matcher(
+    attributes_changed: bool | None,
+) -> Callable[[TermSummary], bool] | None:
+    """The filter behind `attributes_changed`, over terms with a change of their own.
+
+    A new term brings every attribute and a dropped one has none of this release's, so
+    neither is said to have changed them: only a CHANGED term is, or is not."""
+
+    if attributes_changed is None:
+        return None
+    return lambda s: (
+        s.change_status == TermChangeStatus.CHANGED
+        and changes_attributes(s) == attributes_changed
+    )
+
+
 def summarise_codelists(
     rows: list[dict[str, Any]],
     finding_counts: dict[str, dict[str, int]],
     reviews: dict[str, dict[str, Any]],
+    changelog_subjects: dict[str, set[str]] | None = None,
+    term_finding_counts: dict[str, dict[str, int]] | None = None,
 ) -> list[tuple[bool, CodelistSummary]]:
     """Every codelist the release holds, each paired with whether it is in scope.
 
@@ -629,17 +899,32 @@ def summarise_codelists(
     `finding_counts` and `reviews` are what `get_finding_counts_by_codelist` and
     `get_reviews` return, read once by the caller rather than once per codelist here.
     In scope is the delta's half (`changed_in_scope`) or a finding of any kind.
+    `changelog_subjects` is what `get_changelog_subjects` returns. `term_finding_counts`
+    is the part of `finding_counts` about the codelist's terms; the rest is about the
+    codelist itself.
     """
 
+    changelog_subjects = changelog_subjects or {}
+    term_finding_counts = term_finding_counts or {}
+    changelog_ids = changelog_subjects.get("concept_ids", set())
+    changelog_names = changelog_subjects.get("codelist_short_names", set())
     results: list[tuple[bool, CodelistSummary]] = []
     for row in rows:
         codelist_id = row["codelist_id"]
-        findings = to_finding_counts(finding_counts.get(codelist_id, {}))
+        total_counts = finding_counts.get(codelist_id, {})
+        term_counts = term_finding_counts.get(codelist_id, {})
+        findings = to_finding_counts(total_counts)
+        in_scope = bool(row["changed_in_scope"]) or any_findings(findings)
         summary = CodelistSummary(
             codelist_id=codelist_id,
             name=row["name"],
             submission_value=row["submission_value"],
             change_status=ChangeStatus(row["change_status"]),
+            impacted=row.get("impacted") or [],
+            has_changelog=(
+                codelist_id in changelog_ids
+                or row["submission_value"] in changelog_names
+            ),
             term_changes=ChangeCounts(
                 new=row["term_new"],
                 updated=row["term_updated"],
@@ -651,11 +936,20 @@ def summarise_codelists(
                 added=row["memberships_added"], ended=row["memberships_ended"]
             ),
             findings=findings,
-            review=to_codelist_review(
-                reviews.get(codelist_id), bool(findings.open or findings.informational)
+            term_findings=to_finding_counts(term_counts),
+            codelist_findings=to_finding_counts(
+                {s: n - term_counts.get(s, 0) for s, n in total_counts.items()}
+            ),
+            review=(
+                to_codelist_review(
+                    reviews.get(codelist_id),
+                    bool(findings.open or findings.informational),
+                )
+                if in_scope
+                # Out of scope: whatever record it carries, there is nothing to mark.
+                else CodelistReview(status=ReviewStatus.NOTHING_TO_REVIEW)
             ),
         )
-        in_scope = bool(row["changed_in_scope"]) or any_findings(findings)
         results.append((in_scope, summary))
     return results
 
@@ -664,6 +958,7 @@ def summarise_terms(
     rows: list[dict[str, Any]],
     finding_counts: dict[str, dict[str, int]],
     reviews: dict[str, dict[str, Any]],
+    changelog_subjects: dict[str, set[str]] | None = None,
 ) -> list[TermSummary]:
     """Every term the release adds, changes or drops, with its findings and review.
 
@@ -672,6 +967,7 @@ def summarise_terms(
     it — `covering_codelist_ids`, which keeps a codelist the term just left.
     """
 
+    changelog_ids = (changelog_subjects or {}).get("concept_ids", set())
     results: list[TermSummary] = []
     for row in rows:
         findings = to_finding_counts(finding_counts.get(row["concept_id"], {}))
@@ -684,6 +980,11 @@ def summarise_terms(
                 changes=[
                     AttributeChange.model_validate(change) for change in row["changes"]
                 ],
+                has_changelog=row["concept_id"] in changelog_ids,
+                submission_values=row.get("submission_values") or [],
+                memberships=MembershipChanges(
+                    added=row["memberships_added"], ended=row["memberships_ended"]
+                ),
                 codelist_count=row["codelist_count"],
                 findings=findings,
                 review=to_term_review(

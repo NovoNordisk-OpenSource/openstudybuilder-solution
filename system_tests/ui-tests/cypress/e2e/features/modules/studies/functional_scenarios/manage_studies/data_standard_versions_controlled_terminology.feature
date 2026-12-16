@@ -1,4 +1,4 @@
-@REQ_ID:2866939
+@REQ_ID:novo-osb-urs-study-data-standard-versions
 @pending_development
 Feature: Studies - Manage Studies - Data Standard Versions - Controlled Terminology
 

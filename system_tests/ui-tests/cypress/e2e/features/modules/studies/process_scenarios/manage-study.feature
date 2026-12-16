@@ -1,4 +1,4 @@
-@REQ_ID:987736, @REQ_ID:1074253, @REQ_ID:1741028
+@REQ_ID:novo-osb-urs-create-study-definition, @REQ_ID:novo-osb-urs-registry-identifiers, @REQ_ID:novo-osb-urs-status-versioning-study-definition
 Feature: Studies - Manage Study - E2E verification
 
     As a system user,

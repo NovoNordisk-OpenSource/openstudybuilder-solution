@@ -1,4 +1,4 @@
-@REQ_ID:1070679 @REQ_ID:1070680
+@REQ_ID:novo-osb-urs-sponsor-ct-for-cdisc-ct @REQ_ID:novo-osb-urs-sponsor-code-list
 
 Feature: Manage Sponsor CT Packages of sponsor names and sponsor extensions for CDISC CT Packages
 

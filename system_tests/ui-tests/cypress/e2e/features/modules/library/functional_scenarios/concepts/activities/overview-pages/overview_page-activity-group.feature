@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-concept-definitions
 
 Feature: Library - Concepts - Activities - Activity Group Overview Page
     As a user, I want to verify that the Activity Group Overview Page in the Concepts Library, can display correctly.
@@ -114,15 +114,6 @@ Feature: Library - Concepts - Activities - Activity Group Overview Page
 
     @manual_test
     Scenario: Verify that the pagination works in the Activity subgroups table
-        When I select 5 rows per page from dropdown list in the Activity subgroups table
-        Then The Activity subgroups table should be displayed with 5 rows per page
-        When I click on the next page button in the Activity subgroups table
-        Then The Activity subgroups table should display the next page within 5 rows per page
-         When I select 10 rows per page from dropdown list in the Activity subgroups table
-        Then The Activity subgroups table should be displayed with 10 rows per page
-        When I click on the next page button in the Activity subgroups table
-        Then The Activity subgroups table should display the next page within 10 rows per page
 
     @manual_test
     Scenario: Verify that the export functionality work in the Activity subgroups table
-        And The Export functionality works in the Activity subgroups table

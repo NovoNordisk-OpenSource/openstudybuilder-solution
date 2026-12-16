@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BeforeValidator
 from clinical_mdr_api.models.validators import FLOAT_REGEX
 from common.config import settings
 from common.models.error import ErrorResponse
+from common.models.iso_dates import ISO_8601_DATETIME
 
 
 def study_section_description(desc: str):
@@ -410,5 +411,6 @@ def _normalize_datetime_to_utc(value: datetime | None) -> datetime | None:
 # Usage: at_specified_date_time: AT_SPECIFIC_DATE_TIME_QUERY = None
 AT_SPECIFIC_DATE_TIME_QUERY = Annotated[
     datetime | None,
+    ISO_8601_DATETIME,
     AfterValidator(_normalize_datetime_to_utc),
 ]

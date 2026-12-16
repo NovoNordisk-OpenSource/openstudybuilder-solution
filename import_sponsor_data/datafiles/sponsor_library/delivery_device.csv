@@ -1,4 +1,4 @@
 CODELIST_SUBMVAL,TERM_SUBMVAL,SPONSOR_NAME,SPONSOR_NAME_SENTENCE_CASE,NCI_PREFERRED_NAME,ORDER,CONCEPT_ID,CATALOGUES,DEFINITION
 DLVRDVC,DEVICE INSULIN PUMP,Insulin pump,insulin pump,Insulin pump,1,,,Insulin pump
-DLVRDVC,DEVICE PREFILLED PEN,Pre-filled pen,pre-filled pen,Pre-filled pen,2,,,Pre-filled pen
+DLVRDVC,DEVICE PREFILLED PEN,Pre-filled pen,pre-filled pen,Pre-filled pen,2,,,Pre-filled pen delivery device
 DLVRDVC,DEVICE SYRINGE,Syringe,syringe,Syringe,3,,,Syringe

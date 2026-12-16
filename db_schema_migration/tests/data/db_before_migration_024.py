@@ -126,7 +126,6 @@ MERGE (cnr2)-[:HAS_VERSION]->(cnv2);
 #   YIELD cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize
 #   RETURN cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize;
 STRESC_CODELIST = """
-CREATE FULLTEXT INDEX codelist_fulltext_index FOR (n:CTCodelistAttributesValue|CTCodelistNameValue) ON EACH [n.`name`,n.`submission_value`];
 CREATE RANGE INDEX IF NOT EXISTS FOR ()-[rel:HAS_VERSION]-() ON (rel.end_date);
 CREATE RANGE INDEX IF NOT EXISTS FOR ()-[rel:HAS_VERSION]-() ON (rel.start_date);
 CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistNameValue) ON (n.name);
@@ -386,7 +385,6 @@ MATCH (n:`UNIQUE IMPORT LABEL`)  WITH n LIMIT 20000 REMOVE n:`UNIQUE IMPORT LABE
 # YIELD cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize
 # RETURN cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize;
 CDISC_DEV_0_STUDY_VISITS = """
-CREATE FULLTEXT INDEX term_fulltext_index FOR (n:CTTermAttributesValue|CTTermNameValue) ON EACH [n.`name`,n.`submission_value`];
 CREATE RANGE INDEX IF NOT EXISTS FOR ()-[rel:HAS_VERSION]-() ON (rel.end_date);
 CREATE RANGE INDEX IF NOT EXISTS FOR ()-[rel:HAS_VERSION]-() ON (rel.start_date);
 CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistAttributesValue) ON (n.code_submission_value);
@@ -1150,7 +1148,7 @@ MATCH (n:`UNIQUE IMPORT LABEL`)  WITH n LIMIT 20000 REMOVE n:`UNIQUE IMPORT LABE
 # CALL apoc.export.cypher.query(query, null, {stream: true, format: "plain",  cypherFormat: "updateAll",ifNotExists: true})
 # YIELD cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize
 # RETURN cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize;
-ODM_DATA_TYPE = """CREATE FULLTEXT INDEX codelist_fulltext_index IF NOT EXISTS FOR (n:CTCodelistAttributesValue|CTCodelistNameValue) ON EACH [n.`name`,n.`submission_value`];
+ODM_DATA_TYPE = """
 CREATE RANGE INDEX IF NOT EXISTS FOR ()-[rel:HAS_VERSION]-() ON (rel.end_date);
 CREATE RANGE INDEX IF NOT EXISTS FOR ()-[rel:HAS_VERSION]-() ON (rel.start_date);
 CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistAttributesValue) ON (n.code_submission_value);
@@ -1364,6 +1362,17 @@ CREATE (v:ActivityItemClassValue {name: 'test_name', label: 'Test name', display
 CREATE (root)-[:HAS_VERSION {version: '1.0', status: 'Final', start_date: datetime('2026-01-01T00:00:00.000Z'), author_id: 'unknown-user', change_description: 'Approved version'}]->(v)
 CREATE (root)-[:LATEST]->(v)
 CREATE (root)-[:LATEST_FINAL]->(v);
+"""
+
+# HAS_ITEM_CLASS relationships: one without the flags, and one with a non-default
+# is_for_collected that must be kept.
+ACTIVITY_INSTANCE_CLASS_HAS_ITEM_CLASS = """
+MERGE (aic:ActivityInstanceClassRoot {uid: 'ActivityInstanceClass_000001'})
+WITH aic
+MATCH (aitc1:ActivityItemClassRoot {uid: 'ActivityItemClass_000001'})
+MATCH (aitc2:ActivityItemClassRoot {uid: 'ActivityItemClass_000002'})
+CREATE (aic)-[:HAS_ITEM_CLASS {mandatory: true}]->(aitc1)
+CREATE (aic)-[:HAS_ITEM_CLASS {mandatory: false, is_for_collected: false}]->(aitc2);
 """
 
 
@@ -2560,6 +2569,179 @@ CREATE (:StudyVisit:StudySelection {uid: 'StudyVisit_INT_SINGLE', visit_class: '
 CREATE (:StudyVisit:StudySelection {uid: 'StudyVisit_STR_NON', visit_class: 'NON_VISIT', short_visit_label: 'V29999', show_visit: false});
 """
 
+CRF_CT_CATALOGUE = """
+MERGE (:CTCatalogue {name: 'CRF CT'})
+MERGE (:CTCatalogue {name: 'OSB CT'});
+"""
+
+# WITH "
+# MATCH p=(cc:CTCatalogue {name: 'SDTM CT'})-[hc:HAS_CODELIST]->(ccr:CTCodelistRoot)
+#               -[:HAS_ATTRIBUTES_ROOT]->(:CTCodelistAttributesRoot)-[:LATEST]->(cca:CTCodelistAttributesValue)
+#         WHERE cca.definition = 'Created by Library Importer' AND EXISTS { (:Library {name: 'Sponsor'})-[:CONTAINS_CODELIST]->(ccr)}
+# LIMIT 3
+# RETURN p
+
+# UNION
+# MATCH p=(cc:CTCatalogue {name: 'SDTM CT'})-[hc:HAS_CODELIST]->(ccr:CTCodelistRoot)
+#               -[:HAS_ATTRIBUTES_ROOT]->(:CTCodelistAttributesRoot)-[:LATEST]->(cca:CTCodelistAttributesValue)
+#         WHERE cca.definition <> 'Created by Library Importer' AND EXISTS { (:Library {name: 'Sponsor'})-[:CONTAINS_CODELIST]->(ccr)}
+# LIMIT 3
+# RETURN p
+# " AS query
+# CALL apoc.export.cypher.query(query, null, {stream: true, format: "plain",  cypherFormat: "updateAll",ifNotExists: true})
+# YIELD cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize
+# RETURN cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize;
+CRF_CT_CODELISTS = """
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistAttributesValue) ON (n.code_submission_value);
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistAttributesValue) ON (n.concept_id);
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistAttributesValue) ON (n.name);
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistAttributesValue) ON (n.submission_value);
+CREATE TEXT INDEX IF NOT EXISTS FOR (n:CTCatalogue) ON (n.name);
+CREATE CONSTRAINT constraint_CTCodelistRoot_uid IF NOT EXISTS FOR (node:CTCodelistRoot) REQUIRE (node.uid) IS NODE KEY;
+CREATE CONSTRAINT UNIQUE_IMPORT_NAME IF NOT EXISTS FOR (node:`UNIQUE IMPORT LABEL`) REQUIRE (node.`UNIQUE IMPORT ID`) IS UNIQUE;
+UNWIND [{_id:4027800, properties:{}}, {_id:4098798, properties:{}}, {_id:4114292, properties:{}}, {_id:4114314, properties:{}}, {_id:4114353, properties:{}}, {_id:4155629, properties:{}}] AS row
+MERGE (n:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row._id}) SET n += row.properties SET n:CTCodelistAttributesRoot;
+UNWIND [{_id:2565134, properties:{name:"SDTM CT"}}] AS row
+MERGE (n:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row._id}) SET n += row.properties SET n:CTCatalogue;
+UNWIND [{_id:4027801, properties:{preferred_term:"RAND_CRIT", codelist_type:"Standard", is_ordinal:false, name:"RAND_CRIT", definition:"Randomisation criteria", extensible:true, submission_value:"RAND_CRIT"}}, {_id:4099579, properties:{preferred_term:"Visit Contact Type", codelist_type:"Standard", is_ordinal:false, name:"Visit Contact Type", definition:"What was the mode of contact for the visit (e.g., site visit, telephone call, etc.)", extensible:true, submission_value:"VISCNTTYPE"}}, {_id:4114293, properties:{preferred_term:"SCAT_DOSECHG1", codelist_type:"Standard", is_ordinal:false, name:"SCAT_DOSECHG1", definition:"Created by Library Importer", extensible:true, submission_value:"SCAT_DOSECHG1"}}, {_id:4114315, properties:{preferred_term:"ECADJ_DOSECHG_IMP1", codelist_type:"Standard", is_ordinal:false, name:"ECADJ_DOSECHG_IMP1", definition:"Created by Library Importer", extensible:true, submission_value:"ECADJ_DOSECHG_IMP1"}}, {_id:4114354, properties:{preferred_term:"DSTERM_TRTDISC", codelist_type:"Standard", is_ordinal:false, name:"DSTERM_TRTDISC", definition:"Created by Library Importer", extensible:true, submission_value:"DSTERM_TRTDISC"}}, {_id:4155630, properties:{preferred_term:"HETEST", codelist_type:"Response", is_ordinal:false, name:"HETEST", definition:"Hepatic Event", extensible:true, submission_value:"HETEST_1"}}] AS row
+MERGE (n:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row._id}) SET n += row.properties SET n:CTCodelistAttributesValue;
+UNWIND [{uid:"CTCodelist_001273", properties:{}}, {uid:"CTCodelist_001274", properties:{}}, {uid:"CTCodelist_001279", properties:{}}, {uid:"CTCodelist_001280", properties:{}}, {uid:"CTCodelist_001281", properties:{}}, {uid:"CTCodelist_001282", properties:{}}] AS row
+MERGE (n:CTCodelistRoot{uid: row.uid}) SET n += row.properties;
+UNWIND [{start: {_id:4027800}, end: {_id:4027801}, properties:{}}, {start: {_id:4098798}, end: {_id:4099579}, properties:{}}, {start: {_id:4114292}, end: {_id:4114293}, properties:{}}, {start: {_id:4114314}, end: {_id:4114315}, properties:{}}, {start: {_id:4114353}, end: {_id:4114354}, properties:{}}, {start: {_id:4155629}, end: {_id:4155630}, properties:{}}] AS row
+MATCH (start:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.start._id})
+MATCH (end:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.end._id})
+MERGE (start)-[r:LATEST]->(end) SET r += row.properties;
+UNWIND [{start: {uid:"CTCodelist_001273"}, end: {_id:4027800}, properties:{}}, {start: {uid:"CTCodelist_001274"}, end: {_id:4098798}, properties:{}}, {start: {uid:"CTCodelist_001279"}, end: {_id:4114292}, properties:{}}, {start: {uid:"CTCodelist_001280"}, end: {_id:4114314}, properties:{}}, {start: {uid:"CTCodelist_001281"}, end: {_id:4114353}, properties:{}}, {start: {uid:"CTCodelist_001282"}, end: {_id:4155629}, properties:{}}] AS row
+MATCH (start:CTCodelistRoot{uid: row.start.uid})
+MATCH (end:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.end._id})
+MERGE (start)-[r:HAS_ATTRIBUTES_ROOT]->(end) SET r += row.properties;
+UNWIND [{start: {_id:2565134}, end: {uid:"CTCodelist_001273"}, properties:{}}, {start: {_id:2565134}, end: {uid:"CTCodelist_001274"}, properties:{}}, {start: {_id:2565134}, end: {uid:"CTCodelist_001279"}, properties:{}}, {start: {_id:2565134}, end: {uid:"CTCodelist_001280"}, properties:{}}, {start: {_id:2565134}, end: {uid:"CTCodelist_001281"}, properties:{}}, {start: {_id:2565134}, end: {uid:"CTCodelist_001282"}, properties:{}}] AS row
+MATCH (start:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.start._id})
+MATCH (end:CTCodelistRoot{uid: row.end.uid})
+MERGE (start)-[r:HAS_CODELIST]->(end) SET r += row.properties;
+MATCH (n:`UNIQUE IMPORT LABEL`)  WITH n LIMIT 20000 REMOVE n:`UNIQUE IMPORT LABEL` REMOVE n.`UNIQUE IMPORT ID`;
+DROP CONSTRAINT UNIQUE_IMPORT_NAME;
+"""
+
+# WITH "
+# MATCH p=(cc:CTCatalogue {name: 'SDTM CT'})-[hc:HAS_CODELIST]->(ccr:CTCodelistRoot)
+#               -[:HAS_ATTRIBUTES_ROOT]->(:CTCodelistAttributesRoot)-[:LATEST]->(cca:CTCodelistAttributesValue)
+#         WHERE cca.submission_value IN ['UNITDIM','TIMELB','OBJTLEVL','ENDPLEVL','THERAREA']
+# RETURN p
+# " AS query
+# CALL apoc.export.cypher.query(query, null, {stream: true, format: 'plain',  cypherFormat: 'updateAll',ifNotExists: true})
+# YIELD cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize
+# RETURN cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize;
+OSB_CT_CODELISTS = """
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistAttributesValue) ON (n.code_submission_value);
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistAttributesValue) ON (n.concept_id);
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistAttributesValue) ON (n.name);
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:CTCodelistAttributesValue) ON (n.submission_value);
+CREATE TEXT INDEX IF NOT EXISTS FOR (n:CTCatalogue) ON (n.name);
+CREATE CONSTRAINT constraint_CTCodelistRoot_uid IF NOT EXISTS FOR (node:CTCodelistRoot) REQUIRE (node.uid) IS NODE KEY;
+CREATE CONSTRAINT UNIQUE_IMPORT_NAME IF NOT EXISTS FOR (node:`UNIQUE IMPORT LABEL`) REQUIRE (node.`UNIQUE IMPORT ID`) IS UNIQUE;
+UNWIND [{_id:871466, properties:{}}, {_id:871471, properties:{}}, {_id:871476, properties:{}}, {_id:871481, properties:{}}, {_id:871486, properties:{}}] AS row
+MERGE (n:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row._id}) SET n += row.properties SET n:CTCodelistAttributesRoot;
+UNWIND [{_id:2608286, properties:{name:"SDTM CT"}}] AS row
+MERGE (n:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row._id}) SET n += row.properties SET n:CTCatalogue;
+UNWIND [{_id:871467, properties:{preferred_term:"Unit Dimension", codelist_type:"Standard", name:"Unit Dimension", definition:"Unit Dimension act as a reference to a set of unit definitions where unit conversion is possible.Y", extensible:true, submission_value:"UNITDIM"}}, {_id:871472, properties:{preferred_term:"Time Point Label", codelist_type:"Standard", name:"VisitType", definition:"Label for a time point in the clinical study schedule, can be the same as the type of visit.", extensible:true, submission_value:"TIMELB"}}, {_id:871477, properties:{preferred_term:"Objective Level", codelist_type:"Standard", name:"Objective Level", definition:"Objective Level", extensible:true, submission_value:"OBJTLEVL"}}, {_id:871482, properties:{preferred_term:"Endpoint Level", codelist_type:"Standard", name:"Endpoint Level", definition:"Endpoint Level", extensible:true, submission_value:"ENDPLEVL"}}, {_id:871487, properties:{preferred_term:"Therapeutic area", codelist_type:"Standard", name:"Therapeutic area", definition:"A knowledge field that focuses on research and development of specific treatments for diseases and pathologic findings, as well as prevention of conditions that negatively impact the health of an individual. (NCI)", extensible:true, submission_value:"THERAREA"}}] AS row
+MERGE (n:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row._id}) SET n += row.properties SET n:CTCodelistAttributesValue;
+UNWIND [{uid:"CTCodelist_000001", properties:{}}, {uid:"CTCodelist_000002", properties:{}}, {uid:"CTCodelist_000003", properties:{}}, {uid:"CTCodelist_000004", properties:{}}, {uid:"CTCodelist_000005", properties:{}}] AS row
+MERGE (n:CTCodelistRoot{uid: row.uid}) SET n += row.properties;
+UNWIND [{start: {_id:871466}, end: {_id:871467}, properties:{}}, {start: {_id:871471}, end: {_id:871472}, properties:{}}, {start: {_id:871476}, end: {_id:871477}, properties:{}}, {start: {_id:871481}, end: {_id:871482}, properties:{}}, {start: {_id:871486}, end: {_id:871487}, properties:{}}] AS row
+MATCH (start:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.start._id})
+MATCH (end:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.end._id})
+MERGE (start)-[r:LATEST]->(end) SET r += row.properties;
+UNWIND [{start: {uid:"CTCodelist_000001"}, end: {_id:871466}, properties:{}}, {start: {uid:"CTCodelist_000002"}, end: {_id:871471}, properties:{}}, {start: {uid:"CTCodelist_000003"}, end: {_id:871476}, properties:{}}, {start: {uid:"CTCodelist_000004"}, end: {_id:871481}, properties:{}}, {start: {uid:"CTCodelist_000005"}, end: {_id:871486}, properties:{}}] AS row
+MATCH (start:CTCodelistRoot{uid: row.start.uid})
+MATCH (end:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.end._id})
+MERGE (start)-[r:HAS_ATTRIBUTES_ROOT]->(end) SET r += row.properties;
+UNWIND [{start: {_id:2608286}, end: {uid:"CTCodelist_000001"}, properties:{}}, {start: {_id:2608286}, end: {uid:"CTCodelist_000002"}, properties:{}}, {start: {_id:2608286}, end: {uid:"CTCodelist_000003"}, properties:{}}, {start: {_id:2608286}, end: {uid:"CTCodelist_000004"}, properties:{}}, {start: {_id:2608286}, end: {uid:"CTCodelist_000005"}, properties:{}}] AS row
+MATCH (start:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.start._id})
+MATCH (end:CTCodelistRoot{uid: row.end.uid})
+MERGE (start)-[r:HAS_CODELIST]->(end) SET r += row.properties;
+MATCH (n:`UNIQUE IMPORT LABEL`)  WITH n LIMIT 20000 REMOVE n:`UNIQUE IMPORT LABEL` REMOVE n.`UNIQUE IMPORT ID`;
+DROP CONSTRAINT UNIQUE_IMPORT_NAME;
+"""
+
+
+# WITH "
+# // Topic 1: untyped cohort of a study version with the branching design class -> STUDY_BRANCHING
+# MATCH (sv:StudyValue)-[r1:HAS_STUDY_DESIGN_CLASS]->(dc:StudyDesignClass {value: 'Study with cohorts, branches and subpopulations'})
+# MATCH (sv)-[r2:HAS_STUDY_COHORT]->(c:StudyCohort)
+# WHERE c.cohort_type IS NULL
+# RETURN * LIMIT 15
+# UNION
+# // Topic 2: untyped cohort of a study version with another design class -> GENERAL
+# MATCH (sv:StudyValue)-[r1:HAS_STUDY_DESIGN_CLASS]->(dc:StudyDesignClass)
+# WHERE dc.value <> 'Study with cohorts, branches and subpopulations'
+# MATCH (sv)-[r2:HAS_STUDY_COHORT]->(c:StudyCohort)
+# WHERE c.cohort_type IS NULL
+# RETURN * LIMIT 15
+# UNION
+# // Topic 3: untyped cohort of a study version without design class -> GENERAL
+# MATCH (sv:StudyValue)-[r2:HAS_STUDY_COHORT]->(c:StudyCohort)
+# WHERE c.cohort_type IS NULL AND NOT (sv)-[:HAS_STUDY_DESIGN_CLASS]->(:StudyDesignClass)
+# OPTIONAL MATCH (sv)-[r1:HAS_STUDY_DESIGN_CLASS]->(dc:StudyDesignClass)
+# RETURN * LIMIT 15
+# UNION
+# // Topic 4: cohort that already has a type -> left unchanged
+# MATCH (sv:StudyValue)-[r2:HAS_STUDY_COHORT]->(c:StudyCohort)
+# WHERE c.cohort_type IS NOT NULL
+# OPTIONAL MATCH (sv)-[r1:HAS_STUDY_DESIGN_CLASS]->(dc:StudyDesignClass)
+# RETURN * LIMIT 15
+# UNION
+# // Topic 5: cohort not linked to any study version -> left unchanged
+# MATCH (c:StudyCohort)
+# WHERE NOT (:StudyValue)-[:HAS_STUDY_COHORT]->(c)
+# OPTIONAL MATCH (sv:StudyValue)-[r2:HAS_STUDY_COHORT]->(c)
+# OPTIONAL MATCH (sv)-[r1:HAS_STUDY_DESIGN_CLASS]->(dc:StudyDesignClass)
+# RETURN * LIMIT 5
+# " AS query
+# CALL apoc.export.cypher.query(query, null, {stream: true, format: "plain", cypherFormat: "updateAll", ifNotExists: true})
+# YIELD cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize
+# RETURN cypherStatements, file, batches, source, format, nodes, relationships, time, rows, batchSize;
+STUDY_COHORT_TYPES = """
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:StudyCohort) ON (n.uid);
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:StudyDesignClass) ON (n.uid);
+CREATE RANGE INDEX IF NOT EXISTS FOR (n:StudySelection) ON (n.uid);
+CREATE CONSTRAINT UNIQUE_IMPORT_NAME IF NOT EXISTS FOR (node:`UNIQUE IMPORT LABEL`) REQUIRE (node.`UNIQUE IMPORT ID`) IS UNIQUE;
+UNWIND [{_id:35393, properties:{value:"Study with cohorts, branches and subpopulations"}}, {_id:469720, properties:{value:"Manual"}}, {_id:525068, properties:{value:"Manual"}}, {_id:60457, properties:{value:"Study with cohorts, branches and subpopulations"}}, {_id:65271, properties:{value:"Study with cohorts, branches and subpopulations"}}, {_id:68510, properties:{value:"Study with cohorts, branches and subpopulations"}}, {_id:761469, properties:{uid:"StudyDesignClass_000080", value:"Manual"}}] AS row
+MERGE (n:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row._id}) SET n += row.properties SET n:StudyDesignClass:StudySelection;
+UNWIND [{_id:13614, properties:{subpart_id:"a", study_subpart_acronym:"2222A", study_id_prefix:"XX1111", study_number:"2222"}}, {_id:13629, properties:{subpart_id:"b", study_subpart_acronym:"2222B", study_id_prefix:"XX1111", study_number:"2222"}}, {_id:15848, properties:{study_acronym:"Compound X SAD/MAD/PK/FE", subpart_id:"a", study_subpart_acronym:"3333 SAD", study_id_prefix:"XX3333", study_number:"3333"}}, {_id:15871, properties:{study_acronym:"Compound X SAD/MAD/PK/FE", subpart_id:"b", study_subpart_acronym:"3333 SAD", study_id_prefix:"XX3333", study_number:"3333"}}, {_id:375206, properties:{study_acronym:"Compound Y Study", subpart_id:"a", study_subpart_acronym:"Study Part A +C", description:"SAD 1- 4  cohorts + IV cohort", study_id_prefix:"XX5555", study_number:"5555"}}, {_id:4156815, properties:{subpart_id:"a", study_subpart_acronym:"SAD", study_id_prefix:"XX4444", study_number:"4444"}}, {_id:4172886, properties:{subpart_id:"a", study_subpart_acronym:"SAD", study_id_prefix:"XX4444", study_number:"4444"}}, {_id:482214, properties:{study_acronym:"Compound X SAD/MAD/PK/FE", subpart_id:"b", study_subpart_acronym:"3333 SADPK", study_id_prefix:"XX3333", study_number:"3333"}}, {_id:486457, properties:{study_acronym:"Compound X SAD/MAD/PK/FE", subpart_id:"b", study_subpart_acronym:"3333 SAD", study_id_prefix:"XX3333", study_number:"3333"}}, {_id:523625, properties:{subpart_id:"a", study_subpart_acronym:"A", study_id_prefix:"XX1111", study_number:"2222"}}, {_id:737622, properties:{subpart_id:"a", study_subpart_acronym:"A", study_id_prefix:"XX1111", study_number:"2222"}}, {_id:84813, properties:{subpart_id:"a", study_subpart_acronym:"2222A", study_id_prefix:"XX1111", study_number:"2222"}}] AS row
+MERGE (n:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row._id}) SET n += row.properties SET n:StudyValue;
+UNWIND [{_id:219517, properties:{uid:"StudyCohort_000038", name:"0.8 mg", accepted_version:false, short_name:"0.8", cohort_code:"1", order:1}}, {_id:219519, properties:{uid:"StudyCohort_000039", name:"2.0 mg", accepted_version:false, short_name:"2.0", cohort_code:"2", order:2}}, {_id:219521, properties:{uid:"StudyCohort_000040", name:"4.0 mg", accepted_version:false, short_name:"4.0", cohort_code:"3", order:3}}, {_id:219523, properties:{uid:"StudyCohort_000041", name:"8.0 mg", accepted_version:false, short_name:"8.0", cohort_code:"4", order:4}}, {_id:219569, properties:{uid:"StudyCohort_000042", accepted_version:false, name:"IV", short_name:"IV", cohort_code:"5", order:5}}, {_id:339163, properties:{uid:"StudyCohort_000045", name:"SD1", accepted_version:false, short_name:"SD1", number_of_subjects:8, cohort_code:"1", order:1}}, {_id:35714, properties:{uid:"StudyCohort_000030", name:"SD1", accepted_version:false, short_name:"SD1", cohort_code:"Cohort 1", order:1}}, {_id:35716, properties:{uid:"StudyCohort_000031", name:"SD2", accepted_version:false, short_name:"SD2", cohort_code:"Cohort 2", order:2}}, {_id:35718, properties:{uid:"StudyCohort_000032", name:"SD3", accepted_version:false, short_name:"SD3", cohort_code:"Cohort 3", order:3}}, {_id:35720, properties:{uid:"StudyCohort_000033", name:"SD4", accepted_version:false, short_name:"SD4", cohort_code:"Cohort 4", order:4}}, {_id:35722, properties:{uid:"StudyCohort_000034", name:"SD5", accepted_version:false, short_name:"SD5", cohort_code:"Cohort 5", order:5}}, {_id:60464, properties:{uid:"StudyCohort_000035", name:"MD1", accepted_version:false, short_name:"MD1", cohort_code:"Cohort 1", order:1}}, {_id:60466, properties:{uid:"StudyCohort_000036", name:"MD2", accepted_version:false, short_name:"MD2", cohort_code:"Cohort 2", order:2}}, {_id:60468, properties:{uid:"StudyCohort_000037", name:"MD3", accepted_version:false, short_name:"MD3", cohort_code:"Cohort 3", order:3}}, {_id:65435, properties:{uid:"StudyCohort_000075", name:"SAD A1", accepted_version:false, short_name:"SAD A1", cohort_code:"SAD A1", order:1}}, {_id:65439, properties:{uid:"StudyCohort_000075", name:"1", accepted_version:false, short_name:"SAD A1", number_of_subjects:6, cohort_code:"SAD A1", order:1}}, {_id:65488, properties:{uid:"StudyCohort_000075", name:"SAD A1", accepted_version:false, short_name:"SAD A1", number_of_subjects:6, cohort_code:"SAD A1", order:1}}, {_id:66024, properties:{uid:"StudyCohort_000076", name:"SAD A2", accepted_version:false, short_name:"SAD A2", cohort_code:"SAD A2", order:2}}, {_id:66034, properties:{uid:"StudyCohort_000077", name:"SAD A3", accepted_version:false, description:"Optional", short_name:"SAD A3", cohort_code:"SAD A3", order:3}}, {_id:66788, properties:{uid:"StudyCohort_000075", name:"SAD A1", accepted_version:false, short_name:"1", number_of_subjects:6, cohort_code:"SAD A1", order:1}}] AS row
+MERGE (n:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row._id}) SET n += row.properties SET n:StudyCohort:StudySelection;
+UNWIND [{_id:66790, properties:{uid:"StudyCohort_000075", name:"SAD A1", accepted_version:false, short_name:"SAD A1", number_of_subjects:6, cohort_code:"SAD A1", order:1}}, {_id:80428, properties:{uid:"StudyCohort_000078", name:"SAD B1", accepted_version:false, short_name:"SAD B1", cohort_code:"SAD B1", order:1}}, {_id:80430, properties:{uid:"StudyCohort_000079", name:"SAD B2", accepted_version:false, short_name:"SAD B2", cohort_code:"SAD B2", order:2}}, {_id:84015, properties:{uid:"StudyCohort_000080", name:"SAD B3", accepted_version:false, short_name:"SAD B3", cohort_code:"SAD B3", order:3}}, {_id:84017, properties:{uid:"StudyCohort_000081", name:"SAD B4", accepted_version:false, description:"Optional", short_name:"SAD B4", cohort_code:"SAD B4", order:4}}, {_id:84084, properties:{uid:"StudyCohort_000085", name:"MAD C4", accepted_version:false, short_name:"MAD C4", cohort_code:"MAD C4", order:4}}] AS row
+MERGE (n:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row._id}) SET n += row.properties SET n:StudyCohort:StudySelection;
+UNWIND [{start: {_id:482214}, end: {_id:80428}, properties:{}}, {start: {_id:482214}, end: {_id:84015}, properties:{}}, {start: {_id:482214}, end: {_id:84017}, properties:{}}, {start: {_id:482214}, end: {_id:80430}, properties:{}}, {start: {_id:486457}, end: {_id:80430}, properties:{}}, {start: {_id:486457}, end: {_id:84017}, properties:{}}, {start: {_id:486457}, end: {_id:84015}, properties:{}}, {start: {_id:486457}, end: {_id:80428}, properties:{}}, {start: {_id:523625}, end: {_id:35718}, properties:{}}, {start: {_id:523625}, end: {_id:35716}, properties:{}}, {start: {_id:523625}, end: {_id:35714}, properties:{}}, {start: {_id:523625}, end: {_id:35722}, properties:{}}, {start: {_id:523625}, end: {_id:35720}, properties:{}}, {start: {_id:737622}, end: {_id:35718}, properties:{}}, {start: {_id:737622}, end: {_id:35722}, properties:{}}, {start: {_id:737622}, end: {_id:35716}, properties:{}}, {start: {_id:737622}, end: {_id:35720}, properties:{}}, {start: {_id:737622}, end: {_id:35714}, properties:{}}, {start: {_id:4156815}, end: {_id:339163}, properties:{}}, {start: {_id:4172886}, end: {_id:339163}, properties:{}}] AS row
+MATCH (start:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.start._id})
+MATCH (end:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.end._id})
+MERGE (start)-[r:HAS_STUDY_COHORT]->(end) SET r += row.properties;
+UNWIND [{start: {_id:15848}, end: {_id:66024}, properties:{}}, {start: {_id:15848}, end: {_id:66034}, properties:{}}, {start: {_id:15848}, end: {_id:66790}, properties:{}}, {start: {_id:15871}, end: {_id:80428}, properties:{}}, {start: {_id:15871}, end: {_id:80430}, properties:{}}, {start: {_id:15871}, end: {_id:84015}, properties:{}}, {start: {_id:15871}, end: {_id:84017}, properties:{}}, {start: {_id:13614}, end: {_id:35714}, properties:{}}, {start: {_id:13614}, end: {_id:35716}, properties:{}}, {start: {_id:13614}, end: {_id:35718}, properties:{}}, {start: {_id:13614}, end: {_id:35720}, properties:{}}, {start: {_id:13614}, end: {_id:35722}, properties:{}}, {start: {_id:375206}, end: {_id:219569}, properties:{}}, {start: {_id:375206}, end: {_id:219521}, properties:{}}, {start: {_id:375206}, end: {_id:219523}, properties:{}}, {start: {_id:375206}, end: {_id:219519}, properties:{}}, {start: {_id:375206}, end: {_id:219517}, properties:{}}, {start: {_id:13629}, end: {_id:60464}, properties:{}}, {start: {_id:13629}, end: {_id:60466}, properties:{}}, {start: {_id:13629}, end: {_id:60468}, properties:{}}] AS row
+MATCH (start:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.start._id})
+MATCH (end:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.end._id})
+MERGE (start)-[r:HAS_STUDY_COHORT]->(end) SET r += row.properties;
+UNWIND [{start: {_id:84813}, end: {_id:35716}, properties:{}}, {start: {_id:84813}, end: {_id:35714}, properties:{}}, {start: {_id:84813}, end: {_id:35718}, properties:{}}, {start: {_id:84813}, end: {_id:35720}, properties:{}}, {start: {_id:84813}, end: {_id:35722}, properties:{}}] AS row
+MATCH (start:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.start._id})
+MATCH (end:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.end._id})
+MERGE (start)-[r:HAS_STUDY_COHORT]->(end) SET r += row.properties;
+UNWIND [{start: {_id:523625}, end: {_id:525068}, properties:{}}, {start: {_id:737622}, end: {_id:761469}, properties:{}}, {start: {_id:15848}, end: {_id:65271}, properties:{}}, {start: {_id:15871}, end: {_id:68510}, properties:{}}, {start: {_id:13614}, end: {_id:35393}, properties:{}}, {start: {_id:84813}, end: {_id:469720}, properties:{}}, {start: {_id:13629}, end: {_id:60457}, properties:{}}] AS row
+MATCH (start:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.start._id})
+MATCH (end:`UNIQUE IMPORT LABEL`{`UNIQUE IMPORT ID`: row.end._id})
+MERGE (start)-[r:HAS_STUDY_DESIGN_CLASS]->(end) SET r += row.properties;
+MATCH (n:`UNIQUE IMPORT LABEL`)  WITH n LIMIT 20000 REMOVE n:`UNIQUE IMPORT LABEL` REMOVE n.`UNIQUE IMPORT ID`;
+DROP CONSTRAINT UNIQUE_IMPORT_NAME;
+"""
+
+
+# A cohort that already has a type must keep it, also under a branching design class
+STUDY_COHORT_EXPLICIT_TYPE = """
+CREATE (sv:StudyValue)-[:HAS_STUDY_DESIGN_CLASS]->(:StudyDesignClass
+    {value: 'Study with cohorts, branches and subpopulations'}),
+    (sv)-[:HAS_STUDY_COHORT]->(:StudyCohort {uid: 'migration-cohort-explicit', cohort_type: 'GENERAL'});
+"""
+
 
 TEST_DATA = "\n\n".join(
     [
@@ -2587,5 +2769,11 @@ TEST_DATA = "\n\n".join(
         LEGACY_SOA_SNAPSHOT_ON_DRAFT,
         NON_STRING_SHORT_VISIT_LABELS,
         MERGE_UNWANTED_DUPLICATES,
+        CRF_CT_CATALOGUE,
+        CRF_CT_CODELISTS,
+        OSB_CT_CODELISTS,
+        ACTIVITY_INSTANCE_CLASS_HAS_ITEM_CLASS,
+        STUDY_COHORT_TYPES,
+        STUDY_COHORT_EXPLICIT_TYPE,
     ]
 )

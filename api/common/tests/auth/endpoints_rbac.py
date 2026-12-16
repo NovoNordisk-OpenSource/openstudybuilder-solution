@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, NamedTuple
 
-import httpx
+import httpx2
 
 from common.auth.dependencies import oidc_client
 from common.auth.jwk_service import JWKService
@@ -209,7 +209,7 @@ def assert_rbac_no_roles(
 
 def do_request_with_token(
     api_client, token: str, request: PreparedRequest
-) -> httpx.Response:
+) -> httpx2.Response:
     headers = {"Authorization": f"Bearer {token}"}
     if request.content_type:
         headers["Content-Type"] = request.content_type
@@ -256,7 +256,7 @@ def prepare_http_request(
 
 
 def assert_insufficient_roles_error(
-    required_roles, roles_in_token, response: httpx.Response
+    required_roles, roles_in_token, response: httpx2.Response
 ):
     """Asserts error response because of insufficient roles"""
 

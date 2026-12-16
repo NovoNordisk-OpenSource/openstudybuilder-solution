@@ -142,8 +142,28 @@ def test_patch_global_preferences_invalid_rows_per_page_too_high(api_client):
 
 
 def test_patch_global_preferences_invalid_language(api_client):
-    """PATCH with invalid language value returns 400 (Pydantic Literal validation)."""
+    """PATCH with invalid language value returns 400 (not in SUPPORTED_LANGUAGES)."""
     response = api_client.patch("/admin/global-preferences", json={"language": "xx"})
+    assert_response_status_code(response, 400)
+
+
+def test_patch_global_preferences_default_search_mode(api_client):
+    """PATCH /admin/global-preferences updates default_search_mode."""
+    response = api_client.patch(
+        "/admin/global-preferences", json={"default_search_mode": "contains"}
+    )
+    assert_response_status_code(response, 200)
+    assert response.json()["preferences"]["default_search_mode"] == "contains"
+    api_client.patch(
+        "/admin/global-preferences", json={"default_search_mode": "fulltext"}
+    )
+
+
+def test_patch_global_preferences_invalid_default_search_mode(api_client):
+    """PATCH with a default_search_mode that is not a search mode returns 400."""
+    response = api_client.patch(
+        "/admin/global-preferences", json={"default_search_mode": "regex"}
+    )
     assert_response_status_code(response, 400)
 
 
@@ -275,8 +295,25 @@ def test_patch_user_preferences_invalid_rows_per_page(api_client):
 
 def test_patch_user_preferences_invalid_language(api_client):
     """PATCH /user-preferences with invalid language returns 400."""
-    response = api_client.patch("/user-preferences", json={"language": "fr"})
+    response = api_client.patch("/user-preferences", json={"language": "xx"})
     assert_response_status_code(response, 400)
+
+
+def test_patch_user_preferences_default_search_mode(api_client):
+    """A user overrides default_search_mode, and resetting restores the global one."""
+    response = api_client.patch(
+        "/user-preferences", json={"default_search_mode": "semantic"}
+    )
+    assert_response_status_code(response, 200)
+    body = response.json()
+    assert body["preferences"]["default_search_mode"] == "semantic"
+    assert body["overrides"]["default_search_mode"] == "fulltext"
+
+    response = api_client.delete("/user-preferences/default_search_mode")
+    assert_response_status_code(response, 200)
+    body = response.json()
+    assert "default_search_mode" not in body["overrides"]
+    assert body["preferences"]["default_search_mode"] == "fulltext"
 
 
 def test_patch_user_preferences_theme_accepts_arbitrary_string(api_client):

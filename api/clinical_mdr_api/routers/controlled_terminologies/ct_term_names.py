@@ -24,6 +24,7 @@ from common.auth import rbac
 from common.auth.dependencies import security
 from common.config import settings
 from common.models.error import ErrorResponse
+from common.models.iso_dates import ISO_8601_DATETIME
 
 # Prefixed with "/ct"
 router = APIRouter()
@@ -187,6 +188,7 @@ def get_term_names(
     term_uid: Annotated[str, CTTermUID],
     at_specified_date_time: Annotated[
         datetime | None,
+        ISO_8601_DATETIME,
         Query(
             description="If specified then the latest/newest representation of the "
             "CTTermNameValue at this point in time is returned.\n"

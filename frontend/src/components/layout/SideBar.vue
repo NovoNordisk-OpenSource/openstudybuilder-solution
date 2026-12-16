@@ -29,7 +29,7 @@
       <template v-for="(item, pos) in selectedItems" :key="pos">
         <template v-if="!item.children">
           <v-list-item
-            v-if="checkFeatureFlag(item)"
+            v-if="isItemVisible(item)"
             v-bind:key="item.title"
             :data-cy="item.title"
             color="white"
@@ -59,7 +59,7 @@
 
           <template v-for="subitem in item.children" :key="subitem.title">
             <v-list-item
-              v-if="checkFeatureFlag(subitem)"
+              v-if="isItemVisible(subitem)"
               class="submenu-item"
               color="white"
               :data-cy="subitem.title"
@@ -87,9 +87,11 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useAppStore } from '@/stores/app'
 import { useFeatureFlagsStore } from '@/stores/feature-flags'
 import RedirectHandler from '@/components/tools/RedirectHandler.vue'
+import { useAccessGuard } from '@/composables/accessGuard'
 
 const appStore = useAppStore()
 const featureFlagsStore = useFeatureFlagsStore()
+const { checkPermission } = useAccessGuard()
 
 onMounted(() => {
   appStore.fetchCtLibraries()
@@ -141,7 +143,8 @@ function transitionEnd() {
     refreshNeeded.value = false
   }
 }
-function checkFeatureFlag(item) {
+function isItemVisible(item) {
+  if (item.requiredRole && !checkPermission(item.requiredRole)) return false
   if (!item.featureFlag) return true
   return featureFlagsStore.getFeatureFlag(item.featureFlag) !== false
 }

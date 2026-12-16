@@ -1,6 +1,4 @@
-import ssl
-import httpx
-import httpx_auth
+import osb_auth
 from os import environ
 import os
 import logging
@@ -30,7 +28,7 @@ class StudyExporter:
         )
         self.log = logging.getLogger("studybuilder_export")
         self.api_base_url = self._read_env("API_BASE_URL")
-        self._create_httpx_client()
+        self._create_api_client()
         self.verify_connection()
 
     def _read_env(self, varname):
@@ -41,46 +39,14 @@ class StudyExporter:
             raise RuntimeError(msg)
         return value
 
-    def _create_httpx_client(self):
+    def _create_api_client(self):
         """
-        Creates the HTTPX client with the appropriate authentication method
-        based on the environment variables.
+        Creates the API client, with the authentication the environment
+        variables select (see osb_auth/README.md).
         """
-        client_id = environ.get("CLIENT_ID", "")
-        scope = environ.get("SCOPE", "")
-        token_endpoint = environ.get("TOKEN_ENDPOINT", "")
-        auth_endpoint = environ.get("AUTH_ENDPOINT", "")
-        client_secret = environ.get("CLIENT_SECRET", "")
-
-        # HTTPX doesn't automatically use the REQUESTS_CA_BUNDLE environment variable
-        ca_bundle = os.environ.get("REQUESTS_CA_BUNDLE", "")
-        if ca_bundle:
-            context = ssl.create_default_context(
-                cafile=ca_bundle
-            )
-        else:
-            context = None
-
-        if not client_id:
-            self.log.info("No CLIENT_ID provided, running without authentication")
-            auth = None
-        elif client_secret:
-            self.log.info("CLIENT_ID and CLIENT_SECRET provided, enabling authentication")
-            auth = httpx_auth.OAuth2ClientCredentials(
-                token_url=token_endpoint,
-                client_id=client_id,
-                client_secret=client_secret,
-                scope=scope,
-            )
-        else:
-            self.log.info("CLIENT_ID provided without CLIENT_SECRET, using interactive authentication")
-            auth = httpx_auth.OAuth2AuthorizationCodePKCE(
-                authorization_url=auth_endpoint,
-                token_url=token_endpoint,
-                client_id=client_id,
-                scope=scope,
-            )
-        self.client = httpx.Client(base_url=self.api_base_url, auth=auth, verify=context, timeout=60)
+        self.client = osb_auth.build_api_client(
+            self.api_base_url, auth=osb_auth.auth_from_env(), timeout=60
+        )
 
 
     # ---------------------------------------------------------------

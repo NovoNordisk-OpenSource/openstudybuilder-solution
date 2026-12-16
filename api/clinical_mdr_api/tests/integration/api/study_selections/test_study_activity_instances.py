@@ -41,6 +41,9 @@ from clinical_mdr_api.models.syntax_templates.template_parameter_term import (
     IndexedTemplateParameterTerm,
     MultiTemplateParameterTerm,
 )
+from clinical_mdr_api.tests.integration.api.study_selections.test_study_data_supplier import (
+    graph_violations,
+)
 from clinical_mdr_api.tests.integration.utils.api import (
     inject_and_clear_db,
     inject_base_data,
@@ -340,13 +343,13 @@ def test_data():
         extensible=True,
         approve=True,
         submission_value=settings.data_supplier_type_cl_submval,
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
     )
     supplier_type_term = TestUtils.create_ct_term(
         codelist_uid=supplier_type_codelist.codelist_uid,
         sponsor_preferred_name="Supplier Type",
         sponsor_preferred_name_sentence_case="supplier type",
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
         approve=True,
     )
 
@@ -2555,6 +2558,117 @@ def test_edit_study_activity_instance_data_supplier_and_origin_fields(api_client
     TestUtils.delete_study(test_study.uid)
 
 
+def test_study_data_supplier_edit_and_delete_with_linked_activity_instance(api_client):
+    """Instances follow edited/reordered suppliers; a referenced supplier cannot be deleted."""
+    test_study = TestUtils.create_study(project_number=project.project_number)
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-data-suppliers",
+        json={
+            "data_supplier_uid": data_supplier.uid,
+            "study_data_supplier_type_uid": supplier_type_term.term_uid,
+        },
+    )
+    assert_response_status_code(response, 201)
+    study_data_supplier_uid = response.json()["study_data_supplier_uid"]
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-activities",
+        json={
+            "activity_uid": randomized_activity.uid,
+            "activity_subgroup_uid": randomisation_activity_subgroup.uid,
+            "activity_group_uid": general_activity_group.uid,
+            "soa_group_term_uid": term_efficacy_uid,
+        },
+    )
+    assert_response_status_code(response, 201)
+
+    response = api_client.get(f"/studies/{test_study.uid}/study-activity-instances")
+    assert_response_status_code(response, 200)
+    study_activity_instance_uid = response.json()["items"][0][
+        "study_activity_instance_uid"
+    ]
+
+    response = api_client.patch(
+        f"/studies/{test_study.uid}/study-activity-instances/{study_activity_instance_uid}",
+        json={"study_data_supplier_uid": study_data_supplier_uid},
+    )
+    assert_response_status_code(response, 200)
+
+    # Editing the supplier without a type keeps the type and the instance link
+    response = api_client.patch(
+        f"/studies/{test_study.uid}/study-data-suppliers/{study_data_supplier_uid}",
+        json={"data_supplier_uid": data_supplier.uid, "blinded": True},
+    )
+    assert_response_status_code(response, 200)
+    assert (
+        response.json()["study_data_supplier_type"]["term_uid"]
+        == supplier_type_term.term_uid
+    )
+
+    response = api_client.get(
+        f"/studies/{test_study.uid}/study-activity-instances/{study_activity_instance_uid}"
+    )
+    assert_response_status_code(response, 200)
+    assert response.json()["study_data_supplier_uid"] == study_data_supplier_uid
+
+    response = api_client.delete(
+        f"/studies/{test_study.uid}/study-data-suppliers/{study_data_supplier_uid}"
+    )
+    assert_response_status_code(response, 400)
+    assert "is used by" in response.json()["message"]
+
+    response = api_client.delete(
+        f"/studies/{test_study.uid}/study-data-suppliers/StudyDataSupplier_999999"
+    )
+    assert_response_status_code(response, 404)
+
+    assert graph_violations(test_study.uid) == []
+
+    # Reordering shifts the linked supplier; the instance must follow the new version
+    other_type_uid = TestUtils.create_ct_term(
+        codelist_uid=supplier_type_codelist.codelist_uid,
+        sponsor_preferred_name="Other Supplier Type",
+        sponsor_preferred_name_sentence_case="other supplier type",
+        catalogue_name=settings.osb_ct_catalogue_name,
+        approve=True,
+    ).term_uid
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-data-suppliers",
+        json={
+            "data_supplier_uid": data_supplier.uid,
+            "study_data_supplier_type_uid": other_type_uid,
+        },
+    )
+    assert_response_status_code(response, 201)
+    other_uid = response.json()["study_data_supplier_uid"]
+    for uid, new_order in ((other_uid, 1), (study_data_supplier_uid, 1)):
+        response = api_client.patch(
+            f"/studies/{test_study.uid}/study-data-suppliers/{uid}/order",
+            json={"new_order": new_order},
+        )
+        assert_response_status_code(response, 200)
+        assert graph_violations(test_study.uid) == []
+    response = api_client.get(
+        f"/studies/{test_study.uid}/study-activity-instances/{study_activity_instance_uid}"
+    )
+    assert response.json()["study_data_supplier_uid"] == study_data_supplier_uid
+
+    # Unlinking the instance makes the supplier deletable; the tombstone stays consistent
+    response = api_client.patch(
+        f"/studies/{test_study.uid}/study-activity-instances/{study_activity_instance_uid}",
+        json={"study_data_supplier_uid": other_uid},
+    )
+    assert_response_status_code(response, 200)
+    response = api_client.delete(
+        f"/studies/{test_study.uid}/study-data-suppliers/{study_data_supplier_uid}"
+    )
+    assert_response_status_code(response, 204)
+    assert graph_violations(test_study.uid) == []
+
+    TestUtils.delete_study(test_study.uid)
+
+
 def test_study_activity_instance_audit_trail_includes_data_supplier_fields(api_client):
     """Test that audit trail captures changes to data supplier and origin fields."""
     test_study = TestUtils.create_study(project_number=project.project_number)
@@ -3274,3 +3388,129 @@ def test_clone_big_study_with_study_activity_flags_enabled(api_client):
     assert_response_status_code(response, 201)
     study_cloned = response.json()
     assert study_cloned["uid"] != "Study_000001"
+
+
+def test_study_activity_instance_test_name_code_comes_from_test_name_item(
+    api_client,
+):
+    # Since migration 016 an instance carries separate test_name and test_code
+    # items that reference the same term, each through its own codelist.
+    test_study = TestUtils.create_study(project_number=project.project_number)
+    instance_class = TestUtils.create_activity_instance_class(
+        name="Test name code instance class"
+    )
+    role_codelist = TestUtils.create_ct_codelist(
+        name="ROLE", submission_value="ROLE", extensible=True, approve=True
+    )
+    data_type_codelist = TestUtils.create_ct_codelist(
+        name="DATATYPE", submission_value="DATATYPE", extensible=True, approve=True
+    )
+    role_uid = TestUtils.create_ct_term(
+        sponsor_preferred_name="Topic", codelist_uid=role_codelist.codelist_uid
+    ).term_uid
+    data_type_uid = TestUtils.create_ct_term(
+        sponsor_preferred_name="CTTerm", codelist_uid=data_type_codelist.codelist_uid
+    ).term_uid
+    item_class_uids = {}
+    for order, name in enumerate(["test_code", "test_name"], start=1):
+        item_class_uids[name] = TestUtils.create_activity_item_class(
+            name=name,
+            order=order,
+            activity_instance_classes=[
+                {
+                    "uid": instance_class.uid,
+                    "mandatory": True,
+                    "is_adam_param_specific_enabled": False,
+                    "is_additional_optional": False,
+                    "is_default_linked": False,
+                }
+            ],
+            role_uid=role_uid,
+            data_type_uid=data_type_uid,
+        ).uid
+
+    test_code_codelist = TestUtils.create_ct_codelist(
+        name="Test Code", submission_value="TSTTESTCD", extensible=True, approve=True
+    )
+    # Paired like LBTEST/LBTESTCD, so the term can have its own submission value
+    test_name_codelist = TestUtils.create_ct_codelist(
+        name="Test Name",
+        submission_value="TSTTEST",
+        extensible=True,
+        approve=True,
+        paired_codes_codelist_uid=test_code_codelist.codelist_uid,
+    )
+    test_term = TestUtils.create_ct_term(
+        sponsor_preferred_name="Body Mass Index",
+        codelist_uid=test_code_codelist.codelist_uid,
+        submission_value="BMI",
+    )
+    response = api_client.post(
+        f"/ct/codelists/{test_name_codelist.codelist_uid}/terms",
+        json={"term_uid": test_term.term_uid, "submission_value": "Body Mass Index"},
+    )
+    assert_response_status_code(response, 201)
+
+    activity_instance = TestUtils.create_activity_instance(
+        name="BMI instance",
+        activity_instance_class_uid=instance_class.uid,
+        name_sentence_case="bmi instance",
+        topic_code="BMI instance topic code",
+        activities=[weight_activity.uid],
+        activity_subgroups=[body_measurements_activity_subgroup.uid],
+        activity_groups=[general_activity_group.uid],
+        activity_items=[
+            {
+                "activity_item_class_uid": item_class_uids[item_class_name],
+                "ct_terms": [
+                    {"term_uid": test_term.term_uid, "codelist_uid": codelist_uid}
+                ],
+                "unit_definition_uids": [],
+                "is_adam_param_specific": False,
+            }
+            for item_class_name, codelist_uid in [
+                ("test_code", test_code_codelist.codelist_uid),
+                ("test_name", test_name_codelist.codelist_uid),
+            ]
+        ],
+    )
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-activities",
+        json={
+            "activity_uid": weight_activity.uid,
+            "activity_subgroup_uid": body_measurements_activity_subgroup.uid,
+            "activity_group_uid": general_activity_group.uid,
+            "soa_group_term_uid": term_efficacy_uid,
+        },
+    )
+    assert_response_status_code(response, 201)
+    study_activity_uid = response.json()["study_activity_uid"]
+
+    response = api_client.post(
+        f"/studies/{test_study.uid}/study-activity-instances",
+        json={
+            "study_activity_uid": study_activity_uid,
+            "activity_instance_uid": activity_instance.uid,
+        },
+    )
+    assert_response_status_code(response, 201)
+    study_activity_instance_uid = response.json()["study_activity_instance_uid"]
+
+    response = api_client.get(
+        f"/studies/{test_study.uid}/study-activity-instances/{study_activity_instance_uid}"
+    )
+    assert_response_status_code(response, 200)
+    # Only the test_name item is read, so the shared term is not listed twice
+    assert response.json()["activity_instance"]["test_name_code"] == "Body Mass Index"
+
+    response = api_client.get(f"/studies/{test_study.uid}/study-activity-instances")
+    assert_response_status_code(response, 200)
+    listed = [
+        item
+        for item in parse_json_response(response)["items"]
+        if item["study_activity_instance_uid"] == study_activity_instance_uid
+    ]
+    assert len(listed) == 1
+    assert listed[0]["activity_instance"]["test_name_code"] == "Body Mass Index"
+    TestUtils.delete_study(test_study.uid)

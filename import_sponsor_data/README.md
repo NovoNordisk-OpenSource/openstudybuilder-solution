@@ -86,6 +86,28 @@ Set up the local uv environment by running:
 $ uv sync --group dev
 ```
 
+## Check the CSV files
+The CSV checker compares the sponsor codelist definitions and codelist terms with
+the API's business rules, without a running API. It also rejects invisible or
+garbled characters in every CSV file, such as byte order marks, control characters
+and no-break spaces. Run it before an import:
+
+```sh
+$ uv run poe checkcsv                              # datafiles/
+$ uv run poe checkcsv datafiles path/to/private    # public and private files together
+$ uv run poe checkcsv --level info                 # also list information findings
+$ uv run poe checkcsv --rules                      # list the rules and where each is enforced
+```
+
+Each finding names a rule, for example `TM-SHARED-SUBMVAL`. The rules, with the
+API or importer code that enforces each one, are defined in
+[importers/csv_checks/rules.py](importers/csv_checks/rules.py). The command exits
+with status 1 when it finds an error.
+
+The checker reads the files only, so it does not see what is already in the
+database. Rules that depend on it, such as the submission values of CDISC terms
+or terms left over from earlier imports, are not checked.
+
 ## Run full import
 Run the following command to start the full import.
 
@@ -102,6 +124,7 @@ The available commands are listed under `[tool.poe.tasks]` in `pyproject.toml`.
 The current set of commands is:
 - import_all (runs all of the others in the order listed here)
 - dictionaries
+- ct_catalogues
 - config
 - codelistterms1
 - codelistterms2
@@ -169,7 +192,14 @@ as well as what environment variables that determine which files are used.
 | med rt | MDR_MIGRATION_MED_RT |
 | unii | MDR_MIGRATION_UNII |
 | ucum | MDR_MIGRATION_UCUM |
+| meddra versions | MDR_MIGRATION_MEDDRA |
 
+
+### CT catalogues: `ct_catalogues`
+| step | environment variable(s) |
+|------|-------------------------|
+| sponsor CT catalogues (columns `NAME`, `LIBRARY_NAME`). Runs right after `dictionaries`, which creates the libraries. | MDR_CT_CATALOGUES |
+| optional additional catalogues, imported after the main file when it exists. | MDR_CT_CATALOGUES_PRIVATE |
 
 ### Additions to codelists
 | step | environment variable(s) |

@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-concept-definitions
 
 Feature: Library - Concepts - Activities - Tables
     As a user I want to navigate to each page

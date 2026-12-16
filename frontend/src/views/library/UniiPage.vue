@@ -6,12 +6,17 @@
     </div>
 
     <NNTable
+      ref="table"
       table-id="library-unii-terms-table"
       :headers="headers"
       item-value="term_uid"
       :items-length="total"
       :items="formattedTableItems"
       :column-data-resource="columnDataResource"
+      advanced-search
+      :search-key="null"
+      :search-fields="[nameLabel]"
+      :table-schema="tableSchema"
       :export-config="{
         objectLabel: dictionaryName,
         dataUrl: columnDataResource,
@@ -157,6 +162,7 @@
 import { computed, inject, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dictionaries from '@/api/dictionaries'
+import { useTableSchema } from '@/composables/tableSchema'
 import HelpButton from '@/components/tools/HelpButton.vue'
 import NNTable from '@/components/tools/NNTable.vue'
 import StatusChip from '@/components/tools/StatusChip.vue'
@@ -282,6 +288,13 @@ const formattedTableItems = computed(() => {
   return formatItems(items.value)
 })
 
+const table = ref()
+const nameLabel = headers.find((header) => header.key === 'name').title
+// Which fields can be searched and filtered is declared by the API
+const { schema: tableSchema } = useTableSchema(() =>
+  dictionaries.getSubstancesTableSchema()
+)
+
 onMounted(() => {
   dictionaries.getCodelists(dictionaryName).then((resp) => {
     codelistUid = resp.data.items[0].codelist_uid
@@ -306,6 +319,14 @@ function fetchTerms(filters, options, filtersUpdated) {
     filters,
     filtersUpdated
   )
+  const searchTerm = (options?.search ?? table.value?.search ?? '').trim()
+  if (searchTerm) {
+    params.search = searchTerm
+    params.search_mode = table.value?.searchMode
+    if (table.value?.searchFieldsParam) {
+      params.search_fields = table.value.searchFieldsParam
+    }
+  }
   dictionaries.getSubstances(params).then((resp) => {
     items.value = resp.data.items
     total.value = resp.data.total

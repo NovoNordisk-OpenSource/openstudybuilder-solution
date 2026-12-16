@@ -10,13 +10,14 @@ from clinical_mdr_api.models.controlled_terminologies.ct_term import (
     CTTerm,
     CTTermCodelists,
     CTTermCreateInput,
-    CTTermNameAndAttributes,
+    CTTermListItem,
     CTTermNewCodelist,
     CTTermRelatives,
 )
+from clinical_mdr_api.models.table_schema import SearchMode, TableSchema
 from clinical_mdr_api.models.utils import CustomPage
 from clinical_mdr_api.repositories._utils import FilterOperator
-from clinical_mdr_api.routers import _generic_descriptions, decorators
+from clinical_mdr_api.routers import _generic_descriptions, _search_params, decorators
 from clinical_mdr_api.services.controlled_terminologies.ct_term import CTTermService
 from common.auth import rbac
 from common.auth.dependencies import security
@@ -155,7 +156,27 @@ def get_all_terms(
     operator: _generic_descriptions.FILTER_OPERATOR_QUERY = settings.default_filter_operator,
     total_count: _generic_descriptions.TOTAL_COUNT_QUERY = False,
     include_ts_parameters: _generic_descriptions.INCLUDE_TS_PARAMETERS_QUERY = False,
-) -> CustomPage[CTTermNameAndAttributes]:
+    search: _search_params.SEARCH_QUERY = None,
+    search_fields: _search_params.SEARCH_FIELDS_QUERY = None,
+    search_mode: _search_params.SEARCH_MODE_QUERY = SearchMode.CONTAINS,
+    only_response_codelists: Annotated[
+        bool,
+        _generic_descriptions.STRICT_BOOL_VALIDATOR,
+        Query(
+            description="If True, the `codelists` of each term are restricted to the codelists "
+            "valid for items (response codelists), and the terms in none of them are not returned.",
+        ),
+    ] = False,
+    only_ordinal_codelists: Annotated[
+        bool,
+        _generic_descriptions.STRICT_BOOL_VALIDATOR,
+        Query(
+            description="If True, the `codelists` of each term are restricted to the ordinal codelists, "
+            "and the terms in none of them are not returned. "
+            "Combined with `only_response_codelists`, the codelists must match both.",
+        ),
+    ] = False,
+) -> CustomPage[CTTermListItem]:
     ct_term_service = CTTermService()
     results = ct_term_service.get_all_terms(
         codelist_uid=codelist_uid,
@@ -171,10 +192,34 @@ def get_all_terms(
         filter_by=filters,
         filter_operator=FilterOperator.from_str(operator),
         include_ts_parameters=include_ts_parameters,
+        search=search,
+        search_fields=search_fields,
+        search_mode=search_mode,
+        only_response_codelists=only_response_codelists,
+        only_ordinal_codelists=only_ordinal_codelists,
     )
     return CustomPage(
         items=results.items, total=results.total, page=page_number, size=page_size
     )
+
+
+@router.get(
+    "/terms/table-schema",
+    dependencies=[security, rbac.LIBRARY_READ],
+    summary="Returns how the terms listing can be searched and filtered.",
+    description="Lists every field of the terms returned by `GET /ct/terms`, "
+    "with the way it can be searched (by default, only when selected, or not) and filtered "
+    "(pick among few values, range, or not), "
+    "and the search modes (`search_mode`) of `GET /ct/terms`: whether each one is enabled, "
+    "whether it ranks the results, and the fields (`search_fields`) it can search. "
+    "Clients use it to build their search and filter controls instead of hardcoding the fields.",
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+    },
+)
+def get_terms_table_schema() -> TableSchema:
+    return CTTermService.get_table_schema()
 
 
 @router.get(

@@ -55,6 +55,25 @@ def test_data():
     yield
 
 
+@pytest.mark.parametrize("kind", ["codelists", "terms"])
+@pytest.mark.parametrize("part", ["attributes", "names"])
+def test_get_by_version(api_client, kind, part):
+    # The version lookup used VersionRoot methods the CT name and attributes
+    # roots do not have, so any `version` gave 500.
+    if kind == "codelists":
+        uid = BASE_CODELIST.codelist_uid
+    else:
+        uid = TestUtils.create_ct_term(codelist_uid=BASE_CODELIST.codelist_uid).term_uid
+    url = f"/ct/{kind}/{uid}/{part}"
+
+    response = api_client.get(url, params={"version": "1.0"})
+    assert_response_status_code(response, 200)
+    assert response.json()["version"] == "1.0"
+
+    response = api_client.get(url, params={"version": "99.0"})
+    assert_response_status_code(response, 404)
+
+
 def test_post_create_codelist(api_client):
     """Test creating a new codelist with terms"""
     # Create a term first using the base codelist

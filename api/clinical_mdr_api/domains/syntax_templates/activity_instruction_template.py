@@ -2,6 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Self
 
+from clinical_mdr_api.domains.ct_term_models import SimpleTermModel
 from clinical_mdr_api.domains.syntax_templates.template import (
     InstantiationCountsVO,
     TemplateAggregateRootBase,
@@ -11,7 +12,6 @@ from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemMetadataVO,
     LibraryVO,
 )
-from clinical_mdr_api.models.controlled_terminologies.ct_term import SimpleTermModel
 from clinical_mdr_api.models.generic_models import SimpleNameModel
 
 

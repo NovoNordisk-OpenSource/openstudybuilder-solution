@@ -4,6 +4,20 @@
       <v-col cols="3">
         <v-card rounded="lg" variant="flat" class="timeline-height">
           <v-card-text>
+            <v-btn
+              block
+              color="nnBaseBlue"
+              variant="outlined"
+              prepend-icon="mdi-upload"
+              data-cy="import-sponsor-model"
+              :disabled="!accessGuard.checkPermission($roles.LIBRARY_IMPORT)"
+              @click="showImportDialog = true"
+            >
+              {{ $t('SponsorModelImport.button') }}
+              <v-tooltip activator="parent" location="top">
+                {{ $t('SponsorModelImport.button_tooltip') }}
+              </v-tooltip>
+            </v-btn>
             <template
               v-for="(groupModels, qualifier) in groupedModels"
               :key="qualifier"
@@ -87,6 +101,14 @@
     <v-row>
       <v-col>
         <v-card v-if="selectedDataset" rounded="lg" variant="flat">
+          <v-card-title data-cy="sponsor-model-variables-title">
+            {{
+              $t('SponsorDataModels.variables_title', {
+                dataset: selectedDataset,
+                model: activeModel?.name,
+              })
+            }}
+          </v-card-title>
           <v-card-text>
             <NNTable
               ref="variableTable"
@@ -149,6 +171,19 @@
         @close="closeCodelistDialog"
       />
     </v-dialog>
+    <v-dialog
+      v-model="showImportDialog"
+      persistent
+      fullscreen
+      content-class="fullscreen-dialog"
+    >
+      <SponsorModelImportDialog
+        :ig-uid="uid"
+        :models="models"
+        @close="showImportDialog = false"
+        @imported="onImported"
+      />
+    </v-dialog>
   </div>
 </template>
 
@@ -159,8 +194,14 @@ import standardsApi from '@/api/standards'
 import NNTable from '@/components/tools/NNTable.vue'
 import filteringParameters from '@/utils/filteringParameters'
 import StandardsCodelistTermsDialog from '@/components/library/StandardsCodelistTermsDialog.vue'
+import SponsorModelImportDialog from '@/components/library/SponsorModelImportDialog.vue'
+import { useAccessGuard } from '@/composables/accessGuard'
 import { useSponsorModelSchemasStore } from '@/stores/sponsor-model-schemas'
 import dataFormating from '@/utils/dataFormating'
+import {
+  resolveColumnTitle,
+  schemaColumnFields,
+} from '@/utils/sponsorModelColumns'
 
 const props = defineProps({
   uid: {
@@ -172,6 +213,7 @@ const props = defineProps({
 const { t, te } = useI18n()
 const notificationHub = inject('notificationHub')
 const schemasStore = useSponsorModelSchemasStore()
+const accessGuard = useAccessGuard()
 
 // FILTERING SEAM: per-column filtering is disabled for Sponsor Models because
 // the API cannot reliably filter on sponsor-specific fields yet. Flip this to
@@ -223,6 +265,7 @@ const models = ref([])
 const selectedCodelistUid = ref(null)
 const selectedDataset = ref(null)
 const showCodelistDialog = ref(false)
+const showImportDialog = ref(false)
 const totalDatasets = ref(0)
 const totalVariables = ref(0)
 const variables = ref([])
@@ -230,98 +273,28 @@ const activeSchema = ref(null)
 
 // --- Schema-driven header construction -------------------------------------
 
-// Humanize an api_field for display when no i18n title is available,
-// e.g. 'map_domain_flag' -> 'Map domain flag'.
-function humanize(apiField) {
-  if (!apiField) return ''
-  return apiField
-    .split('_')
-    .map((word, index) =>
-      index === 0 && word ? word.charAt(0).toUpperCase() + word.slice(1) : word
-    )
-    .join(' ')
-}
-
-// ui.column_title is an i18n key that may not exist in our locales. Resolve it
-// when present, otherwise fall back to a humanized api_field.
-function resolveTitle(field) {
-  const key = field.ui?.column_title
-  if (key && te(key)) {
-    return t(key)
-  }
-  return humanize(field.api_field)
-}
-
-// Column sort: by ui.order ascending; fields without an order go last, tie-
-// broken stably by api_field.
-function compareColumnOrder(a, b) {
-  const aOrder = a.ui?.order
-  const bOrder = b.ui?.order
-  const aHas = aOrder !== undefined && aOrder !== null
-  const bHas = bOrder !== undefined && bOrder !== null
-  if (aHas && bHas) return aOrder - bOrder
-  if (aHas) return -1
-  if (bHas) return 1
-  return a.api_field.localeCompare(b.api_field)
-}
-
 function fieldToHeader(field) {
   return {
     key: field.api_field,
-    title: resolveTitle(field),
+    title: resolveColumnTitle(field, { t, te }),
     sortable: false,
     _type: field.type,
   }
 }
 
-// Some schema fields are declared more than once under the same api_field with
-// mutually-exclusive `condition`s (e.g. `is_cdisc_std` is derived from a
-// different source column depending on the CSV layout - see
-// how_to_customize_sponsor_model.md). Those are import-time alternatives for
-// the SAME field, not separate columns, so collapse them to one entry per
-// api_field. Prefer whichever entry carries a `ui` block, since that's the one
-// with column metadata (title/order/visibility) when only one of them declares it.
-function dedupeByApiField(fields) {
-  const byApiField = new Map()
-  for (const field of fields) {
-    const existing = byApiField.get(field.api_field)
-    if (!existing || (!existing.ui && field.ui)) {
-      byApiField.set(field.api_field, field)
-    }
-  }
-  return [...byApiField.values()]
-}
-
 // Build the header set for an entity from its schema: the `leadingHeaders`
 // (synthetic/identity columns the page always shows, e.g. select + uid)
-// followed by the displayable schema fields sorted by column order.
-//
-// Most structural fields are the injected relationship backbone and are not
-// surfaced as columns, but some (e.g. `label`) are structural purely so they
-// are filterable while still belonging in the table. A `ui` block is the
-// schema's signal that a field is displayable, so structural fields that
-// declare one are merged in with the extensible fields and ordered together.
+// followed by the displayable schema fields sorted by column order (see
+// utils/sponsorModelColumns.js, shared with the import preview).
 function buildHeaders(
   schema,
   entity,
   { leadingHeaders = [], defaultOnly = false } = {}
 ) {
-  const entitySchema = schema?.entities?.[entity]
-  const structural = entitySchema?.structural ?? []
-  const extensible = entitySchema?.extensible ?? []
-
-  let fields = dedupeByApiField([
-    ...structural.filter((field) => field.ui),
-    ...extensible,
-  ])
-  if (defaultOnly) {
-    fields = fields.filter((field) => field.ui?.default_visible === true)
-  }
   // ORDERING SEAM: rows are rendered in API order for now. Schema-driven row
   // ordering (one extensible field flagged as the ordering source) is a
   // follow-up; it does not affect column ordering computed here.
-  fields.sort(compareColumnOrder)
-
+  const fields = schemaColumnFields(schema, entity, { defaultOnly })
   return [...leadingHeaders, ...fields.map(fieldToHeader)]
 }
 
@@ -539,15 +512,32 @@ watch(
   { flush: 'post' }
 )
 
-const resp = await standardsApi.getSponsorModels({
-  filters: { uid: { v: [props.uid] } },
-  page_size: 0,
-})
-models.value = resp.data.items
-if (models.value.length) {
-  await resolveSchema(models.value[0])
-  activeModel.value = models.value[0]
+// Loads the Sponsor Models and activates one: the one named `selectName`, else the
+// one active before, else the first. Its schema is resolved first so the tables
+// get their columns with the model.
+async function loadModels(selectName = null) {
+  const resp = await standardsApi.getSponsorModels({
+    filters: { uid: { v: [props.uid] } },
+    page_size: 0,
+  })
+  models.value = resp.data.items
+  const target =
+    models.value.find((model) => model.name === selectName) ??
+    models.value.find((model) => model.name === activeModel.value?.name) ??
+    models.value[0]
+  if (target) {
+    await resolveSchema(target)
+    activeModel.value = target
+  }
 }
+
+// The import published a schema version perhaps: the model may follow one the
+// store has not seen, and the store was cleared by the dialog.
+async function onImported(modelName) {
+  await loadModels(modelName)
+}
+
+await loadModels()
 </script>
 
 <style>

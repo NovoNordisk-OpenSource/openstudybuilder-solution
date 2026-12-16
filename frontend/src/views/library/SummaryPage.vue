@@ -60,15 +60,18 @@
 import { useAppStore } from '@/stores/app'
 import ExpandableHeaderContent from '@/components/tools/ExpandableHeaderContent.vue'
 import { useFeatureFlagsStore } from '@/stores/feature-flags'
+import { useAccessGuard } from '@/composables/accessGuard'
 
 const appStore = useAppStore()
 const featureFlagsStore = useFeatureFlagsStore()
+const { checkPermission } = useAccessGuard()
 
 function startFrom(arr, idx) {
   return arr.slice(idx)
 }
 
 function checkFeatureFlag(item) {
+  if (item.requiredRole && !checkPermission(item.requiredRole)) return false
   if (!item.featureFlag) return true
   return featureFlagsStore.getFeatureFlag(item.featureFlag) !== false
 }

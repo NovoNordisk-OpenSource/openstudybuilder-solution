@@ -286,7 +286,7 @@ RUN --mount=type=secret,id=neo4j_mdr_auth_password \
     && while ! netstat -tna | grep 'LISTEN\>' | grep -q '8000\>'; do sleep 2; done \
     && set -x \
     # imports
-    && sleep 10 && cd ../import_sponsor_data && uv run poe import_all && uv run poe import_dummydata && uv run poe import_feature_flags \
+    && sleep 10 && cd ../import_sponsor_data && uv run poe import_all && uv run poe import_feature_flags \
     # stop the api
     && sleep 10 && kill -INT $api_pid && wait $api_pid \
     # get database name

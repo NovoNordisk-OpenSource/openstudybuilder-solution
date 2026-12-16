@@ -81,7 +81,7 @@ def test_data():
         extensible=True,
         approve=True,
         submission_value=settings.data_supplier_type_cl_submval,
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
     )
     data_supplier_type_term_1 = TestUtils.create_ct_term(
         codelist_uid=data_supplier_type_codelist.codelist_uid,

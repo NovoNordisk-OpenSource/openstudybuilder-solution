@@ -12,7 +12,14 @@
           <SearchField
             v-if="advancedSearch && (!hideSearchField || onlyTextSearch)"
             v-model:search="search"
-            v-model:match-whole-words="matchWholeWords"
+            v-model:search-mode="searchMode"
+            v-model:search-fields="effectiveSearchFields"
+            v-model:active="searchBoxActive"
+            :search-mode-options="searchModeOptions"
+            :default-search-mode="defaultSearchMode"
+            :search-field-options="searchFieldOptions"
+            :search-fields-modified="searchFieldsModified"
+            @reset-search-fields="resetSearchFields"
           />
           <v-text-field
             v-else-if="!hideSearchField || onlyTextSearch"
@@ -112,19 +119,49 @@
                   $t('NNTable.select_columns')
                 }}</v-list-item-title>
               </v-list-item>
-              <v-switch
-                v-for="column in headers.filter((header) => {
-                  return header.title !== ''
-                })"
-                :key="column.title"
-                v-model="selectedColumns"
-                :value="column"
-                class="ml-n3 mr-n2 scale80"
-                :label="column.title"
-                inset
-                :disabled="disableColumnSwitch(column)"
-                hide-details
-              />
+              <div
+                v-for="column in pinnedColumns"
+                :key="column.key"
+                class="d-flex align-center"
+              >
+                <v-icon class="ml-3" size="small" color="grey">
+                  mdi-pin-outline
+                </v-icon>
+                <v-switch
+                  v-model="selectedColumns"
+                  :value="column"
+                  class="ml-1 mr-n2 scale80"
+                  :label="column.title"
+                  inset
+                  :disabled="disableColumnSwitch(column)"
+                  hide-details
+                />
+              </div>
+              <div :ref="bindColumnList">
+                <div
+                  v-for="column in draggableColumns"
+                  :key="column.key"
+                  class="d-flex align-center"
+                >
+                  <v-icon
+                    class="ml-3"
+                    :class="{ columnDragHandle: !columnOrderLocked }"
+                    :style="columnOrderLocked ? { visibility: 'hidden' } : null"
+                    size="small"
+                  >
+                    mdi-drag
+                  </v-icon>
+                  <v-switch
+                    v-model="selectedColumns"
+                    :value="column"
+                    class="ml-1 mr-n2 scale80"
+                    :label="column.title"
+                    inset
+                    :disabled="disableColumnSwitch(column)"
+                    hide-details
+                  />
+                </div>
+              </div>
             </v-list>
           </v-menu>
           <DataTableExportButton
@@ -133,7 +170,7 @@
             :object-label="exportConfig?.objectLabel || ''"
             :data-url="exportConfig?.dataUrl || ''"
             :data-url-params="exportConfig?.dataUrlParams"
-            :headers="exportVisibleColumnsOnly ? selectedColumns : headers"
+            :headers="exportVisibleColumnsOnly ? shownColumns : displayHeaders"
             :items="selected.length ? selected : []"
             :filters="savedFilters"
             :include-export-fields="exportVisibleColumnsOnly"
@@ -157,6 +194,15 @@
         </div>
 
         <slot name="beforeTable" />
+
+        <!-- Below all the toolbar fields, so that they stay aligned with or without it -->
+        <div
+          v-if="showSearchHint"
+          class="w-100 text-body-small text-medium-emphasis"
+          data-cy="search-hint"
+        >
+          {{ searchHint }}
+        </div>
       </v-card-title>
       <v-card-text :class="{ 'pa-0': props.noPadding }">
         <slot name="customFiltering" />
@@ -179,6 +225,7 @@
                 :library="library"
                 :resource="[columnDataResource, codelistUid]"
                 :parameters="columnDataParameters"
+                :boolean-filter="isBooleanColumn(item)"
                 :initial-data="getColumnInitialData(item)"
                 :fixed-data="getColumnFixedData(item)"
                 :selected-data="getColumnSelectedData(item)"
@@ -223,6 +270,7 @@
               :headers="tableHeaders"
               :fixed-header="fixedHeader"
               :no-data-text="noDataText"
+              :hide-default-body="hideDefaultBody"
               :hide-default-footer="hideDefaultFooter"
               :items-length="
                 itemsLength === -1
@@ -253,10 +301,33 @@
                     <span>&nbsp;</span>
                     <span>&nbsp;</span>
                   </v-chip>
-                  <div v-if="!showColumnNames">
+                  <v-icon
+                    v-if="header.icon && !showColumnNames"
+                    :icon="header.icon"
+                    :aria-label="header.title"
+                    data-cy="icon-header"
+                  >
+                    <v-tooltip activator="parent" location="top">
+                      <span style="white-space: pre-line">{{
+                        header.help || header.title
+                      }}</span>
+                    </v-tooltip>
+                  </v-icon>
+                  <div
+                    v-else-if="!showColumnNames"
+                    :class="{
+                      'nn-searched-column': searchedColumnKeys.has(header.key),
+                    }"
+                  >
                     {{ header.title }}
                   </div>
-                  <div v-else class="mt-1">
+                  <div
+                    v-else
+                    class="mt-1"
+                    :class="{
+                      'nn-searched-column': searchedColumnKeys.has(header.key),
+                    }"
+                  >
                     {{ header.key }}
                   </div>
                   <v-icon v-if="sortBy.length && sortBy[0].key === header.key">
@@ -267,7 +338,10 @@
                   </v-icon>
                   <v-menu
                     v-if="
-                      header.title !== '' && modifiableTable && !onlyTextSearch
+                      header.title !== '' &&
+                      !header.noMenu &&
+                      modifiableTable &&
+                      !onlyTextSearch
                     "
                     offset-y
                   >
@@ -287,7 +361,10 @@
                     <v-list v-if="modifiableTable && !onlyTextSearch">
                       <template v-for="(item, index) in headerActions">
                         <v-list-item
-                          v-if="item.available"
+                          v-if="
+                            item.available &&
+                            (!item.availableFor || item.availableFor(header))
+                          "
                           :key="index"
                           @mouseover="columnValueIndex = header.key"
                           @mouseleave="columnValueIndex = ''"
@@ -312,7 +389,7 @@
                     </v-list>
                   </v-menu>
                   <div
-                    v-else-if="!isIconOnlyActions(header)"
+                    v-else-if="!isIconOnlyActions(header) && !header.noMenu"
                     style="width: 50px"
                   ></div>
                 </div>
@@ -371,7 +448,7 @@
                     {{ getPaginationStartNumber() }}-{{
                       getPaginationEndNumber()
                     }}
-                    of
+                    {{ $t('Pagination.of') }}
                     {{ getPaginationTotalDisplay() }}
                   </div>
                   <div class="v-data-table-footer__pagination">
@@ -522,10 +599,27 @@ function removeRangesFromSharedHighlight(ranges) {
 </script>
 
 <script setup>
-import { computed, onMounted, onUnmounted, onUpdated, ref, watch } from 'vue'
+import {
+  computed,
+  onMounted,
+  onUnmounted,
+  onUpdated,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
+import { tearDown } from '@formkit/drag-and-drop'
+import { dragAndDrop } from '@formkit/drag-and-drop/vue'
 import { useAppStore } from '@/stores/app'
-import { mergeLayoutForSave, resolveVisibleKeys } from '@/stores/column-layout'
+import { useFeatureFlagsStore } from '@/stores/feature-flags'
+import {
+  applyColumnOrder,
+  isReorderable,
+  mergeLayoutForSave,
+  resolveColumnOrder,
+  resolveVisibleKeys,
+} from '@/stores/column-layout'
 import { useTablesLayoutStore } from '@/stores/tables-layout'
 import ConfirmDialog from '@/components/tools/ConfirmDialog.vue'
 import DataTableExportButton from '@/components/tools/DataTableExportButton.vue'
@@ -536,6 +630,13 @@ import SearchField from './SearchField.vue'
 import { i18n } from '@/plugins/i18n'
 import { useRoute } from 'vue-router'
 import tablesConstants from '@/constants/tables'
+import {
+  fieldType,
+  findSearchMode,
+  isFilterable,
+  sameKeys,
+  searchableKeys,
+} from '@/utils/tableSchema'
 
 const props = defineProps({
   // Data
@@ -635,6 +736,36 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  // API filter key the search box applies to ('*' = every field).
+  searchKey: {
+    type: String,
+    default: '*',
+  },
+  // Labels of the fields searched, listed in the hint under the search box.
+  searchFields: {
+    type: Array,
+    default: () => [],
+  },
+  // Labels of the searchable fields that have no column, by key. The title of
+  // the column is used otherwise.
+  searchFieldLabels: {
+    type: Object,
+    default: () => ({}),
+  },
+  // What the API says about the fields of the items: which ones can be
+  // searched, and filtered. Nothing is restricted while it is null.
+  tableSchema: {
+    type: Object,
+    default: null,
+  },
+  allowSemanticSearch: {
+    type: Boolean,
+    default: false,
+  },
+  semanticSearchDisabledReason: {
+    type: String,
+    default: null,
+  },
   disableFiltering: {
     type: Boolean,
     default: false,
@@ -703,6 +834,24 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  // The consumer draws the rows itself (e.g. Reorder content mode), with cells
+  // in the order its headers are declared in; the columns follow that order.
+  hideDefaultBody: {
+    type: Boolean,
+    default: false,
+  },
+  // Set by a consumer that draws those rows from the exposed `shownColumns`, so
+  // the user's column order can be kept while `hideDefaultBody` is on.
+  cellsFollowColumns: {
+    type: Boolean,
+    default: false,
+  },
+  // The columns keep the order the headers are declared in, whatever order the
+  // user has set for this table, and the picker does not let them change it.
+  lockColumnOrder: {
+    type: Boolean,
+    default: false,
+  },
   showColumnNamesToggleButton: {
     type: Boolean,
     default: false,
@@ -740,6 +889,7 @@ const emit = defineEmits(['filter', 'customSort'])
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const featureFlagsStore = useFeatureFlagsStore()
 const tablesLayoutStore = useTablesLayoutStore()
 const route = useRoute()
 const storageKey = computed(() =>
@@ -755,7 +905,6 @@ const showFilterBar = ref(false)
 const shownColumns = ref([])
 const selected = ref([])
 const search = ref('')
-const matchWholeWords = ref(false)
 const itemsToFilter = ref([])
 const historyItems = ref([])
 const historyItemsTotal = ref(0)
@@ -771,6 +920,9 @@ const sortBy = ref(props.initialSortBy)
 const selectedColumnData = ref({})
 const confirm = ref()
 const selectedColumns = ref([])
+// Keys in the user's column order; null until they reorder, then the headers'
+// own order applies.
+const columnOrder = ref(null)
 const loadFilters = ref(false)
 const externalColumns = ref([])
 const currentPageNumber = ref(1)
@@ -791,6 +943,7 @@ const headerActions = [
     label: t('NNTable.add_to_filter'),
     click: addToFilter,
     available: Boolean(!props.disableFiltering),
+    availableFor: canFilter,
   },
   {
     label: t('NNTable.hide_column'),
@@ -801,6 +954,38 @@ const headerActions = [
 let timeout
 let savedOptions = {}
 const savedFilters = ref('{}')
+
+const orderedHeaders = computed(() =>
+  applyColumnOrder(props.headers, columnOrder.value)
+)
+const columnOrderLocked = computed(
+  () =>
+    props.lockColumnOrder ||
+    (props.hideDefaultBody && !props.cellsFollowColumns)
+)
+const displayHeaders = computed(() =>
+  columnOrderLocked.value ? props.headers : orderedHeaders.value
+)
+// Pinned columns sit left of the reorderable ones in the table, so the picker
+// lists them first and only the rest can be dragged.
+const pinnedColumns = computed(() =>
+  displayHeaders.value.filter(
+    (header) => header.title !== '' && !isReorderable(header)
+  )
+)
+const reorderableColumns = computed(() =>
+  displayHeaders.value.filter(isReorderable)
+)
+// The drag library reorders this list itself while a column is being dragged
+// and the rows are rendered from it, so it is kept apart from the computed.
+const draggableColumns = shallowRef([])
+watch(
+  reorderableColumns,
+  (columns) => {
+    draggableColumns.value = columns
+  },
+  { immediate: true }
+)
 
 const computedItemsPerPage = computed(() => {
   return props.itemsPerPage ? props.itemsPerPage : appStore.rowsPerPage
@@ -883,9 +1068,8 @@ watch(showSelectBoxes, (val) => {
 })
 // updateColumns() reassigns selectedColumns on mount, so this also runs on
 // mount; that first save is what records `known` for legacy layouts.
-watch(selectedColumns, () => {
-  let arr
-  arr = props.headers.filter(function (item) {
+watch([selectedColumns, columnOrder], () => {
+  const arr = displayHeaders.value.filter(function (item) {
     return (
       item.title === '' ||
       selectedColumns.value.find((ele) => ele.key === item.key)
@@ -896,10 +1080,41 @@ watch(selectedColumns, () => {
     persistColumnLayout(shownColumns.value.map((header) => header.key))
   }
 })
+// Re-sorts the columns already shown, so a column hidden from its header menu
+// stays hidden when the consumer switches the body.
+watch(columnOrderLocked, () => {
+  const rank = new Map(
+    displayHeaders.value.map((header, index) => [header.key, index])
+  )
+  const rankOf = (column) => rank.get(column.key) ?? rank.size
+  shownColumns.value = [...shownColumns.value].sort(
+    (a, b) => rankOf(a) - rankOf(b)
+  )
+})
 watch(
   () => props.showSelect,
   (value) => {
     showSelectBoxes.value = value
+  }
+)
+// What the API says overrides what the table declares for a column
+// The API declares a column as boolean: its filter needs no list of values
+function isBooleanColumn(column) {
+  return fieldType(props.tableSchema, column.key) === 'boolean'
+}
+function canFilter(header) {
+  return (
+    header.key !== 'actions' &&
+    !header.noFilter &&
+    isFilterable(props.tableSchema, header.key)
+  )
+}
+watch(
+  () => props.tableSchema,
+  () => {
+    itemsToFilter.value = itemsToFilter.value.filter((item) =>
+      isFilterable(props.tableSchema, item.key)
+    )
   }
 )
 watch(itemsToFilter, () => {
@@ -917,10 +1132,219 @@ watch(search, (newValue, oldValue) => {
   }
 })
 
-watch(matchWholeWords, () => {
-  currentPageNumber.value = 1
-  filterTable()
+// Ways of searching a user can choose from, in the order they are offered
+const SEARCH_MODES = ['contains', 'word', 'fulltext', 'semantic']
+// These modes order the results by relevance and are not filters
+const RANKED_SEARCH_MODES = ['fulltext', 'semantic']
+// Without a schema nothing says what the API can do: only the owner of the
+// table can allow semantic search, and full-text search is not offered
+const SEARCH_MODES_WITHOUT_SCHEMA = ['contains', 'word', 'semantic']
+function searchModeDisabledReason(mode) {
+  if (mode === 'semantic' && props.semanticSearchDisabledReason) {
+    return props.semanticSearchDisabledReason
+  }
+  const modeSchema = findSearchMode(props.tableSchema, mode)
+  return modeSchema && !modeSchema.enabled
+    ? t('SearchField.mode_disabled')
+    : null
+}
+const searchModeOptions = computed(() =>
+  SEARCH_MODES.filter((mode) =>
+    props.tableSchema
+      ? Boolean(findSearchMode(props.tableSchema, mode))
+      : SEARCH_MODES_WITHOUT_SCHEMA.includes(mode)
+  )
+    .filter(
+      (mode) =>
+        mode !== 'semantic' ||
+        (props.allowSemanticSearch &&
+          featureFlagsStore.getFeatureFlag('semantic_search'))
+    )
+    .map((mode) => ({
+      mode,
+      title: t(`SearchField.mode_${mode}`),
+      description: t(`SearchField.mode_${mode}_description`),
+      disabledReason: searchModeDisabledReason(mode),
+    }))
+)
+// What the user preferred, when that is not available in this table or without
+// the feature flag, falls back to full-text (semantic only) and then to contains
+const SEARCH_MODE_FALLBACKS = {
+  semantic: ['semantic', 'fulltext', 'contains'],
+  fulltext: ['fulltext', 'contains'],
+  word: ['word', 'contains'],
+  contains: ['contains'],
+}
+const isModeAvailable = (mode) =>
+  searchModeOptions.value.some(
+    (option) => option.mode === mode && !option.disabledReason
+  )
+const defaultSearchMode = computed(() => {
+  if (!props.advancedSearch) {
+    return 'contains'
+  }
+  const candidates =
+    SEARCH_MODE_FALLBACKS[appStore.defaultSearchMode] ??
+    SEARCH_MODE_FALLBACKS.fulltext
+  return candidates.find(isModeAvailable) ?? 'contains'
 })
+// The mode the user picked in this table, kept apart so that it is the preference
+// that applies until a choice is made
+const pickedSearchMode = ref(null)
+const searchMode = computed({
+  get: () =>
+    pickedSearchMode.value && isModeAvailable(pickedSearchMode.value)
+      ? pickedSearchMode.value
+      : defaultSearchMode.value,
+  set: (mode) => {
+    pickedSearchMode.value = mode
+  },
+})
+watch(searchMode, () => {
+  // The default settling (schema or preferences loading) changes nothing
+  // visible while nothing is searched
+  if (!pickedSearchMode.value && !search.value) {
+    return
+  }
+  currentPageNumber.value = 1
+  filterTable({ ...savedOptions, page: 1 })
+})
+
+// The fields a user ticked to search, by search type: a type without an entry
+// searches its default fields, as declared by the schema
+const SEARCH_FIELDS_STORAGE_KEY = 'searchFields'
+function readStoredSearchFields() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(SEARCH_FIELDS_STORAGE_KEY))
+    const selection = stored?.[storageKey.value]
+    return selection && !Array.isArray(selection) ? selection : {}
+  } catch {
+    return {}
+  }
+}
+function storeSearchFields(selection) {
+  try {
+    const stored =
+      JSON.parse(localStorage.getItem(SEARCH_FIELDS_STORAGE_KEY)) ?? {}
+    if (Object.keys(selection).length) {
+      stored[storageKey.value] = selection
+    } else {
+      delete stored[storageKey.value]
+    }
+    localStorage.setItem(SEARCH_FIELDS_STORAGE_KEY, JSON.stringify(stored))
+  } catch {
+    // Storage is unavailable: the selection is just not remembered
+  }
+}
+const selectedSearchFields = ref(readStoredSearchFields())
+
+const supportedSearchFields = computed(
+  () => findSearchMode(props.tableSchema, searchMode.value)?.fields ?? []
+)
+// The fields searched by default, among those the search type supports
+const defaultSearchFields = computed(() =>
+  props.tableSchema
+    ? props.tableSchema.search.default_fields.filter((key) =>
+        supportedSearchFields.value.includes(key)
+      )
+    : []
+)
+// The fields searched: those ticked that the search type supports, or else the default ones
+const effectiveSearchFields = computed({
+  get() {
+    const chosen = (selectedSearchFields.value[searchMode.value] ?? []).filter(
+      (key) => supportedSearchFields.value.includes(key)
+    )
+    return chosen.length ? chosen : defaultSearchFields.value
+  },
+  set(keys) {
+    const ordered = searchableKeys(props.tableSchema).filter((key) =>
+      keys.includes(key)
+    )
+    const selection = { ...selectedSearchFields.value }
+    if (sameKeys(ordered, defaultSearchFields.value)) {
+      delete selection[searchMode.value]
+    } else {
+      selection[searchMode.value] = ordered
+    }
+    selectedSearchFields.value = selection
+  },
+})
+function resetSearchFields() {
+  const selection = { ...selectedSearchFields.value }
+  delete selection[searchMode.value]
+  selectedSearchFields.value = selection
+}
+const searchFieldsModified = computed(
+  () =>
+    Boolean(props.tableSchema) &&
+    !sameKeys(effectiveSearchFields.value, defaultSearchFields.value)
+)
+// null when the default fields are searched: the API then decides which
+const searchFieldsParam = computed(() =>
+  searchFieldsModified.value ? effectiveSearchFields.value.join(',') : null
+)
+function searchFieldTitle(key) {
+  return (
+    props.searchFieldLabels[key] ??
+    props.headers.find((header) => header.key === key)?.title ??
+    key
+  )
+}
+// A field with no column and no label could only be named by its key: it is left out
+const searchFieldOptions = computed(() =>
+  props.tableSchema
+    ? searchableKeys(props.tableSchema)
+        .filter(
+          (key) =>
+            key in props.searchFieldLabels ||
+            props.headers.some((header) => header.key === key)
+        )
+        .map((key) => ({
+          key,
+          title: searchFieldTitle(key),
+          supported: supportedSearchFields.value.includes(key),
+        }))
+    : []
+)
+watch(selectedSearchFields, (keys) => {
+  storeSearchFields(keys)
+  currentPageNumber.value = 1
+  filterTable({ ...savedOptions, page: 1 })
+})
+
+// The columns the search field looks into, marked in the table header while the
+// user is working with the search box
+const searchBoxActive = ref(false)
+const searchedColumnKeys = computed(() =>
+  props.advancedSearch && props.tableSchema && searchBoxActive.value
+    ? new Set(effectiveSearchFields.value)
+    : new Set()
+)
+
+const searchedFieldsText = computed(() =>
+  props.tableSchema
+    ? effectiveSearchFields.value.map(searchFieldTitle).join(', ')
+    : props.searchFields.join(', ')
+)
+const searchHint = computed(() => {
+  if (!searchedFieldsText.value) {
+    return t('SearchField.hint_all_fields')
+  }
+  const hintKeys = {
+    fulltext: 'SearchField.hint_fulltext',
+    semantic: 'SearchField.hint_semantic',
+  }
+  return t(hintKeys[searchMode.value] ?? 'SearchField.hint_fields', {
+    fields: searchedFieldsText.value,
+  })
+})
+const showSearchHint = computed(
+  () =>
+    props.advancedSearch &&
+    (!props.hideSearchField || props.onlyTextSearch) &&
+    Boolean(searchHint.value)
+)
 
 onMounted(() => {
   showSelectBoxes.value = props.showSelect
@@ -931,9 +1355,7 @@ onMounted(() => {
   currentItemsPerPageValue.value = computedItemsPerPage.value
 
   if (props.showFilterBarByDefault) {
-    itemsToFilter.value = props.headers.filter(
-      (header) => header.key !== 'actions' && !header.noFilter
-    )
+    itemsToFilter.value = props.headers.filter(canFilter)
   } else if (props.defaultFilters) {
     itemsToFilter.value = props.defaultFilters
   } else if (
@@ -941,9 +1363,7 @@ onMounted(() => {
     !props.disableFiltering &&
     !props.onlyTextSearch
   ) {
-    itemsToFilter.value = shownColumns.value.filter(
-      (col) => col.key !== 'actions' && !col.noFilter
-    )
+    itemsToFilter.value = shownColumns.value.filter(canFilter)
   }
   if (props.items && props.items.length) {
     loading.value = false
@@ -1078,10 +1498,52 @@ function persistColumnLayout(visibleKeys) {
     mergeLayoutForSave(
       tablesLayoutStore.columns[storageKey.value],
       visibleKeys,
-      props.headers.map((header) => header.key)
+      props.headers.map((header) => header.key),
+      // The table id can change under a mounted table, leaving the order of the
+      // previous layout in columnOrder; a locked table has no order to save.
+      columnOrderLocked.value ? null : columnOrder.value
     )
   )
   tablesLayoutStore.setColumns(layoutMap)
+}
+
+// The menu content is created anew each time the menu opens, so the drag
+// library is attached to the list from a function ref rather than once. Vue
+// calls a function ref on every patch, hence the same-element bail-out: the
+// library already follows changes to the rows with its own MutationObserver.
+let columnListEl = null
+function bindColumnList(el) {
+  if (el === columnListEl) {
+    return
+  }
+  if (columnListEl) {
+    tearDown(columnListEl)
+    columnListEl = null
+  }
+  if (el) {
+    columnListEl = el
+    dragAndDrop({
+      parent: el,
+      values: draggableColumns,
+      dragHandle: '.columnDragHandle',
+      onDragend: saveDraggedColumnOrder,
+    })
+  }
+}
+
+function saveDraggedColumnOrder({ values }) {
+  const keys = values.map((header) => header.key)
+  const current = reorderableColumns.value.map((header) => header.key)
+  if (
+    keys.length !== current.length ||
+    keys.every((key, index) => key === current[index])
+  ) {
+    return
+  }
+  let next = 0
+  columnOrder.value = orderedHeaders.value.map((header) =>
+    isReorderable(header) ? keys[next++] : header.key
+  )
 }
 
 function updateColumns() {
@@ -1104,8 +1566,15 @@ function updateColumns() {
     titledColumnKeys(props.headers),
     titledColumnKeys(defaultSource)
   )
+  const savedOrder = tablesLayoutStore.columns[storageKey.value]?.order
+  columnOrder.value = savedOrder
+    ? resolveColumnOrder(
+        savedOrder,
+        props.headers.map((header) => header.key)
+      )
+    : null
   const visible = new Set(visibleKeys)
-  shownColumns.value = props.headers
+  shownColumns.value = displayHeaders.value
     .filter((header) => header.title === '' || visible.has(header.key))
     .map((header) => ({ ...header }))
   selectedColumns.value = props.headers.filter((header) =>
@@ -1187,6 +1656,15 @@ function addToFilter(header) {
   showFilterBar.value = true
 }
 function hideColumn(header) {
+  // With a picker, switching the column off there is enough: the selectedColumns
+  // watcher rebuilds shownColumns and saves the layout. Assigning selectedColumns
+  // on a table without one would rebuild shownColumns from nothing.
+  if (selectedColumns.value.some((column) => column.key === header.key)) {
+    selectedColumns.value = selectedColumns.value.filter(
+      (column) => column.key !== header.key
+    )
+    return
+  }
   shownColumns.value.splice(
     shownColumns.value.findIndex((el) => el.key === header.key),
     1
@@ -1248,9 +1726,6 @@ function filterTable(options) {
   }
 
   apiParams.delete('*')
-  if (options.search) {
-    apiParams.set('*', [options.search])
-  }
   timeout = setTimeout(() => {
     if (options.sortBy === undefined) {
       options.sortBy = sortBy.value
@@ -1264,6 +1739,17 @@ function filterTable(options) {
     for (const [key, values] of apiParams.entries()) {
       if (values.length === 0) continue
       filterObj[key] = { v: values }
+    }
+    // Merged here rather than stored in apiParams so a search on a field that
+    // also has a column filter overrides it without erasing it. Without a
+    // searchKey the search is not a filter: the owner reads the term from
+    // `options.search` and sends it as a search.
+    if (
+      options.search &&
+      props.searchKey &&
+      !RANKED_SEARCH_MODES.includes(searchMode.value)
+    ) {
+      filterObj[props.searchKey] = { v: [options.search] }
     }
     const dateKeys = [
       'start_date',
@@ -1467,8 +1953,10 @@ defineExpose({
   selected,
   setExternalColumns,
   search,
-  matchWholeWords,
+  searchMode,
+  searchFieldsParam,
   selectedColumns,
+  shownColumns,
   showFilterBar,
   loadFilters,
 })
@@ -1486,12 +1974,21 @@ defineExpose({
   flex-wrap: unset;
   max-height: 16px;
 }
+.nn-searched-column {
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--v-theme-nnSeaBlue300));
+  text-decoration-thickness: 3px;
+  text-underline-offset: 5px;
+}
 .fontSize16 {
   font-size: 16px !important;
 }
 .columnList {
   border-radius: 15px !important;
   max-height: 600px !important;
+}
+.columnDragHandle {
+  cursor: grab;
 }
 .filteringBar {
   height: 50px;
@@ -1524,6 +2021,8 @@ defineExpose({
 }
 .scale80 {
   scale: 80%;
+  /* Row width follows the label; scaling around the centre would shift the left edge per row */
+  transform-origin: left center;
 }
 .clearAllBtn {
   color: rgb(var(--v-theme-nnBaseBlue)) !important;

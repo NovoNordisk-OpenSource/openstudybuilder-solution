@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-data-collection-standards
 Feature: Library - Data Collection Standards - CRF Builder - Forms
 
     As a user, I want to build and manage data collection forms in the library for data collection standards

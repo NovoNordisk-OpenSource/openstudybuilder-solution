@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Path, Query, status
 
 from common.auth import rbac
 from common.auth.dependencies import security
+from common.models.iso_dates import ISO_8601_DATE
 from standards_import.common import NOT_FOUND_RESPONSES
 from standards_import.models.jobs import Job
 from standards_import.models.packages import SponsorImpactSummary
@@ -40,14 +41,16 @@ rules; an **exact** collision on a term is not, because that is the one that bre
 uniqueness rule the main API enforces, and somebody has to say what to do about it — even
 if what they say is to keep both.
 
-Run this after the preview and before the import. It needs an analysed release with
-nothing else open, because what a term collides with depends on the name the review items
-settled for it. Re-running is safe: decisions already made are kept and reattached, and
+Every analysis starts this by itself, so calling it is only needed to run it again. It
+works on an analysed release whether or not it is `BLOCKED`: what a term collides with
+depends on the name the review items settled, so a concept with an item still open, or
+decided but not yet applied by a re-analysis, is left out and listed as skipped in the
+result. The import refuses a release whose last assessment skipped anything. Re-running is safe: decisions already made are kept and reattached, and
 are discarded only if the values they were made about have changed. Refused while an
 import, an analysis, or another assessment of the same release is already running.""",
 )
 def assess_sponsor_impact(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
     background_tasks: BackgroundTasks,
     refresh: Annotated[
         bool,
@@ -81,6 +84,6 @@ assessment that found nothing, and the two must not be confused. Check `assessed
 returns still describes the release.""",
 )
 def get_sponsor_impact(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
 ) -> SponsorImpactSummary:
     return sponsor_impact_service.get_summary(effective_date)

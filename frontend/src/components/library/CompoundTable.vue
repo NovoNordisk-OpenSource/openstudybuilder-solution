@@ -22,6 +22,7 @@
         size="small"
         :disabled="!accessGuard.checkPermission($roles.LIBRARY_WRITE)"
         variant="outlined"
+        data-cy="add-compound"
         @click.stop="showCompoundForm = true"
       >
         <v-icon>mdi-plus</v-icon>

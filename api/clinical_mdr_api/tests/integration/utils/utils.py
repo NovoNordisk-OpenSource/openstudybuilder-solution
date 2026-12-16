@@ -3,7 +3,7 @@ import io
 import logging
 from datetime import UTC, date, datetime, timedelta
 from random import randint
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 from xml.etree import ElementTree as ET
 
 import openpyxl
@@ -19,6 +19,9 @@ from clinical_mdr_api.domain_repositories.models.standard_data_model import (
     DatasetVariable,
     VariableClass,
 )
+from clinical_mdr_api.domain_repositories.study_selections.study_activity_instance_repository import (
+    StudySelectionActivityInstanceRepository,
+)
 from clinical_mdr_api.domains.controlled_terminologies.ct_codelist_attributes import (
     DEFAULT_CODELIST_TYPE,
 )
@@ -31,6 +34,9 @@ from clinical_mdr_api.domains.enums import (
 )
 from clinical_mdr_api.domains.study_definition_aggregates.study_metadata import (
     StudyStatus,
+)
+from clinical_mdr_api.domains.study_selections.study_selection_cohort import (
+    StudyCohortType,
 )
 from clinical_mdr_api.main import app
 from clinical_mdr_api.models.biomedical_concepts.activity_instance_class import (
@@ -135,6 +141,8 @@ from clinical_mdr_api.models.dictionaries.dictionary_codelist import (
 from clinical_mdr_api.models.dictionaries.dictionary_term import (
     DictionaryTerm,
     DictionaryTermCreateInput,
+    DictionaryTermSubstance,
+    DictionaryTermSubstanceCreateInput,
 )
 from clinical_mdr_api.models.feature_flag import FeatureFlag, FeatureFlagInput
 from clinical_mdr_api.models.notification import (
@@ -423,6 +431,9 @@ from clinical_mdr_api.services.dictionaries.dictionary_codelist_generic_service 
 from clinical_mdr_api.services.dictionaries.dictionary_term_generic_service import (
     DictionaryTermGenericService as DictionaryTermService,
 )
+from clinical_mdr_api.services.dictionaries.dictionary_term_substance_service import (
+    DictionaryTermSubstanceService,
+)
 from clinical_mdr_api.services.feature_flags import FeatureFlagService
 from clinical_mdr_api.services.libraries import libraries as library_service
 from clinical_mdr_api.services.notifications import NotificationService
@@ -595,6 +606,44 @@ PROJECT_NUMBER = "123"
 SPONSOR_LIBRARY_NAME = settings.sponsor_library_name
 CDISC_LIBRARY_NAME = settings.cdisc_library_name
 CT_CATALOGUE_NAME = "SDTM CT"
+OSB_CT_CATALOGUE_NAME = settings.osb_ct_catalogue_name
+# Codelists that the API resolves in SDTM CT. Any other codelist configured in
+# settings (*_cl_submval) is treated as an OSB CT codelist, so a new OSB codelist
+# needs no change here.
+NON_OSB_CT_CODELIST_SUBMVALS = frozenset(
+    {
+        settings.age_at_baseline_rule_cl_submval,
+        settings.age_group_rule_cl_submval,
+        settings.auxiliary_device_cl_submval,
+        settings.data_supplier_type_cl_submval,
+        settings.data_type_cl_submval,
+        settings.ddf_data_type_cl_submval,
+        settings.ddf_odm_data_type_cl_submval,
+        settings.development_stage_cl_submval,
+        settings.disease_milestone_cl_submval,
+        settings.dose_frequency_cl_submval,
+        settings.dosage_form_cl_submval,
+        settings.flowchart_group_cl_submval,
+        settings.origin_source_cl_submval,
+        settings.origin_type_cl_submval,
+        settings.reason_for_lock_cl_submval,
+        settings.reason_for_unlock_cl_submval,
+        settings.route_of_administration_cl_submval,
+        settings.stdm_domain_cl_submval,
+        settings.stdm_role_cl_submval,
+        settings.study_element_type_cl_submval,
+        settings.study_epoch_cl_submval,
+        settings.unit_cl_submval,
+    }
+)
+OSB_CT_CODELIST_SUBMVALS = (
+    frozenset(
+        value
+        for name, value in settings.model_dump().items()
+        if name.endswith("_cl_submval")
+    )
+    - NON_OSB_CT_CODELIST_SUBMVALS
+)
 CT_CODELIST_UIDS: CTCodelistConfig = CTCodelistConfig(
     default="C66737",
     dosage_form="C66726",
@@ -781,10 +830,29 @@ class TestUtils:
             TestUtils.assert_valid_excel(response.content)
         return response
 
+    # Values already returned by random_str, per (prefix, length). Process-wide is
+    # enough: each test module has its own database and runs on one xdist worker.
+    _issued_random_strs: ClassVar[dict[tuple[str, int], set[str]]] = {}
+
     @classmethod
     def random_str(cls, length: int = 8, prefix: str = ""):
-        """returns a random numerical string of `length` with optional string prefix (length excludes prefix)"""
-        return prefix + str(randint(0, 10**length - 1)).zfill(length)
+        """returns a random numerical string of `length` with optional string prefix (length excludes prefix)
+
+        Never returns the same value twice in one process, so short values such as
+        `random_str(2, "tst")` cannot collide with an entity created earlier. Raises
+        `RuntimeError` once all 10**length values for that prefix and length are used.
+        """
+        issued = cls._issued_random_strs.setdefault((prefix, length), set())
+        if len(issued) >= 10**length:
+            raise RuntimeError(
+                f"random_str: all {10**length} values of length {length} with prefix"
+                f" {prefix!r} have been used"
+            )
+        while True:
+            value = prefix + str(randint(0, 10**length - 1)).zfill(length)
+            if value not in issued:
+                issued.add(value)
+                return value
 
     @classmethod
     def random_if_none(cls, val, length: int = 10, prefix: str = ""):
@@ -1713,6 +1781,14 @@ class TestUtils:
         is_legacy_usage: bool = False,
         is_derived: bool = False,
         legacy_description: str | None = None,
+        default_number_of_decimals: int | None = None,
+        adam_param: str | None = None,
+        adam_conv_unit_param_code: str | None = None,
+        adam_conv_unit_param: str | None = None,
+        conv_unit_topic_code: str | None = None,
+        derivation_specification: str | None = None,
+        derivation_data_model_catalogue: str | None = None,
+        derived_from_activity_instance_uids: list[str] | None = None,
         activities: list[Any] | None = None,
         activity_subgroups: list[Any] | None = None,
         activity_groups: list[Any] | None = None,
@@ -1758,6 +1834,14 @@ class TestUtils:
                 is_legacy_usage=is_legacy_usage,
                 is_derived=is_derived,
                 legacy_description=legacy_description,
+                default_number_of_decimals=default_number_of_decimals,
+                adam_param=adam_param,
+                adam_conv_unit_param_code=adam_conv_unit_param_code,
+                adam_conv_unit_param=adam_conv_unit_param,
+                conv_unit_topic_code=conv_unit_topic_code,
+                derivation_specification=derivation_specification,
+                derivation_data_model_catalogue=derivation_data_model_catalogue,
+                derived_from_activity_instance_uids=derived_from_activity_instance_uids,
                 activity_groupings=groupings,
                 activity_instance_class_uid=activity_instance_class_uid,
                 activity_items=activity_items or [],
@@ -2925,9 +3009,23 @@ class TestUtils:
         return service.create(study_uid=study_uid, study_standard_version_input=payload)
 
     @classmethod
+    def _get_codelist_catalogue_name(cls, codelist_uid: str) -> str:
+        rows, _ = db.cypher_query(
+            """
+            MATCH (catalogue:CTCatalogue)-[:HAS_CODELIST]->(:CTCodelistRoot {uid: $uid})
+            RETURN catalogue.name
+            """,
+            {"uid": codelist_uid},
+        )
+        names = [row[0] for row in rows]
+        if CT_CATALOGUE_NAME in names or not names:
+            return CT_CATALOGUE_NAME
+        return names[0]
+
+    @classmethod
     def create_ct_term(
         cls,
-        catalogue_name: str = CT_CATALOGUE_NAME,
+        catalogue_name: str | None = None,
         codelist_uid: str = CT_CODELIST_UIDS.default,
         submission_value: str | None = None,
         nci_preferred_name: str | None = None,
@@ -2944,6 +3042,8 @@ class TestUtils:
         algorithm: str | None = None,
     ) -> CTTerm:
         service: CTTermService = CTTermService()
+        if catalogue_name is None:
+            catalogue_name = cls._get_codelist_catalogue_name(codelist_uid)
         if submission_value is None:
             submission_value = cls.random_str(length=6, prefix="submission_value-")
         codelists = [
@@ -3137,7 +3237,7 @@ class TestUtils:
                 db.cypher_query(
                     """
                 MATCH (library:Library {name:$library})
-                MATCH (catalogue:CTCatalogue {name:$catalogue})
+                MERGE (catalogue:CTCatalogue {name:$catalogue})
                 MERGE (library)-[:CONTAINS_CODELIST]->(codelist_root:CTCodelistRoot {uid: $uid})-[:HAS_NAME_ROOT]->
                 (codelist_ver_root:CTCodelistNameRoot)-[:LATEST]->(codelist_ver_value:CTCodelistNameValue {
                 name: $name,
@@ -3158,7 +3258,12 @@ class TestUtils:
                         "uid": getattr(CT_CODELIST_UIDS, attribute, None),
                         "name": value,
                         "library": SPONSOR_LIBRARY_NAME,
-                        "catalogue": CT_CATALOGUE_NAME,
+                        "catalogue": (
+                            OSB_CT_CATALOGUE_NAME
+                            if getattr(CT_CODELIST_SUBMVALS, attribute, None)
+                            in OSB_CT_CODELIST_SUBMVALS
+                            else CT_CATALOGUE_NAME
+                        ),
                         "submission_value": getattr(
                             CT_CODELIST_SUBMVALS, attribute, None
                         ),
@@ -3218,7 +3323,7 @@ class TestUtils:
     @classmethod
     def create_ct_codelist(
         cls,
-        catalogue_name: str = CT_CATALOGUE_NAME,
+        catalogue_name: str | None = None,
         name: str = CT_CODELIST_NAMES.default,
         submission_value: str | None = None,
         nci_preferred_name: str | None = None,
@@ -3238,6 +3343,14 @@ class TestUtils:
     ) -> CTCodelist:
         if terms is None:
             terms = []
+        if submission_value in OSB_CT_CODELIST_SUBMVALS:
+            catalogue_name = OSB_CT_CATALOGUE_NAME
+        elif catalogue_name is None:
+            catalogue_name = CT_CATALOGUE_NAME
+        if catalogue_name == OSB_CT_CATALOGUE_NAME:
+            db.cypher_query(
+                "MERGE (:CTCatalogue {name: $name})", {"name": catalogue_name}
+            )
 
         service: CTCodelistService = CTCodelistService()
         payload = CTCodelistCreateInput(
@@ -3346,6 +3459,36 @@ class TestUtils:
                 service.approve(dictionary_term.term_uid)
             return dictionary_term
         return existing_term
+
+    @classmethod
+    def create_dictionary_term_substance(
+        cls,
+        codelist_uid: str,
+        dictionary_id: str | None = None,
+        name: str | None = None,
+        name_sentence_case: str | None = None,
+        abbreviation: str | None = None,
+        definition: str | None = None,
+        pclass_uid: str | None = None,
+        library_name: str = "UNII",
+        approve: bool = True,
+    ) -> DictionaryTermSubstance:
+        service = DictionaryTermSubstanceService()
+        target_name = cls.random_if_none(name, prefix="name-")
+        payload = DictionaryTermSubstanceCreateInput(
+            codelist_uid=codelist_uid,
+            dictionary_id=cls.random_if_none(dictionary_id, prefix="dict-"),
+            name=target_name,
+            name_sentence_case=name_sentence_case or target_name,
+            abbreviation=cls.random_if_none(abbreviation, prefix="abbr-"),
+            definition=cls.random_if_none(definition, prefix="definition-"),
+            library_name=library_name,
+            pclass_uid=pclass_uid,
+        )
+        substance: DictionaryTermSubstance = service.create(payload)
+        if approve:
+            service.approve(substance.term_uid)
+        return substance
 
     @classmethod
     def create_numeric_value_with_unit(
@@ -4443,6 +4586,9 @@ class TestUtils:
         number_of_subjects: int | None = None,
         branch_arm_uids: list[str] | None = None,
         arm_uids: list[str] | None = None,
+        cohort_type: StudyCohortType = StudyCohortType.GENERAL,
+        design_population_uid: str | None = None,
+        data_response_value_uid: str | None = None,
     ) -> StudySelectionCohort:
         cohort_input = StudySelectionCohortCreateInput(
             name=name,
@@ -4452,12 +4598,129 @@ class TestUtils:
             number_of_subjects=number_of_subjects,
             branch_arm_uids=branch_arm_uids,
             arm_uids=arm_uids,
+            cohort_type=cohort_type,
+            design_population_uid=design_population_uid,
+            data_response_value_uid=data_response_value_uid,
         )
 
         result: StudySelectionCohort = StudyCohortSelectionService().make_selection(
             study_uid=study_uid, selection_create_input=cohort_input
         )
         return result
+
+    @classmethod
+    def create_study_activity_instance_prerequisites(
+        cls, count: int = 3
+    ) -> dict[str, Any]:
+        """
+        Creates the library data needed to add Study Activities (each of which gets
+        a Study Activity Instance) to a study: a flowchart group term, an activity
+        group, an activity subgroup and `count` activities, each with a required
+        CategoricFindings activity instance (`activity_instance_uids`), plus one extra activity with a required
+        NumericFindings activity instance (`other_class_activity_uid`, `other_class_activity_instance_uid`).
+        """
+        codelist = cls.create_ct_codelist(
+            name="Flowchart Group",
+            sponsor_preferred_name="Flowchart Group",
+            catalogue_name=CT_CATALOGUE_NAME,
+            submission_value="FLWCRTGRP",
+            extensible=True,
+            approve=True,
+        )
+        soa_group_term = cls.create_ct_term(
+            sponsor_preferred_name="EFFICACY",
+            nci_preferred_name="Efficacy",
+            catalogue_name=CT_CATALOGUE_NAME,
+            codelist_uid=codelist.codelist_uid,
+            submission_value="EFFICACY",
+        )
+        activity_group = cls.create_activity_group(name="SAI link activity group")
+        activity_subgroup = cls.create_activity_subgroup(
+            name="SAI link activity subgroup"
+        )
+        activities = [
+            cls.create_activity(
+                name=f"SAI link activity {idx}",
+                activity_groups=[activity_group.uid],
+                activity_subgroups=[activity_subgroup.uid],
+            )
+            for idx in range(count)
+        ]
+        other_class_activity = cls.create_activity(
+            name="SAI link activity other class",
+            activity_groups=[activity_group.uid],
+            activity_subgroups=[activity_subgroup.uid],
+        )
+        instance_classes = {
+            class_name: cls.create_activity_instance_class(name=class_name)
+            for class_name in (
+                settings.categoric_findings_class_name,
+                "NumericFindings",
+            )
+        }
+        instance_uids = {}
+        for class_name, activity in [
+            *[(settings.categoric_findings_class_name, a) for a in activities],
+            ("NumericFindings", other_class_activity),
+        ]:
+            instance_class = instance_classes[class_name]
+            instance_uids[activity.uid] = cls.create_activity_instance(
+                name=f"{activity.name} instance",
+                name_sentence_case=f"{activity.name} instance".lower(),
+                activity_instance_class_uid=instance_class.uid,  # type: ignore[arg-type]
+                is_required_for_activity=True,
+                activities=[activity.uid],
+                activity_groups=[activity_group.uid],
+                activity_subgroups=[activity_subgroup.uid],
+            ).uid
+        return {
+            "activity_instance_uids": [instance_uids[a.uid] for a in activities],
+            "other_class_activity_instance_uid": instance_uids[
+                other_class_activity.uid
+            ],
+            "other_class_activity_uid": other_class_activity.uid,
+            "soa_group_term_uid": soa_group_term.term_uid,
+            "activity_group_uid": activity_group.uid,
+            "activity_subgroup_uid": activity_subgroup.uid,
+            "activity_uids": [activity.uid for activity in activities],
+        }
+
+    @classmethod
+    def create_study_activity_instances(
+        cls,
+        study_uid: str,
+        prerequisites: dict[str, Any],
+        count: int = 2,
+        other_class: bool = False,
+    ) -> list[str]:
+        """
+        Adds `count` Study Activities to the study and returns the UIDs of the
+        Study Activity Instances that were created for them.
+        """
+        cls.set_study_standard_version(study_uid=study_uid)
+        instance_uids: list[str] = []
+        activity_uids = (
+            [prerequisites["other_class_activity_uid"]]
+            if other_class
+            else prerequisites["activity_uids"][:count]
+        )
+        for activity_uid in activity_uids:
+            study_activity = cls.create_study_activity(
+                study_uid=study_uid,
+                soa_group_term_uid=prerequisites["soa_group_term_uid"],
+                activity_uid=activity_uid,
+                activity_subgroup_uid=prerequisites["activity_subgroup_uid"],
+                activity_group_uid=prerequisites["activity_group_uid"],
+            )
+            instances = StudySelectionActivityInstanceRepository().find_by_study(
+                study_uid=study_uid
+            )
+            instance_uids.extend(
+                selection.study_selection_uid
+                for selection in instances.study_objects_selection
+                if selection.study_activity_uid == study_activity.study_activity_uid
+            )
+        return instance_uids
 
     @classmethod
     def create_study_branch_arm(

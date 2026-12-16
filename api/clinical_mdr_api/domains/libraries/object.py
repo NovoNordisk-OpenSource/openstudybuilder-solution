@@ -8,6 +8,9 @@ from typing import Self
 from clinical_mdr_api.domains._utils import (
     capitalize_first_letter_if_template_parameter,
 )
+from clinical_mdr_api.domains.ct_term_models import (
+    SimpleCTTermNameAndAttributes,
+)
 from clinical_mdr_api.domains.libraries.parameter_term import ParameterTermEntryVO
 from clinical_mdr_api.domains.syntax_templates.template import TemplateVO
 from clinical_mdr_api.domains.versioned_object_aggregate import (
@@ -16,9 +19,6 @@ from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemStatus,
     LibraryVO,
     ObjectAction,
-)
-from clinical_mdr_api.models.controlled_terminologies.ct_term import (
-    SimpleCTTermNameAndAttributes,
 )
 from clinical_mdr_api.utils import (
     convert_to_plain,

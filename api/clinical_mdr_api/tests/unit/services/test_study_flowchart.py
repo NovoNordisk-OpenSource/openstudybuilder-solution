@@ -20,6 +20,11 @@ from clinical_mdr_api.models.controlled_terminologies.ct_term import (
 from clinical_mdr_api.models.controlled_terminologies.ct_term_name import CTTermName
 from clinical_mdr_api.models.study_selections.study import StudySoaPreferencesInput
 from clinical_mdr_api.models.study_selections.study_epoch import StudyEpoch
+from clinical_mdr_api.models.study_selections.study_protocol_soa_layout import (
+    PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE,
+    StudyProtocolSoaCustomRow,
+    StudyProtocolSoaMergedSoaGroups,
+)
 from clinical_mdr_api.models.study_selections.study_selection import (
     ReferencedItem,
     SimpleStudyActivityGroup,
@@ -41,6 +46,9 @@ from clinical_mdr_api.models.study_selections.study_visit import (
 from clinical_mdr_api.services.studies.study_flowchart import (
     _T as _gettext,
     StudyFlowchartService,
+)
+from clinical_mdr_api.services.studies.study_protocol_soa_layout import (
+    ProtocolSoaLayout,
 )
 from clinical_mdr_api.services.utils.table_f import (
     Ref,
@@ -92,6 +100,9 @@ class MockStudyFlowchartService(StudyFlowchartService):
 
     def _get_study_footnotes(self, *_args, **_kwargs):
         return FOOTNOTES
+
+    def _get_protocol_soa_layout(self, *_args, **_kwargs) -> ProtocolSoaLayout:
+        return ProtocolSoaLayout(custom_rows=[], row_order=[], merged_soa_groups=None)
 
     def _validate_parameters(self, *_args, **_kwargs):
         pass
@@ -685,13 +696,17 @@ def test_render_protocol_soa_snapshot():
         TableWithFootnotes.model_validate_json(snapshot.json).model_dump()
         == original_table.model_dump()
     )
-    assert snapshot.html == tables_to_html([deepcopy(original_table)])
+    # THEN the HTML has the empty Protocol Section column
+    html_table = deepcopy(original_table)
+    service.add_protocol_section_column(html_table)
+    assert snapshot.html == tables_to_html([html_table])
+    assert "Protocol Section" in snapshot.html
     # DOCX and XLSX are ZIP archives
     assert snapshot.docx.startswith(b"PK")
     assert snapshot.xlsx.startswith(b"PK")
     assert snapshot.time_unit == "week"
 
-    # THEN the input table is not modified, as rendering DOCX adds a column
+    # THEN the input table is not modified, as rendering HTML and DOCX adds a column
     assert table.model_dump() == original_table.model_dump()
 
 
@@ -2618,3 +2633,751 @@ def test_hide_repeated_subgroup_names_clears_refs():
         None,
         [Ref(type_=SoAItemType.STUDY_ACTIVITY_SUBGROUP.value, uid="sg2")],
     ]
+
+
+def _layout_row(text: str, level: int, ref_type: str, uid: str) -> TableRow:
+    return TableRow(
+        cells=[TableCell(text, refs=[Ref(type_=ref_type, uid=uid)]), TableCell("X")],
+        level=level,
+    )
+
+
+def _custom_group_rows() -> list[TableRow]:
+    """
+    A custom group of Weight, followed by an activity whose group and subgroup headings are not
+    shown, a SoA group with an activity, and a rollup custom row followed by an activity
+    """
+    activity = SoAItemType.STUDY_ACTIVITY.value
+    return [
+        _layout_row("Body", 2, PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE, "CustomSoaRow_1"),
+        _layout_row("Weight", 4, activity, "StudyActivity_1"),
+        _layout_row("Height", 4, activity, "StudyActivity_2"),
+        _layout_row("GENERAL", 1, SoAItemType.STUDY_SOA_GROUP.value, "StudySoAGroup_1"),
+        _layout_row("Pulse", 4, activity, "StudyActivity_3"),
+        _layout_row("Labs", 3, PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE, "CustomSoaRow_2"),
+        _layout_row("Glucose", 4, activity, "StudyActivity_4"),
+    ]
+
+
+GROUP_ACTIVITIES = {"CustomSoaRow_1": {"StudyActivity_1"}}
+
+
+def test_parent_indexes_custom_group_has_its_activities_only_beneath_it():
+    parents = StudyFlowchartService._parent_indexes(
+        _custom_group_rows(), GROUP_ACTIVITIES
+    )
+
+    # Height follows the custom group without belonging to it, nothing is beneath a rollup row
+    assert parents == [None, 0, None, None, 3, None, None]
+
+
+def test_apply_row_order_custom_group_moves_with_its_activities_only():
+    table = TableWithFootnotes(rows=_custom_group_rows(), num_header_rows=0)
+
+    StudyFlowchartService.apply_row_order(
+        table,
+        ["StudyActivity_2", "StudySoAGroup_1", "CustomSoaRow_1"],
+        GROUP_ACTIVITIES,
+    )
+
+    # Labs, a custom row not in the order, is on top, with Glucose that follows it
+    assert [row.cells[0].text for row in table.rows] == [
+        "Labs",
+        "Glucose",
+        "Height",
+        "GENERAL",
+        "Pulse",
+        "Body",
+        "Weight",
+    ]
+
+
+def test_apply_row_order_keeps_new_custom_rows_on_top_newest_first():
+    activity = SoAItemType.STUDY_ACTIVITY.value
+    soa_group = SoAItemType.STUDY_SOA_GROUP.value
+    rows = [
+        # the newest custom row comes first, as the custom rows are added on top
+        _layout_row("Newest", 2, PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE, "CustomSoaRow_3"),
+        _layout_row("Weight", 4, activity, "StudyActivity_1"),
+        _layout_row("Older", 3, PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE, "CustomSoaRow_2"),
+        _layout_row("Saved", 2, PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE, "CustomSoaRow_1"),
+        _layout_row("Pulse", 4, activity, "StudyActivity_2"),
+        _layout_row("GENERAL", 1, soa_group, "StudySoAGroup_1"),
+        _layout_row("Height", 4, activity, "StudyActivity_3"),
+    ]
+    table = TableWithFootnotes(rows=rows, num_header_rows=0)
+
+    # The group CustomSoaRow_3 of Weight and the rollup CustomSoaRow_2 are new, the activities
+    # in the order are lower than where the new group would be placed by its activity
+    StudyFlowchartService.apply_row_order(
+        table,
+        ["StudySoAGroup_1", "StudyActivity_3", "CustomSoaRow_1", "StudyActivity_1"],
+        {"CustomSoaRow_3": {"StudyActivity_1"}},
+    )
+
+    assert [row.cells[0].text for row in table.rows] == [
+        "Newest",
+        "Weight",
+        "Older",
+        "GENERAL",
+        "Height",
+        "Saved",
+        "Pulse",
+    ]
+
+
+def test_apply_row_order_moves_a_custom_row_in_the_order_to_its_position():
+    rows = [
+        _layout_row("Body", 2, PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE, "CustomSoaRow_1"),
+        _layout_row("Weight", 4, SoAItemType.STUDY_ACTIVITY.value, "StudyActivity_1"),
+        _layout_row("Height", 4, SoAItemType.STUDY_ACTIVITY.value, "StudyActivity_2"),
+    ]
+    table = TableWithFootnotes(rows=rows, num_header_rows=0)
+
+    # Once reordered, the custom group is placed like any other row
+    StudyFlowchartService.apply_row_order(
+        table,
+        ["StudyActivity_2", "CustomSoaRow_1", "StudyActivity_1"],
+        {"CustomSoaRow_1": {"StudyActivity_1"}},
+    )
+
+    assert [row.cells[0].text for row in table.rows] == ["Height", "Body", "Weight"]
+
+
+def _activity_with_cross(uid: str) -> TableRow:
+    return TableRow(
+        cells=[
+            TableCell(
+                "Pulse", refs=[Ref(type_=SoAItemType.STUDY_ACTIVITY.value, uid=uid)]
+            ),
+            TableCell(
+                "X",
+                refs=[
+                    Ref(
+                        type_=SoAItemType.STUDY_ACTIVITY_SCHEDULE.value, uid=f"{uid}_V1"
+                    )
+                ],
+            ),
+            TableCell(),
+        ],
+        level=4,
+    )
+
+
+def _hidden(row: TableRow) -> TableRow:
+    row.hide = True
+    return row
+
+
+def _lab_rows(urinalysis_hidden: bool) -> list[TableRow]:
+    """Albumin is in two subgroups, Urinalysis is hidden by its flag or not"""
+    urinalysis = _layout_row(
+        "Urinalysis", 3, SoAItemType.STUDY_ACTIVITY_SUBGROUP.value, "SG_URI"
+    )
+    urinalysis.hide = urinalysis_hidden
+    return [
+        _layout_row("Lab", 2, SoAItemType.STUDY_ACTIVITY_GROUP.value, "AG_LAB"),
+        _layout_row(
+            "Biochemistry", 3, SoAItemType.STUDY_ACTIVITY_SUBGROUP.value, "SG_BIO"
+        ),
+        _layout_row("Albumin", 4, SoAItemType.STUDY_ACTIVITY.value, "SA_ALB_BIO"),
+        _layout_row("ALP", 4, SoAItemType.STUDY_ACTIVITY.value, "SA_ALP"),
+        urinalysis,
+        _layout_row("Albumin", 4, SoAItemType.STUDY_ACTIVITY.value, "SA_ALB_URI"),
+    ]
+
+
+def test_apply_row_order_does_not_move_rows_when_one_is_shown_or_hidden():
+    order = ["AG_LAB", "SG_URI", "SG_BIO", "SA_ALB_BIO", "SA_ALB_URI", "SA_ALP"]
+    orders = []
+    for urinalysis_hidden in (True, False):
+        table = TableWithFootnotes(rows=_lab_rows(urinalysis_hidden), num_header_rows=0)
+        StudyFlowchartService.apply_row_order(table, order, {})
+        orders.append([row.cells[0].refs[0].uid for row in table.rows])
+
+    # The hidden subgroup keeps its activity beneath it, both sorted as when shown
+    assert (
+        orders[0]
+        == orders[1]
+        == [
+            "AG_LAB",
+            "SG_URI",
+            "SA_ALB_URI",
+            "SG_BIO",
+            "SA_ALB_BIO",
+            "SA_ALP",
+        ]
+    )
+
+
+def _placeholder_rows() -> list[TableRow]:
+    """Vitals, then the placeholder group of activities without a group, then Lab"""
+    placeholder = TableRow(cells=[TableCell("(not selected)", refs=[])], level=2)
+    return [
+        _layout_row("Vitals", 2, SoAItemType.STUDY_ACTIVITY_GROUP.value, "AG_VIT"),
+        _layout_row("Pulse", 4, SoAItemType.STUDY_ACTIVITY.value, "SA_PULSE"),
+        placeholder,
+        _layout_row("Weight", 4, SoAItemType.STUDY_ACTIVITY.value, "SA_WEIGHT"),
+        _layout_row("Lab", 2, SoAItemType.STUDY_ACTIVITY_GROUP.value, "AG_LAB"),
+        _layout_row("ALP", 4, SoAItemType.STUDY_ACTIVITY.value, "SA_ALP"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        pytest.param(
+            ["SA_WEIGHT", "AG_VIT", "SA_PULSE", "AG_LAB", "SA_ALP"],
+            ["(not selected)", "Weight", "Vitals", "Pulse", "Lab", "ALP"],
+            id="placeholder-moved-up",
+        ),
+        pytest.param(
+            ["AG_VIT", "SA_PULSE", "AG_LAB", "SA_ALP", "SA_WEIGHT"],
+            ["Vitals", "Pulse", "Lab", "ALP", "(not selected)", "Weight"],
+            id="sibling-moved-past-placeholder",
+        ),
+    ],
+)
+def test_apply_row_order_places_placeholder_by_the_rows_beneath_it(
+    order: list[str], expected: list[str]
+):
+    table = TableWithFootnotes(rows=_placeholder_rows(), num_header_rows=0)
+
+    StudyFlowchartService.apply_row_order(table, order, {})
+
+    assert [row.cells[0].text for row in table.rows] == expected
+
+
+def test_parent_indexes_merged_and_hidden_soa_group_rows():
+    soa_group, group, activity = (
+        SoAItemType.STUDY_SOA_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY.value,
+    )
+    rows = [
+        _layout_row("EFFICACY", 1, soa_group, "SG_1"),
+        _layout_row("Vitals", 2, group, "AG_1"),
+        _layout_row("Pulse", 4, activity, "SA_1"),
+        _layout_row("SAFETY", 1, soa_group, "SG_2"),
+        _layout_row("AE", 2, group, "AG_2"),
+        _layout_row("AKI", 4, activity, "SA_2"),
+    ]
+    rows[0].hide = rows[0].merged = True
+    rows[3].hide = True
+
+    # Nothing is beneath the merged EFFICACY, the rows beneath the hidden SAFETY stay
+    assert StudyFlowchartService._parent_indexes(rows, {}) == [
+        None,
+        None,
+        1,
+        None,
+        3,
+        4,
+    ]
+
+
+def test_parent_indexes_merged_rows_stay_top_level_after_soa_group_taken_out():
+    soa_group, group, activity = (
+        SoAItemType.STUDY_SOA_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY.value,
+    )
+    rows = [
+        _layout_row("SAFETY", 1, soa_group, "SG_1"),
+        _layout_row("EFFICACY", 1, soa_group, "SG_2"),
+        _layout_row("Vitals", 2, group, "AG_2"),
+        _layout_row("Pulse", 4, activity, "SA_2"),
+        _layout_row("Vitals", 2, group, "AG_1"),
+        _layout_row("Blood Pressure", 4, activity, "SA_1"),
+    ]
+    rows[0].hide = rows[0].merged = True
+    rows[4].merged_group = True
+
+    # The Vitals of the merged rows is not beneath EFFICACY, taken out of them
+    assert StudyFlowchartService._parent_indexes(rows, {}) == [
+        None,
+        None,
+        1,
+        2,
+        None,
+        4,
+    ]
+
+
+def test_apply_row_order_places_row_not_in_order_by_the_rows_beneath_it():
+    soa_group, group, activity = (
+        SoAItemType.STUDY_SOA_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY.value,
+    )
+    rows = [
+        _layout_row("EFFICACY", 1, soa_group, "SG_2"),
+        _layout_row("Vitals", 2, group, "AG_2"),
+        _layout_row("Pulse", 4, activity, "SA_2"),
+        _layout_row("GENERAL", 1, soa_group, "SG_3"),
+        _layout_row("Body", 2, group, "AG_3"),
+        _layout_row("Weight", 4, activity, "SA_3"),
+    ]
+    table = TableWithFootnotes(rows=rows, num_header_rows=0)
+
+    # EFFICACY, not in the order, goes where its Vitals is, below GENERAL
+    StudyFlowchartService.apply_row_order(
+        table, ["SG_3", "AG_3", "SA_3", "AG_2", "SA_2"], {}
+    )
+
+    assert [row.cells[0].text for row in table.rows] == [
+        "GENERAL",
+        "Body",
+        "Weight",
+        "EFFICACY",
+        "Vitals",
+        "Pulse",
+    ]
+
+
+def test_apply_row_order_keeps_merged_soa_group_row_before_its_activity_group():
+    soa_group, group, activity = (
+        SoAItemType.STUDY_SOA_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY.value,
+    )
+    rows = [
+        _layout_row("Body", 2, group, "AG_1"),
+        _layout_row("Weight", 4, activity, "SA_1"),
+        _layout_row("SAFETY", 1, soa_group, "SG_2"),
+        _layout_row("Vitals", 2, group, "AG_2"),
+        _layout_row("Pulse", 4, activity, "SA_2"),
+    ]
+    rows[2].hide = rows[2].merged = True
+    rows[0].merged_group = rows[3].merged_group = True
+    table = TableWithFootnotes(rows=rows, num_header_rows=0)
+
+    # SAFETY ordered first, as when its hidden row was listed on top, stays before Vitals
+    StudyFlowchartService.apply_row_order(
+        table, ["SG_2", "AG_1", "SA_1", "AG_2", "SA_2"], {}
+    )
+
+    assert [row.cells[0].text for row in table.rows] == [
+        "Body",
+        "Weight",
+        "SAFETY",
+        "Vitals",
+        "Pulse",
+    ]
+
+
+def _soa_group_rows(safety_hidden: bool) -> list[TableRow]:
+    soa_group, group, activity = (
+        SoAItemType.STUDY_SOA_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY.value,
+    )
+    rows = [
+        _layout_row("GENERAL", 1, soa_group, "SG_1"),
+        _layout_row("Vitals", 2, group, "AG_1"),
+        _layout_row("Pulse", 4, activity, "SA_1"),
+        _layout_row("SAFETY", 1, soa_group, "SG_2"),
+        _layout_row("AE", 2, group, "AG_2"),
+        _layout_row("AKI", 4, activity, "SA_2"),
+        _layout_row("PK", 1, soa_group, "SG_3"),
+        _layout_row("Sampling", 2, group, "AG_3"),
+        _layout_row("Plasma", 4, activity, "SA_3"),
+    ]
+    rows[3].hide = safety_hidden
+    return rows
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        pytest.param(
+            ["SG_1", "AG_1", "SA_1", "SG_2", "AG_2", "SA_2", "SG_3", "AG_3", "SA_3"],
+            id="library-order",
+        ),
+        pytest.param(
+            ["SG_1", "AG_1", "SA_1", "SG_3", "AG_3", "SA_3", "SG_2", "AG_2", "SA_2"],
+            id="pk-moved-above-safety",
+        ),
+    ],
+)
+def test_apply_row_order_does_not_move_rows_when_soa_group_is_shown_or_hidden(
+    order: list[str],
+):
+    orders = []
+    for safety_hidden in (False, True):
+        table = TableWithFootnotes(
+            rows=_soa_group_rows(safety_hidden), num_header_rows=0
+        )
+        StudyFlowchartService.apply_row_order(table, order, {})
+        orders.append([row.cells[0].refs[0].uid for row in table.rows])
+
+    # The hidden SoA group heading stays above its activity groups, which stay beneath it
+    assert orders[0] == orders[1] == order
+
+
+def _activity_row(
+    name: str, uid: str, crosses: tuple[bool, ...], hidden: bool = False
+) -> TableRow:
+    """An activity row with a cross in the visits flagged in `crosses`"""
+    return TableRow(
+        cells=[
+            TableCell(
+                name, refs=[Ref(type_=SoAItemType.STUDY_ACTIVITY.value, uid=uid)]
+            ),
+            *(
+                (
+                    TableCell(
+                        "X",
+                        refs=[
+                            Ref(
+                                type_=SoAItemType.STUDY_ACTIVITY_SCHEDULE.value,
+                                uid=f"{uid}_V{visit}",
+                            )
+                        ],
+                    )
+                    if cross
+                    else TableCell()
+                )
+                for visit, cross in enumerate(crosses, start=1)
+            ),
+        ],
+        level=4,
+        hide=hidden,
+    )
+
+
+def _vitals_rows(with_weight: bool = True) -> list[TableRow]:
+    """The Vitals group, with hidden Pulse in visit 1 and Weight in visit 2 beneath it"""
+    vitals = TableRow(
+        cells=[
+            TableCell(
+                "Vitals",
+                refs=[Ref(type_=SoAItemType.STUDY_ACTIVITY_GROUP.value, uid="AG_VIT")],
+            ),
+            TableCell(),
+            TableCell(),
+        ],
+        level=2,
+    )
+    rows = [vitals, _activity_row("Pulse", "SA_PULSE", (True, False), hidden=True)]
+    if with_weight:
+        rows.append(_activity_row("Weight", "SA_WEIGHT", (False, True)))
+    return rows
+
+
+def _apply_custom_row_and_propagate(
+    rows: list[TableRow], type_: str, activity_uids: list[str]
+) -> list[TableRow]:
+    """The Protocol SoA steps of build_flowchart_table, with one custom row 'Body'"""
+    custom_row = StudyProtocolSoaCustomRow(
+        uid="CustomSoaRow_1",
+        name="Body",
+        level="activityGroup",
+        type=type_,
+        activity_uids=activity_uids,
+    )
+    group_activities = (
+        {custom_row.uid: set(activity_uids)} if type_ == "custom_group" else {}
+    )
+    table = TableWithFootnotes(rows=rows, num_header_rows=0)
+    StudyFlowchartService.apply_custom_rows(table, [custom_row])
+    StudyFlowchartService.propagate_hidden_rows(
+        table.rows, propagate_refs=True, group_activities=group_activities
+    )
+    return table.rows
+
+
+def _crosses(row: TableRow) -> list[bool]:
+    return [bool(cell.text) for cell in row.cells[1:]]
+
+
+def test_custom_group_claims_hidden_activity_and_gets_its_crosses():
+    rows = _apply_custom_row_and_propagate(
+        _vitals_rows(), "custom_group", ["SA_PULSE", "SA_WEIGHT"]
+    )
+
+    # The hidden activity is beneath the custom group too, the emptied Vitals is gone
+    assert [row.cells[0].text for row in rows] == ["Body", "Pulse", "Weight"]
+    body = rows[0]
+    assert _crosses(body) == [True, False]
+    assert body.cells[1].propagated is True
+    assert [ref.uid for ref in body.cells[1].refs] == ["SA_PULSE_V1"]
+
+
+def test_rollup_row_has_the_crosses_of_its_hidden_activities():
+    rows = _apply_custom_row_and_propagate(
+        _vitals_rows(), "rollup", ["SA_PULSE", "SA_WEIGHT"]
+    )
+
+    assert [row.cells[0].text for row in rows] == ["Body"]
+    assert _crosses(rows[0]) == [True, True]
+
+
+def test_heading_of_claimed_hidden_activities_only_is_dropped():
+    rows = _apply_custom_row_and_propagate(
+        _vitals_rows(with_weight=False), "rollup", ["SA_PULSE"]
+    )
+
+    # Vitals has no shown row beneath it, but lost its hidden one to the custom row
+    assert [row.cells[0].text for row in rows] == ["Body"]
+    assert _crosses(rows[0]) == [True, False]
+
+
+def test_heading_keeps_crosses_of_hidden_activity_not_claimed():
+    rows = _apply_custom_row_and_propagate(
+        _vitals_rows(), "custom_group", ["SA_WEIGHT"]
+    )
+
+    # Vitals stays for the hidden Pulse left beneath it, and gets its crosses
+    assert [row.cells[0].text for row in rows] == ["Body", "Weight", "Vitals", "Pulse"]
+    assert _crosses(rows[0]) == [False, False]
+    assert _crosses(rows[2]) == [True, False]
+
+
+class MockStudyFlowchartServiceWithHiddenActivityInCustomGroup(
+    MockStudyFlowchartServiceWithPropagatedCellFootnotes
+):
+    HIDDEN_ACTIVITY_UID = "StudyActivity_000035"
+
+    def _get_protocol_soa_layout(self, *_args, **_kwargs) -> ProtocolSoaLayout:
+        return ProtocolSoaLayout(
+            custom_rows=[
+                StudyProtocolSoaCustomRow(
+                    uid="CustomSoaRow_1",
+                    name="Body",
+                    level="activityGroup",
+                    type="custom_group",
+                    activity_uids=[self.HIDDEN_ACTIVITY_UID],
+                )
+            ],
+            row_order=[],
+            merged_soa_groups=None,
+        )
+
+
+def test_protocol_flowchart_hidden_activity_crosses_go_to_its_custom_group():
+    service = MockStudyFlowchartServiceWithHiddenActivityInCustomGroup()
+
+    table = service.get_flowchart_table(
+        study_uid="", study_value_version=None, layout=SoALayout.PROTOCOL
+    )
+
+    # THEN the custom group is the first body row, without the hidden activity
+    body_rows = table.rows[table.num_header_rows :]
+    body = body_rows[0]
+    assert body.cells[0].text == "Body"
+    assert service.HIDDEN_ACTIVITY_UID not in {
+        ref.uid for row in table.rows for ref in row.cells[0].refs or []
+    }
+
+    # THEN the checkmark of the hidden schedule is propagated onto the custom group only
+    (cell,) = [
+        cell
+        for row in table.rows
+        for cell in row.cells
+        if any(ref.uid == service.HIDDEN_SCHEDULE_UID for ref in cell.refs or [])
+    ]
+    assert cell in body.cells
+    assert cell.propagated
+
+    # THEN the footnote attached via propagated cell is shown on it
+    symbol = next(
+        sym
+        for sym, fn in table.footnotes.items()
+        if fn.uid == service.FOOTNOTE_VIA_PROPAGATED_CELL.uid
+    )
+    assert symbol in cell.footnotes
+
+
+def test_union_cross_cells_of_rollup_row_are_propagated():
+    cross, empty = StudyFlowchartService._union_cross_cells(
+        [_activity_with_cross("StudyActivity_1")], num_cols=3
+    )
+
+    assert cross.text == "X"
+    assert cross.propagated is True
+    assert empty.propagated is None
+
+
+def _activities_in_three_soa_groups() -> list[StudySelectionActivity]:
+    """The test activities, those of two of their groups moved to SoA groups of their own"""
+    activities = deepcopy(STUDY_ACTIVITIES)
+    moved = {"Laboratory Assessments": "EFFICACY", "Vital Signs": "SAFETY"}
+    for activity in activities:
+        if name := moved.get(activity.study_activity_group.activity_group_name):
+            activity.study_soa_group = activity.study_soa_group.model_copy(
+                update={
+                    "soa_group_term_uid": f"CTTerm_{name}",
+                    "soa_group_term_name": name,
+                    "study_soa_group_uid": f"StudySoAGroup_{name}",
+                }
+            )
+    return activities
+
+
+@pytest.mark.parametrize("hidden", [set(), {"EFFICACY"}, {"EFFICACY", "SAFETY"}])
+def test_hidden_soa_groups_merged_until_stored(hidden: set[str]):
+    """Until the merged SoA groups are stored, the hidden ones are merged, as always"""
+
+    activities = _activities_in_three_soa_groups()
+    for activity in activities:
+        activity.show_soa_group_in_protocol_flowchart = (
+            activity.study_soa_group.soa_group_term_name not in hidden
+        )
+
+    assert StudyFlowchartService._effective_merged_soa_groups(None, activities) == (
+        {f"StudySoAGroup_{name}" for name in hidden},
+        [],
+    )
+
+
+def test_effective_merged_soa_groups():
+    activities = _activities_in_three_soa_groups()
+    for activity in activities:
+        activity.show_soa_group_in_protocol_flowchart = (
+            activity.study_soa_group.soa_group_term_name == "SAFETY"
+        )
+    stored = StudyProtocolSoaMergedSoaGroups(
+        merged=["StudySoAGroup_EFFICACY", "StudySoAGroup_SAFETY"],
+        pulled=["StudySoAGroup_A", "StudySoAGroup_B"],
+    )
+
+    merged, pulled = StudyFlowchartService._effective_merged_soa_groups(
+        stored, activities
+    )
+
+    # SAFETY, shown, counts as taken out last
+    assert merged == {"StudySoAGroup_EFFICACY"}
+    assert pulled == ["StudySoAGroup_A", "StudySoAGroup_B", "StudySoAGroup_SAFETY"]
+
+
+def test_soa_group_taken_out_of_the_merged_ones_stays_where_it_was():
+    all_merged = {
+        "StudySoAGroup_EFFICACY",
+        "StudySoAGroup_SAFETY",
+        "StudySoAGroup_SUBJECT RELATED INFORMATION",
+    }
+    activities = _activities_in_three_soa_groups()
+    for activity in activities:
+        if (
+            activity.study_soa_group.soa_group_term_name
+            == "SUBJECT RELATED INFORMATION"
+        ):
+            activity.study_soa_group = activity.study_soa_group.model_copy(
+                update={
+                    "study_soa_group_uid": "StudySoAGroup_SUBJECT RELATED INFORMATION"
+                }
+            )
+    merged, pulled = deepcopy(activities), deepcopy(activities)
+
+    StudyFlowchartService._sort_study_activities(merged, merged_soa_groups=all_merged)
+    StudyFlowchartService._sort_study_activities(
+        pulled,
+        merged_soa_groups=all_merged - {"StudySoAGroup_EFFICACY"},
+        pulled_soa_groups=["StudySoAGroup_EFFICACY"],
+    )
+
+    # EFFICACY shares no activity group: its activities stay in place, between the others
+    assert [a.study_activity_uid for a in pulled] == [
+        a.study_activity_uid for a in merged
+    ]
+    soa_groups = list(
+        dict.fromkeys(a.study_soa_group.soa_group_term_name for a in pulled)
+    )
+    assert soa_groups == ["SUBJECT RELATED INFORMATION", "EFFICACY", "SAFETY"]
+
+
+def _heading_row(
+    text: str, level: int, ref_type: str, uid: str, hidden: bool = False
+) -> TableRow:
+    """A heading row with no crosses of its own, in two visits"""
+    return TableRow(
+        cells=[TableCell(text, refs=[Ref(type_=ref_type, uid=uid)]), *_no_cells()],
+        level=level,
+        hide=hidden,
+    )
+
+
+def _no_cells() -> list[TableCell]:
+    return [TableCell(), TableCell()]
+
+
+@pytest.mark.parametrize("propagate_refs", [False, True])
+def test_propagate_hidden_rows_never_onto_another_soa_group(propagate_refs: bool):
+    """
+    The crosses of a hidden activity whose ancestors are all hidden are not shown, rather
+    than moved onto the visible SoA group listed before its own (SOA-G01)
+    """
+    soa_group, group, subgroup = (
+        SoAItemType.STUDY_SOA_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY_SUBGROUP.value,
+    )
+    rows = [
+        _heading_row("SAFETY", 1, soa_group, "SG_1"),
+        _heading_row("AE", 2, group, "AG_1"),
+        _activity_row("AKI", "SA_1", (False, True)),
+        _heading_row("HEALTH ECONOMICS", 1, soa_group, "SG_2", hidden=True),
+        _heading_row("Laboratory Assessments", 2, group, "AG_2", hidden=True),
+        _heading_row("Biochemistry", 3, subgroup, "ASG_2", hidden=True),
+        _activity_row("Alkaline Phosphatase", "SA_2", (True, True), hidden=True),
+    ]
+
+    StudyFlowchartService.propagate_hidden_rows(rows, propagate_refs=propagate_refs)
+
+    assert _crosses(rows[0]) == [False, False]
+    assert all(not cell.propagated for row in rows for cell in row.cells)
+    # The crosses of the hidden activity stay its own, for when its rows are shown
+    assert _crosses(rows[6]) == [True, True]
+
+
+def test_propagate_hidden_rows_onto_own_hidden_soa_group_once_shown():
+    """With its SoA group shown, the crosses go there, as before"""
+    soa_group, group = (
+        SoAItemType.STUDY_SOA_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY_GROUP.value,
+    )
+    rows = [
+        _heading_row("SAFETY", 1, soa_group, "SG_1"),
+        _heading_row("HEALTH ECONOMICS", 1, soa_group, "SG_2"),
+        _heading_row("Laboratory Assessments", 2, group, "AG_2", hidden=True),
+        _activity_row("Alkaline Phosphatase", "SA_2", (True, False), hidden=True),
+    ]
+
+    StudyFlowchartService.propagate_hidden_rows(rows)
+
+    assert _crosses(rows[0]) == [False, False]
+    assert _crosses(rows[1]) == [True, False]
+
+
+def test_propagate_hidden_rows_of_merged_rows_never_onto_soa_group_taken_out():
+    """
+    The merged activity groups are beneath no SoA group, not even the one taken out of
+    the merged rows that they follow
+    """
+    soa_group, group = (
+        SoAItemType.STUDY_SOA_GROUP.value,
+        SoAItemType.STUDY_ACTIVITY_GROUP.value,
+    )
+    merged_soa_group = _heading_row("SAFETY", 1, soa_group, "SG_1", hidden=True)
+    merged_soa_group.merged = True
+    first_merged_group = _heading_row("AE", 2, group, "AG_1")
+    first_merged_group.merged_group = True
+    later_merged_group = _heading_row("Vitals", 2, group, "AG_3", hidden=True)
+    later_merged_group.merged_group = True
+    rows = [
+        merged_soa_group,
+        first_merged_group,
+        _activity_row("AKI", "SA_1", (False, False)),
+        # taken out of the merged rows, with its own activity groups
+        _heading_row("EFFICACY", 1, soa_group, "SG_2"),
+        _heading_row("Biomarkers", 2, group, "AG_2"),
+        _activity_row("ELF Score", "SA_2", (False, False)),
+        # the merged rows continue
+        later_merged_group,
+        _activity_row("Pulse", "SA_3", (True, False), hidden=True),
+    ]
+
+    StudyFlowchartService.propagate_hidden_rows(rows)
+
+    assert _crosses(rows[3]) == [False, False]

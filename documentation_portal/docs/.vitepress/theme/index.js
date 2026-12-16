@@ -1,6 +1,7 @@
 import DefaultTheme from 'vitepress/theme'
 import Layout from './Layout.vue'
 import MdiIcon from './MdiIcon.vue'
+import SoaPlaybook from './SoaPlaybook.vue'
 import './custom.css'
 
 export default {
@@ -8,5 +9,6 @@ export default {
   Layout,
   enhanceApp({ app }) {
     app.component('MdiIcon', MdiIcon)
+    app.component('SoaPlaybook', SoaPlaybook)
   }
 }

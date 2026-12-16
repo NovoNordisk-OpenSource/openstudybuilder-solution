@@ -7,7 +7,7 @@ from clinical_mdr_api.models.controlled_terminologies.ct_package import (
     CodelistChangeItem,
     TermChangeItem,
 )
-from clinical_mdr_api.models.utils import BaseModel
+from clinical_mdr_api.models.utils import BaseModel, PostInputModel
 
 
 class CTCatalogue(BaseModel):
@@ -16,6 +16,23 @@ class CTCatalogue(BaseModel):
     library_name: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
         None
     )
+
+
+class CTCatalogueCreateInput(PostInputModel):
+    name: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description="Name of the CT catalogue. Must be unique across all libraries.",
+        ),
+    ]
+    library_name: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description="Name of the editable library that will contain the catalogue.",
+        ),
+    ]
 
 
 class CTCatalogueChanges(BaseModel):

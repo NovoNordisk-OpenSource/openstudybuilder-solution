@@ -255,6 +255,7 @@ import { ref, onMounted, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useShake } from '@/composables/shake'
 import { useCrfExportActions } from '@/composables/crfExportActions'
+import { auth } from '@/plugins/auth'
 
 const { t } = useI18n()
 
@@ -397,6 +398,7 @@ async function loadXml() {
       let iframeDoc = iframe.contentDocument
       iframeDoc.write(doc.value)
       iframeDoc.close()
+      auth.watchFrameActivity(iframe.contentWindow)
     } else {
       const resp = await crfs.getXml(data.value)
       const parser = new DOMParser()
@@ -416,6 +418,7 @@ async function loadXml() {
       let iframeDoc = iframe.contentDocument
       iframeDoc.write(doc.value)
       iframeDoc.close()
+      auth.watchFrameActivity(iframe.contentWindow)
     }
   } finally {
     loading.value = false

@@ -118,6 +118,59 @@ class TestStudyService(unittest.TestCase):
             },
         )
 
+    def test__collect_term_uids_from_dataclass__skips_dictionary_term_fields(self):
+        @dataclass(frozen=True)
+        class PopulationForLookupTest:
+            therapeutic_area_codes: tuple[str, ...] = ()
+            disease_condition_or_indication_codes: tuple[str, ...] = ()
+            diagnosis_group_codes: tuple[str, ...] = ()
+            disease_condition_or_indication_null_value_code: str | None = None
+            sex_of_participants_code: str | None = None
+
+        result = StudyService._collect_term_uids_from_dataclass(
+            PopulationForLookupTest(
+                therapeutic_area_codes=("DictionaryTerm_000002",),
+                disease_condition_or_indication_codes=("DictionaryTerm_000001",),
+                diagnosis_group_codes=("DictionaryTerm_000003",),
+                disease_condition_or_indication_null_value_code="CTTerm_NA",
+                sex_of_participants_code="CTTerm_SEX",
+            )
+        )
+
+        self.assertEqual(result, {"CTTerm_NA", "CTTerm_SEX"})
+
+    def test__build_batched_term_lookup__does_not_query_ct_for_dictionary_terms(self):
+        @dataclass(frozen=True)
+        class PopulationForLookupTest:
+            disease_condition_or_indication_codes: tuple[str, ...] = (
+                "DictionaryTerm_000001",
+            )
+
+        study_service = StudyService.__new__(StudyService)
+        study_service._repos = MagicMock()
+
+        study_service._build_batched_term_lookup(
+            study_definition=SimpleNamespace(
+                draft_metadata=None,
+                released_metadata=None,
+                latest_locked_metadata=None,
+                version_specific_metadata=None,
+                study_parent_part_uid=None,
+                current_metadata=SimpleNamespace(
+                    id_metadata=None,
+                    high_level_study_design=None,
+                    study_population=PopulationForLookupTest(),
+                    study_intervention=None,
+                ),
+            ),
+            status=None,
+            study_value_version=None,
+            terms_at_specific_datetime=None,
+            needed_sections={StudyComponentEnum.STUDY_POPULATION.value},
+        )
+
+        study_service._repos.ct_term_name_repository.find_by_uids.assert_not_called()
+
     def test__build_batched_term_lookup__keeps_cache_per_specific_date(self):
         term_uid = "TERM_001"
         prefetched_date = datetime(2025, 1, 1, tzinfo=UTC)

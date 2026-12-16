@@ -3,8 +3,14 @@ from typing import Any
 
 from neomodel import db
 
+from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_term_search_repository import (
+    TermListing,
+)
 from clinical_mdr_api.domain_repositories.models.controlled_terminology import (
     CTTermRoot,
+)
+from clinical_mdr_api.domain_repositories.preferences_repository import (
+    PreferencesRepository,
 )
 from clinical_mdr_api.domains.controlled_terminologies.ct_term_attributes import (
     CTTermAttributesAR,
@@ -25,14 +31,22 @@ from clinical_mdr_api.models.controlled_terminologies.ct_term import (
     CTTerm,
     CTTermCodelists,
     CTTermCreateInput,
-    CTTermNameAndAttributes,
+    CTTermListItem,
     CTTermNewCodelist,
     CTTermRelative,
     CTTermRelatives,
 )
+from clinical_mdr_api.models.table_schema import (
+    RANKED_SEARCH_MODES,
+    SearchMode,
+    TableSchema,
+    build_table_schema,
+    resolve_search_fields,
+)
 from clinical_mdr_api.models.utils import GenericFilteringReturn
 from clinical_mdr_api.repositories._utils import FilterOperator
 from clinical_mdr_api.services._meta_repository import MetaRepository
+from clinical_mdr_api.services._ranked_search import finish_ranked_search
 from clinical_mdr_api.services._utils import ensure_transaction, is_library_editable
 from clinical_mdr_api.services.controlled_terminologies.ct_term_attributes import (
     CTTermAttributesService,
@@ -43,6 +57,8 @@ from clinical_mdr_api.services.controlled_terminologies.ct_term_name import (
 from clinical_mdr_api.utils import normalize_string
 from common import exceptions
 from common.auth.user import user
+from common.config import settings
+from common.embeddings import embed_text
 from common.exceptions import BusinessLogicException, NotFoundException
 
 
@@ -244,11 +260,46 @@ class CTTermService:
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
         include_ts_parameters: bool = True,
-    ) -> GenericFilteringReturn[CTTermNameAndAttributes]:
+        search: str | None = None,
+        search_fields: str | None = None,
+        search_mode: SearchMode = SearchMode.CONTAINS,
+        only_response_codelists: bool = False,
+        only_ordinal_codelists: bool = False,
+    ) -> GenericFilteringReturn[CTTermListItem]:
+        """
+        Returns the terms matching the scope, the filters and the search.
+
+        :param search: If provided, only the terms found by the search are returned.
+        :param search_fields: Comma-separated keys of the fields to search, among those the schema
+            of the listing allows for the search mode. By default the fields searched by default.
+        :param search_mode: How to search. The ranked modes (`fulltext`, `semantic`) add a score to the
+            terms and order them by decreasing score, unless sort_by is provided.
+        :param only_response_codelists: If True, the codelists of each term are restricted to the
+            codelists valid for items (response codelists)
+        :param only_ordinal_codelists: If True, the codelists of each term are restricted to the
+            ordinal codelists. With any restriction, the terms left without codelist are not returned,
+            nor counted in the total
+        """
         self.enforce_codelist_package_library(
             codelist_uid, codelist_name, library, package
         )
 
+        fields: list[str] = []
+        if search:
+            fields = resolve_search_fields(
+                self.get_table_schema(), search_mode, search_fields
+            )
+
+        scores: dict[str, float] | None = None
+        if search and search_mode in RANKED_SEARCH_MODES:
+            scores = self._get_search_scores(
+                search, search_mode, fields, codelist_uid, codelist_name
+            )
+            if not scores:
+                return GenericFilteringReturn(items=[], total=0)
+
+        # The ranked search finds a small set of terms, so they are all fetched with the generic filtering and
+        # sorting, then paginated here: without explicit sorting they must be ordered by score
         all_aggregated_terms, total = (
             self._repos.ct_term_aggregated_repository.find_all_aggregated_result(
                 codelist_uid=codelist_uid,
@@ -257,18 +308,24 @@ class CTTermService:
                 package=package,
                 is_sponsor=is_sponsor,
                 include_removed_terms=include_removed_terms,
-                total_count=total_count,
+                total_count=total_count if scores is None else True,
                 sort_by=sort_by,
                 filter_by=filter_by,
                 filter_operator=filter_operator,
-                page_number=page_number,
-                page_size=page_size,
+                page_number=page_number if scores is None else 1,
+                page_size=page_size if scores is None else 0,
                 include_ts_parameters=include_ts_parameters,
+                term_uids=list(scores) if scores is not None else None,
+                search_term=None if scores is not None or not search else search,
+                search_fields=None if scores is not None or not search else fields,
+                search_whole_words=search_mode == SearchMode.WORD,
+                only_response_codelists=only_response_codelists,
+                only_ordinal_codelists=only_ordinal_codelists,
             )
         )
 
         items = [
-            CTTermNameAndAttributes.from_ct_term_ars(
+            CTTermListItem.from_ct_term_ars(
                 ct_term_name_ar=term_name_ar,
                 ct_term_attributes_ar=term_attributes_ar,
                 ct_term_codelists=ct_term_codelists,
@@ -277,7 +334,53 @@ class CTTermService:
             for term_name_ar, term_attributes_ar, ct_term_codelists in all_aggregated_terms
         ]
 
-        return GenericFilteringReturn(items=items, total=total)
+        if scores is None:
+            return GenericFilteringReturn(items=items, total=total)
+
+        return finish_ranked_search(
+            items,
+            scores,
+            lambda item: item.term_uid,
+            sort_by,
+            page_number,
+            page_size,
+            total_count,
+        )
+
+    @staticmethod
+    def get_table_schema() -> TableSchema:
+        return build_table_schema(
+            CTTermListItem,
+            disabled_search_modes=(
+                () if settings.embedding_enabled else (SearchMode.SEMANTIC,)
+            ),
+        )
+
+    def _get_search_scores(
+        self,
+        search: str,
+        search_mode: SearchMode,
+        fields: list[str],
+        codelist_uid: str | None,
+        codelist_name: str | None,
+    ) -> dict[str, float]:
+        repository = self._repos.ct_term_search_repository
+        preferences = PreferencesRepository().get_global_preferences()
+        if search_mode == SearchMode.SEMANTIC:
+            return repository.search_semantic_scores(
+                embedding=embed_text(search),
+                max_results=preferences["semantic_search_max_results"],
+                codelist_uid=codelist_uid,
+                codelist_name=codelist_name,
+            )
+        return repository.search_fulltext_scores(
+            search_string=search,
+            fields=fields,
+            max_results=preferences["fulltext_search_max_results"],
+            listing=TermListing.TERMS,
+            codelist_uid=codelist_uid,
+            codelist_name=codelist_name,
+        )
 
     def get_distinct_values_for_header(
         self,

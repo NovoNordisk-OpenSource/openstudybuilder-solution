@@ -16,6 +16,7 @@ from clinical_mdr_api.tests.integration.utils.api import (
 )
 from clinical_mdr_api.tests.integration.utils.utils import TestUtils
 from clinical_mdr_api.tests.utils.checks import assert_response_status_code
+from common.config import settings
 
 log = logging.getLogger(__name__)
 
@@ -89,6 +90,15 @@ def test_get_all_active_notifications(api_client):
     assert len(res) == 5
 
 
+@pytest.mark.parametrize("method", ["patch", "delete"])
+def test_unsupported_method_on_actives_is_405(api_client, method):
+    # `actives` must not be routed to `/{serial_number}` as a serial number.
+    response = api_client.request(method, "/notifications/actives")
+
+    assert_response_status_code(response, 405)
+    assert response.headers["allow"] == "GET"
+
+
 def test_get_notification(api_client):
     response = api_client.get(f"/notifications/{notifications[0].sn}")
 
@@ -153,71 +163,35 @@ def test_delete_notification(api_client):
     )
 
 
-def validate_serial_number_against_neo4j_max_and_min_int(api_client):
-    serial_number = 9223372036854775808
-    max_int = 9223372036854775807
-    min_int = -9223372036854775807
+PATCH_BODY = {
+    "title": "Title",
+    "notification_type": "warning",
+    "description": "Description",
+    "started_at": None,
+    "ended_at": None,
+    "published": False,
+}
 
-    # Test positive integer
-    response = api_client.get(f"/notifications/{serial_number}")
-    assert_response_status_code(response, 400)
-    assert (
-        response.json()["message"]
-        == f"Serial Number must not be greater than '{max_int}' and less than '{min_int}'."
-    )
 
-    response = api_client.patch(
-        f"/notifications/{serial_number}",
-        json={
-            "title": "Title",
-            "notification_type": "warning",
-            "description": "Description",
-            "started_at": None,
-            "ended_at": None,
-            "published": False,
-        },
-    )
-    assert_response_status_code(response, 400)
-    assert (
-        response.json()["message"]
-        == f"Serial Number must not be greater than '{max_int}' and less than '{min_int}'."
-    )
+@pytest.mark.parametrize("method", ["get", "patch", "delete"])
+def test_serial_number_above_neo4j_max_int_is_rejected(api_client, method):
+    serial_number = settings.max_int_neo4j + 1
+    body = PATCH_BODY if method == "patch" else None
 
-    response = api_client.delete(f"/notifications/{serial_number}")
-    assert_response_status_code(response, 400)
-    assert (
-        response.json()["message"]
-        == f"Serial Number must not be greater than '{max_int}' and less than '{min_int}'."
-    )
+    response = api_client.request(method, f"/notifications/{serial_number}", json=body)
 
-    # Test negative integer
-    response = api_client.get(f"/notifications/-{serial_number}")
     assert_response_status_code(response, 400)
-    assert (
-        response.json()["message"]
-        == f"Serial Number must not be greater than '{max_int}' and less than '{min_int}'."
-    )
+    details = response.json()["details"]
+    assert [d["field"] for d in details] == [["path", "serial_number"]]
+    assert details[0]["error_code"] == "less_than_equal"
 
-    response = api_client.patch(
-        f"/notifications/-{serial_number}",
-        json={
-            "title": "Title",
-            "notification_type": "warning",
-            "description": "Description",
-            "started_at": None,
-            "ended_at": None,
-            "published": False,
-        },
-    )
-    assert_response_status_code(response, 400)
-    assert (
-        response.json()["message"]
-        == f"Serial Number must not be greater than '{max_int}' and less than '{min_int}'."
-    )
 
-    response = api_client.delete(f"/notifications/-{serial_number}")
-    assert_response_status_code(response, 400)
-    assert (
-        response.json()["message"]
-        == f"Serial Number must not be greater than '{max_int}' and less than '{min_int}'."
-    )
+@pytest.mark.parametrize("method", ["get", "patch", "delete"])
+def test_negative_serial_number_is_not_found(api_client, method):
+    # Serial numbers start at 1. The `:int` path convertor matches digits
+    # only, so a negative number reaches no route.
+    body = PATCH_BODY if method == "patch" else None
+
+    response = api_client.request(method, "/notifications/-1", json=body)
+
+    assert_response_status_code(response, 404)

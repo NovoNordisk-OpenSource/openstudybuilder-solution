@@ -1,4 +1,4 @@
-@REQ_ID:<new>
+@REQ_ID:novo-osb-urs-study-data-standard-versions
 Feature: Maintaining Study Controlled Terminology Standard Versions in OpenStudyBuilder API
 
     Background: Test user must be able to call the OpenStudyBuilder API

@@ -27,6 +27,8 @@ When('The {string} visit is saved', (actionType) => {
     }
 })
 
+Then('The save visit changes button is clicked', () => cy.clickButton('save-visit-changes'))
+
 Then('The visit {string} is visible in the Study Visits table view:', (visitName, dataTable) => {
     checkVisitRow(visitName, dataTable.rowsHash())
 })

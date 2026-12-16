@@ -124,7 +124,7 @@ class FootnoteTemplateRepository(GenericSyntaxTemplateRepository[FootnoteTemplat
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     self._get_template_type(item.type.term_uid),
                     codelist_submission_value=settings.syntax_footnote_type_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             root.has_type.connect(selected_term_node)

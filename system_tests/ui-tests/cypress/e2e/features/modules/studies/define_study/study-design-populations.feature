@@ -1,4 +1,4 @@
-@REQ_ID:1074256
+@REQ_ID:novo-osb-urs-study-population
 Feature: Studies - Define Study - Study Design Population
 
     As a system user,

@@ -1,4 +1,4 @@
-@REQ_ID:1070674
+@REQ_ID:novo-osb-urs-status-versioning-library-elements
 @neodash_tests
 Feature: Data Exchange Data Models - ReadMe
 
@@ -13,4 +13,6 @@ Feature: Data Exchange Data Models - ReadMe
         Then The following set of neoDash reports are displayed
             | no | report |
             | 0  | Guide  |
-
+        And The panel 'Guide' displays 'CDISC models'
+        And The panel 'Guide' displays 'Implementation Guides'
+        And The panel 'Guide' displays 'Sponsor Models'

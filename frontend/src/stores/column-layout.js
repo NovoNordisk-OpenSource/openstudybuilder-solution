@@ -4,6 +4,8 @@
 // has already been shown, so a key that is not in it is new and follows the
 // default (on, unless the table's default headers leave it off).
 
+// `order` is the user's column order, kept only once they have reordered
+// columns; without it the table follows the order its headers are declared in.
 export function normalizeLayoutEntry(value) {
   if (Array.isArray(value)) {
     return {
@@ -16,14 +18,90 @@ export function normalizeLayoutEntry(value) {
     }
   }
   if (value && typeof value === 'object' && Array.isArray(value.visible)) {
-    return {
+    const entry = {
       visible: value.visible.filter((key) => typeof key === 'string'),
       known: Array.isArray(value.known)
         ? value.known.filter((key) => typeof key === 'string')
         : null,
     }
+    if (Array.isArray(value.order)) {
+      entry.order = [
+        ...new Set(value.order.filter((key) => typeof key === 'string')),
+      ]
+    }
+    return entry
   }
   return { visible: [], known: null }
+}
+
+// Untitled headers (row selection), `fixed` ones and the `actions` column (which
+// the table pins whatever its title) stay at the left of the table, so they keep
+// their slot instead of taking part in ordering.
+export function isReorderable(header) {
+  return header.title !== '' && !header.fixed && header.key !== 'actions'
+}
+
+// Keys the table no longer has are dropped from the saved order. A key the
+// saved order has not seen is placed right after the key that precedes it in
+// `headerKeys`, so a column added later lands where the table declares it.
+export function resolveColumnOrder(order, headerKeys) {
+  const resolved = [...new Set(order ?? [])].filter((key) =>
+    headerKeys.includes(key)
+  )
+  headerKeys.forEach((key, index) => {
+    if (!resolved.includes(key)) {
+      const at = index === 0 ? 0 : resolved.indexOf(headerKeys[index - 1]) + 1
+      resolved.splice(at, 0, key)
+    }
+  })
+  return resolved
+}
+
+// Returns `headers` with the reorderable ones sorted by `order`; pinned
+// headers stay where they are. The header objects themselves are not copied.
+export function applyColumnOrder(headers, order) {
+  if (!order?.length) {
+    return headers
+  }
+  const reorderable = headers.filter(isReorderable)
+  const rank = new Map(
+    resolveColumnOrder(
+      order,
+      reorderable.map((header) => header.key)
+    ).map((key, index) => [key, index])
+  )
+  const sorted = [...reorderable].sort(
+    (a, b) => rank.get(a.key) - rank.get(b.key)
+  )
+  let next = 0
+  return headers.map((header) =>
+    isReorderable(header) ? sorted[next++] : header
+  )
+}
+
+// The header set a table is given can change under one storage key, so only
+// the slots the current headers occupy in the previous order are rewritten;
+// keys of the other header set keep their place. Keys the previous order has
+// not seen do not take part in that: they are inserted after the key that
+// precedes them in the new order, so they cannot push a known key out of its slot.
+function mergeColumnOrder(previous, order, headerKeys) {
+  const current = new Set(headerKeys)
+  const seen = new Set(previous)
+  const queue = resolveColumnOrder(order, headerKeys)
+  const known = queue.filter((key) => seen.has(key))
+  const merged = (previous ?? []).map((key) =>
+    current.has(key) ? known.shift() : key
+  )
+  queue.forEach((key, index) => {
+    if (!seen.has(key)) {
+      merged.splice(
+        index === 0 ? 0 : merged.indexOf(queue[index - 1]) + 1,
+        0,
+        key
+      )
+    }
+  })
+  return merged
 }
 
 // `defaultKeys` empty means every header is on by default. If none of the
@@ -62,7 +140,14 @@ export function resolveVisibleKeys(layout, headerKeys, defaultKeys) {
 // one storage key (e.g. an edit mode with fewer columns), so the previous entry
 // is merged in rather than replaced: `known` only grows, and visible keys that
 // the current headers do not mention are carried over untouched.
-export function mergeLayoutForSave(previous, visibleKeys, headerKeys) {
+// `orderKeys` is the user's column order; null means they have not reordered,
+// in which case an order saved earlier is kept as it is.
+export function mergeLayoutForSave(
+  previous,
+  visibleKeys,
+  headerKeys,
+  orderKeys = null
+) {
   const prev = previous ? normalizeLayoutEntry(previous) : null
   const known = new Set([
     ...(prev?.known ?? prev?.visible ?? []),
@@ -71,8 +156,15 @@ export function mergeLayoutForSave(previous, visibleKeys, headerKeys) {
   const carriedOver = (prev?.visible ?? []).filter(
     (key) => !headerKeys.includes(key)
   )
-  return {
+  const entry = {
     visible: [...new Set([...visibleKeys, ...carriedOver])],
     known: [...known],
   }
+  const order = orderKeys
+    ? mergeColumnOrder(prev?.order, orderKeys, headerKeys)
+    : prev?.order
+  if (order) {
+    entry.order = order
+  }
+  return entry
 }

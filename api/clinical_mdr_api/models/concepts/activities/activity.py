@@ -19,8 +19,14 @@ from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemStatus,
     ObjectAction,
 )
+from clinical_mdr_api.models import _generic_descriptions
 from clinical_mdr_api.models.concepts.concept import Concept, ExtendedConceptPostInput
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import (
+    FilterKind,
+    SearchRole,
+    table_field,
+)
 from clinical_mdr_api.models.utils import (
     BaseModel,
     EditInputModel,
@@ -77,6 +83,13 @@ class ActivityHierarchySimpleModel(BaseModel):
         activity_ar: ActivityGroupAR | ActivitySubGroupAR | ActivityInstanceAR | Self,
     ) -> Self:
         return cls(uid=activity_ar.uid, name=activity_ar.name)
+
+
+class ActivityInstanceSimpleModel(ActivityHierarchySimpleModel):
+    # Filled when the activity is read on its own or listed; null in study activity payloads
+    is_derived: Annotated[bool | None, Field(json_schema_extra={"nullable": True})] = (
+        None
+    )
 
 
 class ActivityGroupingHierarchySimpleModel(BaseModel):
@@ -160,18 +173,110 @@ class ActivityBase(Concept):
 
 
 class Activity(ActivityBase):
+    name: Annotated[
+        str | None,
+        Field(
+            description="The name or the actual value. E.g. 'Systolic Blood Pressure', 'Body Temperature', 'Metformin', ...",
+            json_schema_extra=table_field(
+                search=SearchRole.DEFAULT,
+                fulltext=True,
+                source="has_latest_value.name",
+            ),
+        ),
+    ] = None
+    name_sentence_case: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.name_sentence_case",
+                nullable=True,
+            )
+        ),
+    ] = None
+    definition: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.definition",
+                nullable=True,
+            )
+        ),
+    ] = None
+    abbreviation: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.abbreviation",
+                nullable=True,
+            )
+        ),
+    ] = None
+    library_name: Annotated[
+        str,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET, source="has_library.name"
+            )
+        ),
+    ]
+    status: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET,
+                source={"path": "latest_version|status", "injected": True},
+                nullable=True,
+            )
+        ),
+    ] = None
+    version: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET,
+                source={"path": "latest_version|version", "injected": True},
+                nullable=True,
+            )
+        ),
+    ] = None
+    author_username: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET,
+                source={"path": "latest_version|author_id", "injected": True},
+                nullable=True,
+            )
+        ),
+    ] = None
+    start_date: Annotated[
+        datetime.datetime | None,
+        Field(
+            description=_generic_descriptions.START_DATE,
+            json_schema_extra=table_field(
+                filter=FilterKind.RANGE,
+                source={"path": "latest_version|start_date", "injected": True},
+                nullable=True,
+            ),
+        ),
+    ] = None
     nci_concept_id: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+        str | None,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, nullable=True)),
     ] = None
     nci_concept_name: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+        str | None,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, nullable=True)),
     ] = None
 
     activity_groupings: Annotated[
         list[ActivityGroupingHierarchySimpleModel] | None,
         Field(json_schema_extra={"remove_from_wildcard": True}),
     ] = None
-    activity_instances: list[ActivityHierarchySimpleModel] = Field(default_factory=list)
+    activity_instances: list[ActivityInstanceSimpleModel] = Field(default_factory=list)
     synonyms: Annotated[
         list[str] | None, Field(json_schema_extra={"remove_from_wildcard": True})
     ] = None
@@ -179,7 +284,11 @@ class Activity(ActivityBase):
         str | None,
         Field(
             description="The rationale of the activity request",
-            json_schema_extra={"nullable": True, "remove_from_wildcard": True},
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                nullable=True,
+                remove_from_wildcard=True,
+            ),
         ),
     ] = None
     is_request_final: Annotated[
@@ -200,14 +309,22 @@ class Activity(ActivityBase):
         str | None,
         Field(
             description="The person to contact with about rejection",
-            json_schema_extra={"nullable": True, "remove_from_wildcard": True},
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                nullable=True,
+                remove_from_wildcard=True,
+            ),
         ),
     ] = None
     reason_for_rejecting: Annotated[
         str | None,
         Field(
             description="The reason why request was rejected",
-            json_schema_extra={"nullable": True, "remove_from_wildcard": True},
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                nullable=True,
+                remove_from_wildcard=True,
+            ),
         ),
     ] = None
     used_by_studies: list[str] = Field(
@@ -226,6 +343,7 @@ class Activity(ActivityBase):
         bool,
         Field(
             description="Boolean flag indicating whether data is collected for this activity",
+            json_schema_extra=table_field(filter=FilterKind.FACET),
         ),
     ] = False
     is_multiple_selection_allowed: Annotated[
@@ -244,6 +362,7 @@ class Activity(ActivityBase):
         bool,
         Field(
             description="True if all instances linked to given Activity are legacy_used.",
+            json_schema_extra=table_field(filter=FilterKind.FACET),
         ),
     ] = False
 
@@ -266,8 +385,10 @@ class Activity(ActivityBase):
         activity_instances = []
         for activity_instance in activity_ar.concept_vo.activity_instances:
             activity_instances.append(
-                ActivityHierarchySimpleModel(
-                    uid=activity_instance["uid"], name=activity_instance["name"]
+                ActivityInstanceSimpleModel(
+                    uid=activity_instance["uid"],
+                    name=activity_instance["name"],
+                    is_derived=activity_instance.get("is_derived"),
                 )
             )
 
@@ -325,7 +446,7 @@ class Activity(ActivityBase):
         ]
 
         activity_instances = [
-            ActivityHierarchySimpleModel.from_activity_ar_object(activity_ar=ar)
+            ActivityInstanceSimpleModel(uid=ar.uid, name=ar.name)
             for ar in activity_instance_ars
         ]
 
@@ -374,6 +495,20 @@ class Activity(ActivityBase):
             is_finalized=activity_ar.concept_vo.is_finalized,
             is_used_by_legacy_instances=activity_ar.concept_vo.is_used_by_legacy_instances,
         )
+
+
+class ActivityListItem(Activity):
+    """An item of the activities listing, which can also be searched."""
+
+    score: Annotated[
+        float | None,
+        Field(
+            description="Relevance of the activity to the search string, only returned by the ranked search modes "
+            "(`fulltext`) which order the activities by decreasing score. "
+            "A score without upper bound, only comparable within one response.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
 
 
 class ActivityForStudyActivity(Activity):

@@ -21,6 +21,9 @@ from typing import Any
 from neo4j import exceptions as neo4j_exceptions
 from neomodel import db, get_config
 
+from common.config import settings
+from common.embeddings import embed_texts
+
 log = logging.getLogger(__name__)
 
 CDISC_LIBRARY = "CDISC"
@@ -80,12 +83,18 @@ def get_head_effective_date(excluding: str | None = None) -> str | None:
 
     Always a plain `YYYY-MM-DD`: packages loaded by `import_standards` carry a datetime
     `effective_date`, this app's own import writes a date, and both can be in one database.
+
+    Only CDISC releases count, recognised by the `{catalogue}__CT__{date}` uid both
+    importers give them. A package the sponsor made for their own terms (`Sponsor SDTM CT
+    2026-11-02`) sits in the same catalogue and has a date, but is not a release: counted,
+    it would make every CDISC release older than the head and refuse them all.
     """
 
     records = mdr_query(
         """
         MATCH (p:CTPackage)
         WHERE p.effective_date IS NOT NULL
+          AND p.uid =~ '.+__CT__[0-9]{4}-[0-9]{2}-[0-9]{2}'
           AND ($excluding IS NULL OR toString(date(p.effective_date)) <> $excluding)
         RETURN toString(max(date(p.effective_date))) AS head
         """,
@@ -205,6 +214,27 @@ def get_open_memberships_of_terms(term_uids: list[str]) -> set[tuple[str, str, s
     return {(r["codelist_uid"], r["term_uid"], r["submission_value"]) for r in records}
 
 
+def get_closed_memberships_of_term(term_uid: str, before: str) -> dict[str, Any]:
+    """When each codelist last let go of this term, for the codelists that did.
+
+    The same CDISC-only memberships as `get_open_memberships_of_terms`, the closed ones: a
+    term is never deleted, only taken out of a codelist, so one that a release puts back
+    is a term MDR already holds. `before` is the release's own date, and closures from it
+    on are left out - they are what an earlier attempt at this very release did.
+    """
+
+    records = mdr_query(
+        """
+        MATCH (lib:Library {name: $library})-[:CONTAINS_TERM]->(term:CTTermRoot {uid: $uid})
+              <-[:HAS_TERM_ROOT]-(:CTCodelistTerm)<-[ht:HAS_TERM]-(root:CTCodelistRoot)
+        WHERE ht.end_date IS NOT NULL AND ht.end_date < datetime($before)
+        RETURN root.uid AS codelist_uid, max(ht.end_date) AS ended_at
+        """,
+        {"uid": term_uid, "library": CDISC_LIBRARY, "before": before},
+    )
+    return {r["codelist_uid"]: r["ended_at"] for r in records}
+
+
 def get_existing_term_uids(uids: list[str]) -> set[str]:
     """Returns which of these terms MDR already holds."""
 
@@ -288,11 +318,44 @@ def get_sponsor_terms_in_codelists(codelist_uids: list[str]) -> list[dict[str, A
                lib.name AS library_name,
                name.name AS name,
                ct.submission_value AS submission_value,
-               attributes.definition AS definition
+               attributes.definition AS definition,
+               nv.author_id AS name_author,
+               toString(nv.start_date) AS name_changed_at,
+               av.author_id AS attributes_author,
+               toString(av.start_date) AS attributes_changed_at
         ORDER BY codelist_uid, uid
         """,
         {"library": CDISC_LIBRARY, "uids": codelist_uids},
     )
+
+
+def get_codelists_with_sponsor_terms(codelist_uids: list[str]) -> set[str]:
+    """Returns which of these codelists hold at least one sponsor-defined term.
+
+    The same terms `get_sponsor_terms_in_codelists` returns - outside the CDISC library,
+    still a member, name not retired - but only whether there are any, so it stays cheap
+    over every codelist of a release.
+    """
+
+    if not codelist_uids:
+        return set()
+
+    records = mdr_query(
+        """
+        MATCH (lib:Library)-[:CONTAINS_TERM]->(root:CTTermRoot)
+              <-[:HAS_TERM_ROOT]-(:CTCodelistTerm)<-[ht:HAS_TERM]-(cl:CTCodelistRoot)
+        WHERE lib.name <> $library
+          AND ht.end_date IS NULL
+          AND cl.uid IN $uids
+          AND EXISTS {
+              MATCH (root)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[nv:HAS_VERSION]->()
+              WHERE nv.end_date IS NULL AND nv.status <> 'Retired'
+          }
+        RETURN DISTINCT cl.uid AS codelist_uid
+        """,
+        {"library": CDISC_LIBRARY, "uids": codelist_uids},
+    )
+    return {record["codelist_uid"] for record in records}
 
 
 def get_term_names(uids: list[str]) -> dict[str, str]:
@@ -336,13 +399,39 @@ def get_term_names(uids: list[str]) -> dict[str, str]:
 # make every term that had ever been offered as a parameter impossible to displace.
 # `USES_VALUE` on the same node is the opposite: a syntax instance that already uses it.
 #
-# Only a *live* consumer counts: one whose `HAS_VERSION` is still open. `end_date IS NULL`
-# rather than a `{end_date: null}` pattern, which never matches (null = null is null) and
-# so would miss a rel with the property absent.
-_LIVE_CONSUMER = """EXISTS {
-        MATCH (consumer)<-[live:HAS_VERSION]-()
-        WHERE live.end_date IS NULL
-    }"""
+# Only a *live* consumer counts, and what live means depends on how the consumer hangs in
+# the graph. Four shapes, each seen in a real database:
+#
+# * a versioned value (unit definition, ODM item, syntax instance, ...): an incoming
+#   `HAS_VERSION` is still open;
+# * a study selection or study field: it is still attached to a `StudyValue`. It has no
+#   version of its own, and an edit leaves the old node behind, detached — that one is
+#   history. Any study version counts, a locked one included: a reference is a reference;
+# * an `ActivityItem`: its owning `ActivityInstanceValue`, through
+#   `CONTAINS_ACTIVITY_ITEM`, has an open `HAS_VERSION`. The `HAS_ACTIVITY_ITEM` it also
+#   has from its item class is a classification, not an owner, and says nothing;
+# * a template root, which carries the term itself and owns its versions: an outgoing
+#   `HAS_VERSION` is still open.
+#
+# Asking only the first shape made every study selection and activity item invisible, so a
+# term in use there read as unused. `end_date IS NULL` rather than a `{end_date: null}`
+# pattern, which never matches (null = null is null) and so would miss a rel with the
+# property absent.
+_LIVE_CONSUMER = """(
+        EXISTS {
+            MATCH (consumer)<-[live:HAS_VERSION]-()
+            WHERE live.end_date IS NULL
+        }
+        OR EXISTS { MATCH (consumer)<-[]-(:StudyValue) }
+        OR EXISTS {
+            MATCH (consumer)<-[:CONTAINS_ACTIVITY_ITEM]-()<-[live:HAS_VERSION]-()
+            WHERE live.end_date IS NULL
+        }
+        OR EXISTS {
+            MATCH (consumer)-[live:HAS_VERSION]->()
+            WHERE live.end_date IS NULL
+        }
+    )"""
 
 
 def _usage_query(
@@ -369,31 +458,37 @@ def _usage_entry(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# The three ways a consumer reaches a term, as the `MATCH` that binds `r` and `consumer`
+# (and `ctx`, where there is a context) and what they are reported as. The counting
+# queries and the detail query below are both built from this, so they cannot disagree
+# about what counts as usage.
+_TERM_ARMS = (
+    (
+        (
+            "MATCH (:CTTermRoot {uid: uid})<-[:HAS_SELECTED_TERM]-(ctx:CTTermContext)"
+            "<-[r]-(consumer)"
+        ),
+        "selected in context",
+    ),
+    (
+        (
+            "MATCH (:CTTermRoot {uid: uid})-[:HAS_NAME_ROOT]->(nr:CTTermNameRoot)"
+            "\n    MATCH (nr)<-[r:USES_VALUE]-(consumer)"
+        ),
+        "used by name",
+    ),
+    (
+        (
+            "MATCH (:CTTermRoot {uid: uid})-[:HAS_NAME_ROOT]->(:CTTermNameRoot)"
+            "-[:HAS_VERSION]->(nv)\n    MATCH (nv)<-[r:USES_VALUE]-(consumer)"
+        ),
+        "used by name",
+    ),
+)
+
 TERM_USAGE_QUERIES = [
     _usage_query("UNWIND $uids AS uid", match, "uid", through)
-    for match, through in (
-        (
-            (
-                "MATCH (:CTTermRoot {uid: uid})<-[:HAS_SELECTED_TERM]-(:CTTermContext)"
-                "<-[r]-(consumer)"
-            ),
-            "selected in context",
-        ),
-        (
-            (
-                "MATCH (:CTTermRoot {uid: uid})-[:HAS_NAME_ROOT]->(nr:CTTermNameRoot)"
-                "\n    MATCH (nr)<-[r:USES_VALUE]-(consumer)"
-            ),
-            "used by name",
-        ),
-        (
-            (
-                "MATCH (:CTTermRoot {uid: uid})-[:HAS_NAME_ROOT]->(:CTTermNameRoot)"
-                "-[:HAS_VERSION]->(nv)\n    MATCH (nv)<-[r:USES_VALUE]-(consumer)"
-            ),
-            "used by name",
-        ),
-    )
+    for match, through in _TERM_ARMS
 ]
 
 
@@ -413,6 +508,200 @@ def get_term_usage(uids: list[str]) -> dict[str, list[dict[str, Any]]]:
         for record in mdr_query(query, {"uids": uids}):
             usage[record["uid"]].append(_usage_entry(record))
     return usage
+
+
+# The same consumers as `TERM_USAGE_QUERIES`, one row each instead of a count, with what a
+# person needs to recognise them. Everything is read here and put into words by
+# `downstream_usage_service`: the graph is heterogeneous enough that no single column says
+# what a consumer is called, so every candidate is returned and the service picks.
+#
+# The properties a consumer might be called by, across study selections, ODM, concepts and
+# fields. A map projection yields null for the ones a node does not have.
+_NAME_PROPERTIES = (
+    "{.name, .short_name, .short_visit_label, .field_name, .oid, .label, .title, "
+    ".uid, .element_code}"
+)
+
+# What sits on the study side of any node that can be a study selection or field. Shared
+# by the consumers that *are* selections and by the selections that pick a library
+# object, since both need the same things said about them.
+#
+# * `attachments`: each `StudyValue` holding it, with the version relationship that makes
+#   the value a draft, a lock or a release. A selection node is shared between the draft
+#   and every snapshot until an edit detaches it, so one node can be in several.
+# * `actions`: the audit trail. Whoever's action is latest is who last changed it.
+# * `selected`: the names of the library objects it selects - what a study objective is
+#   called is the objective's text, not anything on the selection.
+# * `parents`: what it hangs under (a dosing under its compound, a visit under its
+#   epoch), because on its own a dosing has nothing to be recognised by.
+_STUDY_SIDE = """
+    [(__NODE__)<-[]-(:StudyValue)<-[hv:HAS_VERSION]-(sr:StudyRoot) | {
+        study_uid: sr.uid, status: hv.status, version: hv.version,
+        open: hv.end_date IS NULL
+    }] AS attachments,
+    [(__NODE__)<-[:AFTER]-(action:StudyAction) | {
+        author: action.author_id, at: toString(action.date)
+    }] AS actions,
+    [(__NODE__)-[via]->(ref)
+        WHERE type(via) STARTS WITH 'HAS_SELECTED_'
+        AND NOT ref:CTTermContext AND NOT ref:CTPackage | ref.name] AS selected,
+    [(__NODE__)<-[link]-(parent:StudySelection) WHERE type(link) STARTS WITH 'STUDY_' | {
+        labels: labels(parent), name: parent.name,
+        selected: [(parent)-[via]->(ref)
+            WHERE type(via) STARTS WITH 'HAS_SELECTED_'
+            AND NOT ref:CTTermContext AND NOT ref:CTPackage | ref.name]
+    }] AS parents
+"""
+
+# Library consumers, one shape per way a version hangs in the graph - the same shapes
+# `_LIVE_CONSUMER` tests. Only open versions: a closed one is history.
+_LIBRARY_SIDE = """
+    [(consumer)<-[hv:HAS_VERSION]-(root) WHERE hv.end_date IS NULL | {
+        uid: root.uid, status: hv.status, version: hv.version, author: hv.author_id,
+        at: toString(hv.start_date)
+    }] AS versions,
+    [(consumer)-[hv:HAS_VERSION]->(value) WHERE hv.end_date IS NULL | {
+        owner_id: elementId(value), name: value.name, status: hv.status,
+        version: hv.version, author: hv.author_id, at: toString(hv.start_date)
+    }] AS template_versions,
+    [(consumer)<-[:CONTAINS_ACTIVITY_ITEM]-(owner)<-[hv:HAS_VERSION]-(root)
+        WHERE hv.end_date IS NULL | {
+        owner_id: elementId(owner), labels: labels(owner), name: owner.name,
+        uid: root.uid, status: hv.status, version: hv.version, author: hv.author_id,
+        at: toString(hv.start_date)
+    }] AS item_owners
+"""
+
+
+def _detail_query(match: str, through: str) -> str:
+    """One detail arm: every live consumer of the term, undigested."""
+
+    return f"""
+    UNWIND $uids AS uid
+    {match}
+    WHERE {_LIVE_CONSUMER}
+    RETURN uid, '{through}' AS through, type(r) AS relationship,
+        elementId(consumer) AS consumer_id, labels(consumer) AS consumer_labels,
+        consumer{_NAME_PROPERTIES} AS props,
+        {_CONTEXT_CODELISTS[through]} AS codelist_ids,
+        {_LIBRARY_SIDE},
+        {_STUDY_SIDE.replace("__NODE__", "consumer")}
+    """
+
+
+# Which codelists the term was picked through, where the consumer says. Only a context
+# knows; a reference by name is to the term whatever codelist it came from.
+_CONTEXT_CODELISTS = {
+    "selected in context": "[(ctx)-[:HAS_SELECTED_CODELIST]->(cl:CTCodelistRoot) | cl.uid]",
+    "used by name": "[]",
+}
+
+TERM_USAGE_DETAIL_QUERIES = [
+    _detail_query(match, through) for match, through in _TERM_ARMS
+]
+
+SELECTIONS_REFERENCING_QUERY = f"""
+    UNWIND $ids AS owner_id
+    MATCH (owner) WHERE elementId(owner) = owner_id
+    MATCH (owner)<-[link]-(selection:StudySelection)
+    WHERE EXISTS {{ MATCH (selection)<-[]-(:StudyValue) }}
+    RETURN owner_id, type(link) AS relationship,
+        elementId(selection) AS consumer_id, labels(selection) AS consumer_labels,
+        selection{_NAME_PROPERTIES} AS props,
+        {_STUDY_SIDE.replace("__NODE__", "selection")}
+"""
+
+
+def get_usage_details(uid: str) -> list[dict[str, Any]]:
+    """Returns every live consumer of one term, a row each, as the graph has them.
+
+    The same three arms as `get_term_usage`, which stays the authority on *whether* a term
+    is used - this is for showing a person what the references are.
+    """
+
+    return [
+        record
+        for query in TERM_USAGE_DETAIL_QUERIES
+        for record in mdr_query(query, {"uids": [uid]})
+    ]
+
+
+def get_selections_referencing(owner_ids: list[str]) -> list[dict[str, Any]]:
+    """Returns the study selections that pick each of these library nodes.
+
+    A library object that refers to a term is also, through the study that selected it,
+    something the study depends on: an activity instance carrying the term reaches a study
+    through its `StudyActivityInstance`. Only selections still attached to a study count,
+    as everywhere else.
+    """
+
+    if not owner_ids:
+        return []
+    return mdr_query(SELECTIONS_REFERENCING_QUERY, {"ids": owner_ids})
+
+
+def get_study_contexts(study_uids: list[str]) -> dict[str, dict[str, Any]]:
+    """Returns how each study reads today: its id, its open status, and the CT packages
+    its latest version is pinned to, each with the catalogue it belongs to."""
+
+    if not study_uids:
+        return {}
+
+    records = mdr_query(
+        """
+        UNWIND $uids AS uid
+        MATCH (sr:StudyRoot {uid: uid})
+        OPTIONAL MATCH (sr)-[:LATEST]->(latest:StudyValue)
+        RETURN uid,
+            latest.study_id_prefix AS prefix, latest.study_number AS number,
+            latest.study_acronym AS acronym,
+            [(sr)-[h:HAS_VERSION]->() WHERE h.end_date IS NULL | {
+                status: h.status, start: toString(h.start_date)
+            }] AS open_versions,
+            [(latest)-[:HAS_STUDY_STANDARD_VERSION]->(:StudyStandardVersion)
+                -[:HAS_CT_PACKAGE]->(package:CTPackage) | {
+                uid: package.uid, name: package.name,
+                effective_date: toString(package.effective_date),
+                extends: [(package)-[:EXTENDS_PACKAGE]->(base:CTPackage) | base.name][0],
+                catalogues: [(c:CTCatalogue)-[:CONTAINS_PACKAGE]->(package) | c.name]
+            }] AS packages
+        """,
+        {"uids": study_uids},
+    )
+    return {record["uid"]: record for record in records}
+
+
+def get_catalogues_of_codelists(uids: list[str]) -> set[str]:
+    """Returns the names of the catalogues holding any of these codelists."""
+
+    if not uids:
+        return set()
+
+    records = mdr_query(
+        """
+        MATCH (c:CTCatalogue)-[:HAS_CODELIST]->(cl:CTCodelistRoot)
+        WHERE cl.uid IN $uids
+        RETURN DISTINCT c.name AS name
+        """,
+        {"uids": uids},
+    )
+    return {record["name"] for record in records}
+
+
+def get_user_names(user_ids: list[str]) -> dict[str, str]:
+    """Returns the name of each user MDR knows, falling back to their username."""
+
+    if not user_ids:
+        return {}
+
+    records = mdr_query(
+        """
+        MATCH (u:User) WHERE u.user_id IN $ids
+        RETURN u.user_id AS id, coalesce(u.name, u.username) AS name
+        """,
+        {"ids": user_ids},
+    )
+    return {record["id"]: record["name"] for record in records if record["name"]}
 
 
 # What a term leaving or re-valuing in *one codelist* can break. Narrower than
@@ -937,6 +1226,68 @@ def append_name_versions(rows: list[dict[str, Any]], author_id: str) -> None:
         """,
         {"rows": rows, "author_id": author_id},
     )
+
+
+def embed_names(
+    root_label: str, name_root_label: str, value_label: str, uids: list[str]
+) -> int:
+    """Computes the embedding of the open name of each of these concepts and stores it
+    on the name value node, which is what the semantic search of the main API reads.
+
+    Run once the names are final — after `set_term_names` and `append_name_versions`
+    too — and it always recomputes, so a name that changed since it was last embedded
+    cannot keep a stale vector. Names are embedded once however many concepts share one.
+
+    Returns how many value nodes got an embedding. A failure is logged and swallowed,
+    like the main API does when it saves a name: a release must not fail to import over
+    a search aid, and `migration_semantic` backfills whatever is missing.
+    """
+
+    if not uids or not settings.embedding_enabled:
+        return 0
+
+    try:
+        values = mdr_query(
+            f"""
+            MATCH (root:{root_label})-[:HAS_NAME_ROOT]->(:{name_root_label})
+                  -[hv:HAS_VERSION]->(value:{value_label})
+            WHERE root.uid IN $uids AND hv.end_date IS NULL
+              AND value.name IS NOT NULL AND value.name <> ''
+            RETURN DISTINCT elementId(value) AS element_id, value.name AS name
+            """,
+            {"uids": uids},
+        )
+        if not values:
+            return 0
+
+        names = sorted({value["name"] for value in values})
+        embeddings = dict(zip(names, embed_texts(names)))
+
+        mdr_query(
+            f"""
+            UNWIND $rows AS row
+            MATCH (value:{value_label}) WHERE elementId(value) = row.element_id
+            CALL db.create.setNodeVectorProperty(value, 'embedding', row.embedding)
+            """,
+            {
+                "rows": [
+                    {
+                        "element_id": value["element_id"],
+                        "embedding": embeddings[value["name"]],
+                    }
+                    for value in values
+                ]
+            },
+        )
+    except Exception:  # pylint: disable=broad-except
+        log.exception(
+            "Could not compute or save the embeddings of %s names of %s concepts",
+            value_label,
+            len(uids),
+        )
+        return 0
+
+    return len(values)
 
 
 def end_memberships(rows: list[dict[str, Any]], author_id: str) -> None:

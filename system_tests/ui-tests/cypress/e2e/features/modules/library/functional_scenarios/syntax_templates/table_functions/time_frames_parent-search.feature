@@ -1,4 +1,4 @@
-@REQ_ID:1070684
+@REQ_ID:novo-osb-urs-syntax-templates
 
 Feature: Library - Syntax Templates - Parent Timeframes - Search
     As a user I want to navigate to each page

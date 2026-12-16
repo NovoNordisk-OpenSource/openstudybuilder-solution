@@ -559,6 +559,36 @@ def test_get_codelist_terms_non_ts_term_has_null_ts_properties(api_client):
 # ---------- PATCH /ct/terms/{uid}/names/trial-summary-parameters (save path) ----------
 
 
+@pytest.mark.parametrize(
+    "field, unknown",
+    [
+        ("semantic_data_type_uid", "DT_unknown"),
+        ("response_codelist_uid", "CTCodelist_unknown"),
+        ("valid_null_flavor_term_uids", ["", "NF_unknown"]),
+        ("response_dictionary_uids", ["Dictionary_unknown"]),
+    ],
+)
+def test_patch_ts_parameter_unknown_uid_is_not_found(api_client, field, unknown):
+    # The lookups used nodes.get(), so an unknown uid escaped as a 500.
+    body = {
+        "osb_field_name": "study_short_title",
+        "semantic_data_type_uid": "DT_TEXT",
+        "response_codelist_uid": "CTCodelist_YesNo",
+        "valid_null_flavor_term_uids": ["NF_NA"],
+        "reference": "ClinicalTrials.gov",
+        "required_level": "Required",
+        "cardinality": "One",
+        "notes": "Short title of the study.",
+    } | {field: unknown}
+
+    response = api_client.patch(
+        f"/ct/terms/{TS_TERM_UID}/names/trial-summary-parameters", json=body
+    )
+
+    assert_response_status_code(response, 404)
+    assert response.json()["type"] == "NotFoundException"
+
+
 def test_patch_ts_parameter_saves_osb_page_reference(api_client):
     """PATCH endpoint persists osb_page_reference and returns it in the response."""
     new_value = "p.99"

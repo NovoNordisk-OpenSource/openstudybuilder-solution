@@ -21,6 +21,7 @@ from common.auth import rbac
 from common.auth.dependencies import security
 from common.config import settings
 from common.models.error import ErrorResponse
+from common.models.iso_dates import ISO_8601_DATETIME
 
 # Prefixed with "/ct"
 router = APIRouter()
@@ -138,12 +139,14 @@ def get_distinct_values_for_header(
     responses={
         403: _generic_descriptions.ERROR_403,
         404: _generic_descriptions.ERROR_404,
+        409: _generic_descriptions.ERROR_409,
     },
 )
 def get_codelist_names(
     codelist_uid: Annotated[str, CTCodelistUID],
     at_specified_date_time: Annotated[
         datetime | None,
+        ISO_8601_DATETIME,
         Query(
             description="If specified then the latest/newest representation of the sponsor defined name "
             "for CTCodelistNameValue at this point in time is returned.\n"
@@ -228,6 +231,7 @@ If the request succeeds:
             "model": ErrorResponse,
             "description": "Not Found - The codelist with the specified 'codelist_uid' wasn't found.",
         },
+        409: _generic_descriptions.ERROR_409,
     },
 )
 def edit(

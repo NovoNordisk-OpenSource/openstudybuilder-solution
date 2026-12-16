@@ -1,4 +1,4 @@
-@REQ_ID:1074260
+@REQ_ID:novo-osb-urs-study-activity-soa
 Feature: Studies - Define Study - Study Activities - Schedule of Activities - Detailed - Structure
 
     As a system user,

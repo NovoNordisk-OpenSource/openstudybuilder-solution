@@ -244,6 +244,17 @@ def test_build_flowchart_table(
             StudySelectionActivity | StudySelectionActivityInstance | None
         ) = None
 
+        if (
+            layout == SoALayout.PROTOCOL
+            and row.hide
+            and row.cells[0].refs
+            and row.cells[0].refs[0].type == SoAItemType.STUDY_SOA_GROUP.value
+        ):
+            # A hidden SoA Group row of the Protocol SoA, kept for showing the hidden rows:
+            # the groups beneath it continue those above it
+            assert hide_soa_groups
+            continue
+
         for ref in row.cells[0].refs or []:
             assert (
                 ref and ref.uid

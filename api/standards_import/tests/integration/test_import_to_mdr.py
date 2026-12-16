@@ -86,6 +86,22 @@ def test_the_name_half_is_created_once_with_the_sponsor_name(release):
     assert (name, is_ordinal) == ("Test Codelist", False)
 
 
+def test_new_codelist_and_term_names_get_an_embedding(release):
+    import_clean(release, FIRST, release_with(FIRST, "First.", [term("T1", "A")]))
+
+    codelist_embedding = one(
+        """MATCH (:CTCodelistRoot {uid:'C1'})-[:HAS_NAME_ROOT]->()-[:HAS_VERSION]->(v)
+           RETURN v.embedding"""
+    )
+    term_embedding = one(
+        """MATCH (:CTTermRoot {uid:'T1'})-[:HAS_NAME_ROOT]->()-[:HAS_VERSION]->(v)
+           RETURN v.embedding"""
+    )
+
+    assert codelist_embedding and term_embedding
+    assert codelist_embedding != term_embedding
+
+
 def test_memberships_open_with_the_settled_submission_value(release):
     import_clean(
         release,

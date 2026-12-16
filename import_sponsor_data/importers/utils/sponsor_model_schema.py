@@ -77,6 +77,7 @@ class PropertyType(Enum):
     BOOLEAN = "boolean"  # Parse Y/X to bool
     REVERSE_BOOLEAN = "reverse_boolean"  # Parse and reverse
     INTEGER = "integer"  # Convert to int
+    DATE = "date"  # YYYY-MM-DD text (empty → None)
     LIST_SPACE_SEPARATED = "list_space_separated"  # Split by space
     LIST_COMMA_SEPARATED = "list_comma_separated"  # Split by comma, strip whitespace
     CUSTOM = "custom"  # Custom transformer function
@@ -330,6 +331,26 @@ class SponsorModelSchema:
                     f"without mutually-exclusive conditions"
                 )
 
+        # `ignored`: CSV columns that are read but never imported.
+        ignored = block.get("ignored") or []
+        if not isinstance(ignored, list) or not all(
+            isinstance(column, str) and column.strip() for column in ignored
+        ):
+            fail(f"entity '{entity_name}': ignored must be a list of column names")
+        if len(set(ignored)) != len(ignored):
+            fail(f"entity '{entity_name}': ignored lists a column more than once")
+        if ignored and entity_name == "sponsor_model":
+            fail(f"entity '{entity_name}' has no CSV file, so it cannot ignore columns")
+        mapped = {
+            e["source_field"] for e in structural + extensible if "source_field" in e
+        }
+        both = set(ignored) & mapped
+        if both:
+            fail(
+                f"entity '{entity_name}': column(s) {sorted(both)} are both mapped "
+                f"to a field and ignored"
+            )
+
     def _validate_entry(
         self, entity_name: str, entry: dict, fail: Callable[[str], None]
     ) -> None:
@@ -437,6 +458,22 @@ class SponsorModelSchema:
                 )
             )
         return definitions
+
+    def get_ignored_columns(
+        self,
+        entity_name: str,
+        version: int = DEFAULT_SCHEMA_VERSION,
+        library_name: str = DEFAULT_LIBRARY,
+    ) -> set[str]:
+        """CSV headers of an entity that the schema lists as ignored (never imported)."""
+        raw = self.load(version, library_name)
+        try:
+            entity = raw["entities"][entity_name]
+        except KeyError:
+            raise SponsorModelSchemaError(
+                f"Unknown entity '{entity_name}' in schema version {version}"
+            ) from None
+        return set(entity.get("ignored") or [])
 
     @staticmethod
     def _build_condition(

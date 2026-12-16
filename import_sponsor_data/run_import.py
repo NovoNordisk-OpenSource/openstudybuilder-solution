@@ -2,6 +2,7 @@ from importers.run_import_activities import Activities
 from importers.run_import_complexity_burdens import ComplexityBurdens
 from importers.run_import_compounds import Compounds
 from importers.run_import_crfs import Crfs
+from importers.run_import_ct_catalogues import CTCatalogues
 from importers.run_import_data_suppliers import DataSuppliers
 from importers.run_import_dictionaries import Dictionaries
 from importers.run_import_e2e import MockdataJsonE2E
@@ -27,6 +28,11 @@ def main():
     # Migrate the libraries (SNOMED etc)
     dictmigrator = Dictionaries(metrics_inst=metr)
     dictmigrator.run()
+
+    # Create sponsor CT catalogues (needs the Sponsor library created above, and
+    # must exist before any codelist is assigned to them)
+    ct_catalogues = CTCatalogues(metrics_inst=metr)
+    ct_catalogues.run()
 
     # Import standard codelist terms, part 1
     standardterms1 = StandardCodelistTerms1(metrics_inst=metr)

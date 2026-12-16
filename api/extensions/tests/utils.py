@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urljoin
 from xml.etree import ElementTree as ET
 
-import httpx
+import httpx2
 import neo4j.exceptions
 import openpyxl
 from fastapi.testclient import TestClient
@@ -73,7 +73,7 @@ def set_db(db_name):
     return db
 
 
-def assert_response_status_code(response: httpx.Response, status: int | Iterable[int]):
+def assert_response_status_code(response: httpx2.Response, status: int | Iterable[int]):
     """Assert request.Response status code"""
 
     __tracebackhide__ = True

@@ -1,0 +1,93 @@
+[project]
+name = "db-change-framework"
+version = "0.1.0"
+description = "Reusable framework for authoring idempotent Neo4j data corrections (and, later, schema migrations) as testable Python classes with automatic CDC change-log capture."
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MIT"
+authors = [{ name = "Novo Nordisk", email = "OpenStudyBuilder@gmail.com" }]
+
+# Minimal runtime deps. The framework core uses only:
+#   - neomodel: execute_statements / clear_db / get_db_connection (the neomodel global `db`)
+#   - jinja2:   rendering the change-log Markdown templates
+# neo4j is used directly (GraphDatabase, Result, ...) but arrives transitively
+# via neomodel (neomodel 5.4.x -> neo4j~=5.28.x), so it is intentionally not
+# re-declared here. Heavier deps (aiohttp, authlib, starlette, opencensus,
+# httpx, pydantic, requests) belong to the migration API code, which is NOT
+# part of this package.
+dependencies = [
+    "neomodel~=5.4.1",
+    "jinja2~=3.1.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest~=9.1.1",
+    "pytest-cov~=7.1.0",
+    "ruff~=0.16.10",
+    "isort~=9.0.2",
+    "black~=26.10.0",
+    "poethepoet>=0.30",
+]
+
+[build-system]
+# uv_build ships every file under src/db_change_framework/, so the change-log
+# templates (core/templates/*.md.j2) need no package-data declaration.
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+# `examples/` lives at the project root (a copy-me template, deliberately not
+# shipped in the wheel). Put the root on sys.path so tests can `import examples`.
+pythonpath = ["."]
+# Run both the framework's own suite (tests/) and the consumer-facing example
+# suite (examples/tests/) by default, so the copy-me example can't silently rot.
+testpaths = ["tests", "examples/tests"]
+log_cli = true
+log_cli_level = "INFO"
+log_cli_format = "%(asctime)s [%(levelname)s] %(message)s"
+log_cli_date_format = "%Y-%m-%d %H:%M:%S"
+
+[tool.ruff]
+line-length = 150
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["PL"]
+ignore = [
+    "PLC0415", # import-outside-toplevel
+    "PLR2004", # magic-value-comparison: idiomatic for test assertions
+    "PLW0603", # global-statement: the module-level neomodel/driver singletons
+]
+
+# Limits match db_schema_migration, where the change-capture engine came from.
+[tool.ruff.lint.pylint]
+max-args = 6
+max-locals = 30
+max-statements = 100
+max-branches = 25
+
+[tool.isort]
+profile = "black"
+
+[tool.poe]
+# DATABASE_URL / DATABASE_NAME are read at import time, so pytest collection
+# needs them; the env file supplies them locally, CI sets them directly.
+envfile = ".env"
+
+[tool.poe.tasks]
+test = "python -m pytest -s --cov-report=html:test_coverage --cov-report=xml:reports/coverage.xml --cov=db_change_framework --junitxml=reports/test_report.xml"
+# The three tasks a consumer package defines for its own batch, here pointed at
+# the example batch. Copy them and change the module and test paths.
+# Apply the batch to the database in DATABASE_URL / DATABASE_NAME.
+apply_corrections = "python -m examples.example_batch"
+# seed -> apply -> verify -> idempotency over the batch. Clears the database first.
+test_corrections = "python -m pytest -s --cov-report=html:test_coverage --cov-report=xml:reports/coverage.xml --cov-append --cov --junitxml=reports/test_report.xml examples/tests/test_corrections.py::test_correction"
+# Verify-only against the live database, without seeding or applying.
+verify_corrections = "python -m pytest -s --cov-report=html:test_coverage --cov-report=xml:reports/coverage.xml --cov-append --cov --junitxml=reports/test_report.xml examples/tests/test_corrections.py::test_verify"
+lint = "ruff check src tests examples"
+black = "python -m black src tests examples"
+isort = "python -m isort src tests examples"
+
+[tool.poe.tasks.format]
+sequence = ["black", "isort"]

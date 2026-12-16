@@ -1,4 +1,4 @@
-@REQ_ID:2682307
+@REQ_ID:novo-osb-urs-support-usdm
 
 Feature: Studies - View Specification - USDM
 

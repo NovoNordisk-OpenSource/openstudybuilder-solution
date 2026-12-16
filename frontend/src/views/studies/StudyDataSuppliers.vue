@@ -18,6 +18,7 @@
           color="nnBaseBlue"
           class="mr-4"
           :title="$t('NNTableTooltips.edit')"
+          :disabled="editDisabled"
           @click="goToEditMode"
         >
           <v-icon>mdi-pencil-outline</v-icon>
@@ -132,18 +133,72 @@
                 { key: 'study_data_supplier_order', order: 'asc' },
               ]"
               :loading="loading"
+              :hide-default-body="showReorderMode && dataSuppliers.length > 0"
               hide-default-switches
               @filter="fetchDataSuppliers"
             >
+              <template #actions>
+                <v-btn
+                  class="ml-2"
+                  size="small"
+                  variant="outlined"
+                  color="nnBaseBlue"
+                  icon="mdi-plus"
+                  :disabled="!accessGuard.checkPermission($roles.STUDY_WRITE)"
+                  :title="$t('StudyDataSuppliers.add_action')"
+                  data-cy="add-study-data-supplier"
+                  @click="openAddDialog"
+                />
+              </template>
               <template #afterSwitches>
-                <div class="ml-4">
+                <div
+                  :title="
+                    reorderBlocked
+                      ? $t('StudyDataSuppliers.reorder_blocked')
+                      : ''
+                  "
+                  class="ml-4"
+                >
                   <v-switch
                     v-model="showReorderMode"
+                    :disabled="
+                      !accessGuard.checkPermission($roles.STUDY_WRITE) ||
+                      reorderBlocked
+                    "
                     :label="$t('StudyDataSuppliers.reorder_content')"
                     class="mr-6"
                     hide-details
                   />
                 </div>
+              </template>
+              <template #tbody>
+                <tbody v-show="showReorderMode" ref="reorderParent">
+                  <tr
+                    v-for="item in dataSuppliers"
+                    :key="item.study_data_supplier_uid"
+                  >
+                    <td v-for="col in reorderColumns" :key="col.key">
+                      <v-icon v-if="col.key === 'actions'" size="small">
+                        mdi-sort
+                      </v-icon>
+                      <template v-else-if="col.key === 'blinded'">
+                        {{
+                          item.blinded === null
+                            ? $t('_global.tbd')
+                            : item.blinded
+                              ? $t('_global.yes')
+                              : $t('_global.no')
+                        }}
+                      </template>
+                      <template v-else-if="col.key === 'start_date'">
+                        {{ formatDate(item.start_date) }}
+                      </template>
+                      <template v-else>{{
+                        reorderCellValue(item, col.key)
+                      }}</template>
+                    </td>
+                  </tr>
+                </tbody>
               </template>
               <template #[`item.study_data_supplier_type`]="{ item }">
                 {{ item.study_data_supplier_type?.term_name || '-' }}
@@ -232,7 +287,9 @@
       <v-card>
         <v-card-title>
           <span class="text-headline-medium">{{
-            $t('StudyDataSuppliers.edit_dialog_title')
+            isNew
+              ? $t('StudyDataSuppliers.add_dialog_title')
+              : $t('StudyDataSuppliers.edit_dialog_title')
           }}</span>
         </v-card-title>
         <v-card-text>
@@ -262,7 +319,7 @@
                   :required="false"
                 />
               </v-col>
-              <v-col cols="2">
+              <v-col v-if="!isNew" cols="2">
                 <v-text-field
                   v-model="formData.study_data_supplier_order"
                   :label="$t('_global.order')"
@@ -356,15 +413,20 @@
         @close="closeHistory"
       />
     </v-dialog>
+    <ConfirmDialog ref="confirm" :text-cols="6" :action-cols="5" />
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
+import ConfirmDialog from '@/components/tools/ConfirmDialog.vue'
+import { useAccessGuard } from '@/composables/accessGuard'
+import { useDragAndDrop } from '@formkit/drag-and-drop/vue'
 import { useI18n } from 'vue-i18n'
 import { useStudiesGeneralStore } from '@/stores/studies-general'
 import { useStudyDataSuppliersStore } from '@/stores/studies-data-suppliers'
+import statuses from '@/constants/statuses'
 import SelectDataSupplier from '@/components/ui/SelectDataSupplier.vue'
 import SelectDataSupplierType from '@/components/ui/SelectDataSupplierType.vue'
 import NNTable from '@/components/tools/NNTable.vue'
@@ -375,20 +437,39 @@ import study from '@/api/study'
 import filteringParameters from '@/utils/filteringParameters'
 
 const router = useRouter()
+const accessGuard = useAccessGuard()
 const { t } = useI18n()
 const notificationHub = inject('notificationHub')
+const roles = inject('roles')
 const studiesGeneralStore = useStudiesGeneralStore()
 const dataSupplierStore = useStudyDataSuppliersStore()
 
 const studyId = computed(() => studiesGeneralStore.studyId)
 const tab = ref('overview')
 const loading = ref(false)
-const dataSuppliers = ref([])
+const [reorderParent, dataSuppliers] = useDragAndDrop([], {
+  onDragend: (event) => {
+    if (event.state.initialIndex === event.state.targetIndex) return
+    const moved = event.draggedNode.data.value
+    const newOrder =
+      moved.study_data_supplier_order -
+      (event.state.initialIndex - event.state.targetIndex)
+    changeOrder(moved.study_data_supplier_uid, newOrder)
+  },
+})
 const dataSupplierTypes = ref([])
 const total = ref(0)
 const tableRef = ref(null)
 const showReorderMode = ref(false)
+const reorderBlocked = ref(false)
+const editDisabled = computed(
+  () =>
+    !accessGuard.checkPermission(roles.STUDY_WRITE) ||
+    studiesGeneralStore.selectedStudyVersion !== null ||
+    studiesGeneralStore.studyStatus === statuses.STUDY_LOCKED
+)
 const dialog = ref(false)
+const isNew = ref(false)
 const valid = ref(false)
 const form = ref(null)
 const auditDialog = ref(false)
@@ -464,6 +545,30 @@ const headers = [
   { title: t('_global.modified_by'), key: 'author_username', sortable: true },
 ]
 
+// NNTable renders visible columns in headers order, selectedColumns is in pick order
+const reorderColumns = computed(() =>
+  headers.filter((h) =>
+    tableRef.value?.selectedColumns?.some((c) => c.key === h.key)
+  )
+)
+
+function reorderCellValue(item, key) {
+  switch (key) {
+    case 'study_data_supplier_type':
+      return item.study_data_supplier_type?.term_name || '-'
+    case 'library':
+      return item.library_name || '-'
+    case 'origin_type':
+      return item.origin_type?.term_name || '-'
+    case 'origin_source':
+      return item.origin_source?.name || '-'
+    case 'study_data_supplier_order':
+      return item.study_data_supplier_order
+    default:
+      return item[key] || '-'
+  }
+}
+
 const historyHeaders = [
   { title: t('StudyDataSuppliers.history_change_type'), key: 'change_type' },
   {
@@ -534,6 +639,17 @@ const fetchDataSuppliers = async (filters, options, filtersUpdated) => {
     )
     params.studyUid = studiesGeneralStore.studyUid
 
+    // drag and drop maps row positions to the study order, which only holds
+    // for the unfiltered list sorted by order ascending
+    reorderBlocked.value =
+      Boolean(params.filters) ||
+      Boolean(
+        options?.sortBy?.some(
+          (s) => s.key !== 'study_data_supplier_order' || s.order !== 'asc'
+        )
+      )
+    if (reorderBlocked.value) showReorderMode.value = false
+
     const response = await dataSupplierStore.fetchStudyDataSuppliers(params)
     dataSuppliers.value = response.data.items || []
     total.value = response.data.total || 0
@@ -544,7 +660,27 @@ const fetchDataSuppliers = async (filters, options, filtersUpdated) => {
   }
 }
 
+const changeOrder = async (studyDataSupplierUid, newOrder) => {
+  try {
+    await dataSupplierStore.updateStudyDataSupplierOrder(
+      studiesGeneralStore.studyUid,
+      studyDataSupplierUid,
+      newOrder
+    )
+  } catch (error) {
+    console.error('Error reordering study data supplier:', error)
+  } finally {
+    tableRef.value?.filterTable()
+  }
+}
+
+const openAddDialog = () => {
+  isNew.value = true
+  dialog.value = true
+}
+
 const openEditDialog = async (item) => {
+  isNew.value = false
   try {
     // Fetch fresh data for the specific supplier
     const response = await dataSupplierStore.getStudyDataSupplier(
@@ -577,6 +713,7 @@ const openEditDialog = async (item) => {
 
 const closeDialog = () => {
   dialog.value = false
+  isNew.value = false
   formData.value = {
     study_data_supplier_uid: null,
     data_supplier_uid: null,
@@ -593,19 +730,23 @@ const handleSave = async () => {
     const payload = {
       data_supplier_uid: formData.value.data_supplier_uid,
       study_data_supplier_type_uid: formData.value.study_data_supplier_type_uid,
-      study_data_supplier_order: parseInt(
-        formData.value.study_data_supplier_order
-      ),
       blinded: formData.value.blinded,
     }
 
-    await dataSupplierStore.updateStudyDataSupplier(
-      studiesGeneralStore.studyUid,
-      formData.value.study_data_supplier_uid,
-      payload
-    )
-
-    notificationHub.add({ msg: t('StudyDataSuppliers.update_success') })
+    if (isNew.value) {
+      await dataSupplierStore.createStudyDataSupplier(
+        studiesGeneralStore.studyUid,
+        payload
+      )
+      notificationHub.add({ msg: t('StudyDataSuppliers.add_success') })
+    } else {
+      await dataSupplierStore.updateStudyDataSupplier(
+        studiesGeneralStore.studyUid,
+        formData.value.study_data_supplier_uid,
+        payload
+      )
+      notificationHub.add({ msg: t('StudyDataSuppliers.update_success') })
+    }
     closeDialog()
     await fetchDataSuppliers()
   } catch (error) {
@@ -614,8 +755,14 @@ const handleSave = async () => {
   }
 }
 
+const confirm = ref()
+
 const handleDelete = async (item) => {
-  if (!confirm(t('StudyDataSuppliers.confirm_delete', { name: item.name }))) {
+  const confirmed = await confirm.value.open(
+    t('StudyDataSuppliers.confirm_delete', { name: item.name }),
+    { type: 'warning', agreeLabel: t('StudyDataSuppliers.delete_action') }
+  )
+  if (!confirmed) {
     return
   }
 

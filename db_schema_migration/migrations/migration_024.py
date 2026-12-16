@@ -3,7 +3,7 @@
 import json
 import os
 
-import httpx
+import httpx2
 from import_sponsor_data.importers.utils.sponsor_model_schema import SponsorModelSchema
 
 from migrations.common import migrate_indexes_and_constraints
@@ -24,6 +24,57 @@ DB_CONNECTION = get_db_connection()
 MIGRATION_DESC = "schema-migration-release-2.10"
 
 SPONSOR_LIBRARY_NAME = "Sponsor"
+
+SDTM_CT_CATALOGUE_NAME = "SDTM CT"
+CRF_CT_CATALOGUE_NAME = "CRF CT"
+OSB_CT_CATALOGUE_NAME = "OSB CT"
+LIBRARY_IMPORTER_CODELIST_DEFINITION = "Created by Library Importer"
+
+# submission_value of the codelists moving from the 'SDTM CT' to the 'OSB CT' catalogue
+OSB_CT_CODELIST_SUBMISSION_VALUES = [
+    "UNITDIM",
+    "TIMELB",
+    "OBJTLEVL",
+    "ENDPLEVL",
+    "THERAREA",
+    "TPOFTRT",
+    "TIMEREF",
+    "EPOCHTP",
+    "NULLFLVR",
+    "EPOCHSTP",
+    "VISSUBLB",
+    "CRITRTP",
+    "OBJTCAT",
+    "ENDPSCAT",
+    "ENDPCAT",
+    "CRITCAT",
+    "CRITSCAT",
+    "OPERATOR",
+    "UNITSUBS",
+    "FLWCRTGRP",
+    "VISCNTMD",
+    "ARMTTP",
+    "ELEMTP",
+    "ELEMSTP",
+    "COMPDISP",
+    "DLVRDVC",
+    "LANGUAGE",
+    "ENDPSBLV",
+    "EPCHALLC",
+    "DATCOLMD",
+    "STUDYMS",
+    "CNFPURP",
+    "NCNFPURP",
+    "REGISTID",
+    "MIDSTYPE",
+    "ROLE",
+    "FTNTTP",
+    "REPEATING_VISIT_FREQUENCY",
+    "DATA_SUPPLIER_TYPE",
+    "RSNFUL",
+    "RSNFL",
+    "TPTELTM",
+]
 
 # Rendering HTML, DOCX, XLSX and JSON of the Protocol SoA of a large study takes longer than the default timeout
 SOA_SNAPSHOT_TIMEOUT_SECONDS = 600
@@ -130,6 +181,116 @@ def change_catalogue_of_datatype_codelist(db_driver, log) -> bool:
     )
     print_counters_table(summary.counters)
     return summary.counters.contains_updates
+
+
+def ensure_ct_catalogue(db_driver, log, catalogue_name: str) -> bool:
+    """
+    Create the CT catalogue in the 'Sponsor' library if it does not exist yet.
+
+    Fails before changing anything when the 'Sponsor' library does not exist.
+    """
+
+    records, _ = run_cypher_query(
+        db_driver,
+        "MATCH (cc:CTCatalogue {name: $catalogue_name}) RETURN count(cc) AS count",
+        {"catalogue_name": catalogue_name},
+    )
+    if records[0]["count"] > 0:
+        return False
+
+    log.info(
+        "Creating '%s' catalogue in '%s' library", catalogue_name, SPONSOR_LIBRARY_NAME
+    )
+    _, summary = run_cypher_query(
+        db_driver,
+        """
+        MATCH (lib:Library {name: $library_name})
+        CREATE (lib)-[:CONTAINS_CATALOGUE]->(:CTCatalogue {name: $catalogue_name})
+        """,
+        {"library_name": SPONSOR_LIBRARY_NAME, "catalogue_name": catalogue_name},
+    )
+    if not summary.counters.contains_updates:
+        raise RuntimeError(
+            f"Migration prerequisites not met, no data was changed: "
+            f"'{SPONSOR_LIBRARY_NAME}' library does not exist, "
+            f"cannot create '{catalogue_name}' catalogue"
+        )
+    print_counters_table(summary.counters)
+    return True
+
+
+def move_library_importer_codelists_to_crf_ct_catalogue(db_driver, log) -> bool:
+    """
+    Move codelists whose definition is 'Created by Library Importer' from the 'SDTM CT' catalogue
+    to the 'CRF CT' catalogue.
+
+    Creates the 'CRF CT' catalogue first when it does not exist.
+    """
+
+    created = ensure_ct_catalogue(db_driver, log, CRF_CT_CATALOGUE_NAME)
+
+    log.info(
+        "Moving codelists with definition '%s' from '%s' to '%s' catalogue",
+        LIBRARY_IMPORTER_CODELIST_DEFINITION,
+        SDTM_CT_CATALOGUE_NAME,
+        CRF_CT_CATALOGUE_NAME,
+    )
+    _, summary = run_cypher_query(
+        db_driver,
+        """
+        MATCH (cc:CTCatalogue {name: $from_catalogue_name})-[hc:HAS_CODELIST]->(ccr:CTCodelistRoot)
+              -[:HAS_ATTRIBUTES_ROOT]->(:CTCodelistAttributesRoot)-[:LATEST]->(cca:CTCodelistAttributesValue)
+        WHERE cca.definition = $definition
+        DELETE hc
+        WITH DISTINCT ccr
+        MATCH (new_cc:CTCatalogue {name: $to_catalogue_name})
+        MERGE (new_cc)-[:HAS_CODELIST]->(ccr)
+        """,
+        {
+            "from_catalogue_name": SDTM_CT_CATALOGUE_NAME,
+            "to_catalogue_name": CRF_CT_CATALOGUE_NAME,
+            "definition": LIBRARY_IMPORTER_CODELIST_DEFINITION,
+        },
+    )
+    print_counters_table(summary.counters)
+    return created or summary.counters.contains_updates
+
+
+def move_codelists_to_osb_ct_catalogue(db_driver, log) -> bool:
+    """
+    Move the codelists listed in OSB_CT_CODELIST_SUBMISSION_VALUES from the 'SDTM CT' catalogue
+    to the 'OSB CT' catalogue.
+
+    Creates the 'OSB CT' catalogue first when it does not exist.
+    """
+
+    created = ensure_ct_catalogue(db_driver, log, OSB_CT_CATALOGUE_NAME)
+
+    log.info(
+        "Moving %d codelists from '%s' to '%s' catalogue",
+        len(OSB_CT_CODELIST_SUBMISSION_VALUES),
+        SDTM_CT_CATALOGUE_NAME,
+        OSB_CT_CATALOGUE_NAME,
+    )
+    _, summary = run_cypher_query(
+        db_driver,
+        """
+        MATCH (cc:CTCatalogue {name: $from_catalogue_name})-[hc:HAS_CODELIST]->(ccr:CTCodelistRoot)
+              -[:HAS_ATTRIBUTES_ROOT]->(:CTCodelistAttributesRoot)-[:LATEST]->(cca:CTCodelistAttributesValue)
+        WHERE cca.submission_value IN $submission_values
+        DELETE hc
+        WITH DISTINCT ccr
+        MATCH (new_cc:CTCatalogue {name: $to_catalogue_name})
+        MERGE (new_cc)-[:HAS_CODELIST]->(ccr)
+        """,
+        {
+            "from_catalogue_name": SDTM_CT_CATALOGUE_NAME,
+            "to_catalogue_name": OSB_CT_CATALOGUE_NAME,
+            "submission_values": OSB_CT_CODELIST_SUBMISSION_VALUES,
+        },
+    )
+    print_counters_table(summary.counters)
+    return created or summary.counters.contains_updates
 
 
 def move_codelist_properties_to_name_value(db_driver, log) -> bool:
@@ -1575,6 +1736,31 @@ def rename_activity_item_class_display_name_to_label(db_driver, log) -> bool:
     return summary.counters.contains_updates
 
 
+def add_collected_and_derived_flags_to_has_item_class(db_driver, log) -> bool:
+    """
+    Add the `is_for_collected` (default true) and `is_for_derived` (default false)
+    properties to every HAS_ITEM_CLASS relationship between ActivityInstanceClassRoot
+    and ActivityItemClassRoot nodes.
+
+    An existing value is never overwritten.
+    """
+    log.info(
+        "Adding is_for_collected and is_for_derived to HAS_ITEM_CLASS relationships"
+    )
+    _, summary = run_cypher_query(
+        db_driver,
+        """
+            MATCH (:ActivityInstanceClassRoot)-[r:HAS_ITEM_CLASS]->(:ActivityItemClassRoot)
+        WHERE r.is_for_collected IS NULL OR r.is_for_derived IS NULL
+        SET r.is_for_collected = coalesce(r.is_for_collected, true),
+            r.is_for_derived = coalesce(r.is_for_derived, false)
+        """,
+    )
+    print_counters_table(summary.counters)
+
+    return summary.counters.contains_updates
+
+
 def convert_non_string_short_visit_labels(db_driver, log) -> bool:
     """
     Convert non-string `short_visit_label` values of Non and Unscheduled StudyVisit nodes to "V"-prefixed strings.
@@ -1651,7 +1837,7 @@ def _save_soa_snapshots_of_layout(db_driver, log, layout: str) -> int:
                 params={"study_value_version": version, "layout": layout},
                 timeout=SOA_SNAPSHOT_TIMEOUT_SECONDS,
             )
-        except (AssertionError, httpx.HTTPError) as exc:
+        except (AssertionError, httpx2.HTTPError) as exc:
             log.error(
                 "Failed to save %s SoA snapshot of study %s version %s: %s",
                 layout,
@@ -1700,6 +1886,26 @@ def remove_legacy_protocol_soa_cell_relationships(db_driver, log) -> bool:
     return summary.counters.contains_updates
 
 
+def backfill_study_cohort_type(db_driver, log) -> bool:
+    """Set missing cohort types from the design classes of their study versions."""
+    log.info("Backfilling StudyCohort.cohort_type from StudyDesignClass.value")
+
+    _, summary = run_cypher_query(
+        db_driver,
+        """
+        MATCH (cohort:StudyCohort)
+        WHERE cohort.cohort_type IS NULL AND (:StudyValue)-[:HAS_STUDY_COHORT]->(cohort)
+        SET cohort.cohort_type = CASE WHEN EXISTS {
+            MATCH (cohort)<-[:HAS_STUDY_COHORT]-(:StudyValue)-[:HAS_STUDY_DESIGN_CLASS]->
+            (:StudyDesignClass {value: 'Study with cohorts, branches and subpopulations'})
+        } THEN 'STUDY_BRANCHING' ELSE 'GENERAL' END
+        """,
+    )
+    print_counters_table(summary.counters)
+
+    return summary.counters.contains_updates
+
+
 def main():
     logger.info("Running migration on DB '%s'", os.environ["DATABASE_NAME"])
 
@@ -1713,6 +1919,8 @@ def main():
         ### Release specific migrations
         uppercase_project_numbers(DB_DRIVER, logger)
         change_catalogue_of_datatype_codelist(DB_DRIVER, logger)
+        move_library_importer_codelists_to_crf_ct_catalogue(DB_DRIVER, logger)
+        move_codelists_to_osb_ct_catalogue(DB_DRIVER, logger)
         migrate_feature_flags_to_root_value(DB_DRIVER, logger)
         link_sponsor_model_values_to_library(DB_DRIVER, logger)
         link_dataset_variable_to_data_model_catalogue(DB_DRIVER, logger)
@@ -1770,6 +1978,12 @@ def main():
         ### Remove legacy SoA snapshot relationships
         ### (MUST run AFTER save_soa_snapshots_of_locked_and_released_study_versions)
         remove_legacy_protocol_soa_cell_relationships(DB_DRIVER, logger)
+
+        ### Add is_for_collected / is_for_derived to HAS_ITEM_CLASS relationships
+        add_collected_and_derived_flags_to_has_item_class(DB_DRIVER, logger)
+
+        ### Backfill StudyCohort.cohort_type from StudyDesignClass
+        backfill_study_cohort_type(DB_DRIVER, logger)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,8 @@ from clinical_mdr_api.services.controlled_terminologies.ct_codelist import (
 )
 from clinical_mdr_api.services.controlled_terminologies.ct_term import CTTermService
 from clinical_mdr_api.tests.integration.utils.utils import (
+    OSB_CT_CATALOGUE_NAME,
+    OSB_CT_CODELIST_SUBMVALS,
     SPONSOR_LIBRARY_NAME,
     TestUtils,
 )
@@ -758,7 +760,7 @@ version: "1.0"
 } AS final_properties
 // Create codelist
 MERGE (cdisc:Library {name:"CDISC", is_editable: True})
-MERGE (catalogue:CTCatalogue {name:"SDTM CT"})
+MERGE (catalogue:CTCatalogue {name:"OSB CT"})
 MERGE (cdisc)-[:CONTAINS_CATALOGUE]->(catalogue)
 MERGE (cdisc)-[:CONTAINS_CODELIST]->(codelist_root:CTCodelistRoot {uid:"CTCodelist_000111"})
 MERGE (catalogue)-[:HAS_CODELIST]-(codelist_root)
@@ -845,7 +847,7 @@ value:3.21})
 MERGE (numeric_value_root2)-[numeric_value_final2:LATEST_FINAL]-(numeric_value_value2)
 MERGE (numeric_value_root2)-[numeric_value_hv2:HAS_VERSION]-(numeric_value_value2)
 SET numeric_value_hv2 = final_properties
-MERGE (cc:CTCatalogue {name: "SDTM CT"})
+MERGE (cc:CTCatalogue {name: "OSB CT"})
 MERGE (cc)-[:HAS_CODELIST]->(cr:CTCodelistRoot {uid:"CTCodelistRoot_000001"})-[:HAS_NAME_ROOT]
 ->(codelist_ver_root:CTCodelistNameRoot)-[:LATEST_FINAL]->(codelist_ver_value:CTCodelistNameValue {name:"codelist_name"})
 MERGE (cr)-[:HAS_ATTRIBUTES_ROOT]->(codelist_attr_root:CTCodelistAttributesRoot)-[:LATEST_FINAL]->(codelist_attr_value:CTCodelistAttributesValue {
@@ -1755,6 +1757,10 @@ SET final1hv = old_props
 // Create a catalogue named "SDTM CT"
 MERGE (catalogue_sdtm:CTCatalogue {name:"SDTM CT"})
 ON CREATE SET catalogue_sdtm.uid = "CTCatalogue_123456"
+
+// Create a catalogue named "OSB CT", holding the unit dimension and unit subset codelists
+MERGE (catalogue_osb:CTCatalogue {name:"OSB CT"})
+ON CREATE SET catalogue_osb.uid = "CTCatalogue_654321"
 
 // Create a second codelist "deleted_codelist_uid", that will be deleted
 MERGE (catalogue)-[:HAS_CODELIST]->(codelist_to_delete:CTCodelistRoot {uid:"deleted_codelist_uid"})-[:HAS_ATTRIBUTES_ROOT]->
@@ -3203,10 +3209,6 @@ set ld.start_date = datetime()
 set ld.author_id = "unknown-user"
 """
 
-REMOVE_TRIGGERS = """
-CALL apoc.trigger.removeAll();
-"""
-
 CREATE_BASE_TEMPLATE_PARAMETER_TREE = f"""
         // activity
         MERGE (activity:TemplateParameter {{name: "Activity"}})
@@ -3303,6 +3305,11 @@ def get_codelist_with_term_cypher(
     term_uid: str = "term_root_final",
     codelist_submval: str = "cl_submission_value1",
 ) -> str:
+    catalogue_name = (
+        OSB_CT_CATALOGUE_NAME
+        if codelist_submval in OSB_CT_CODELIST_SUBMVALS
+        else "SDTM CT"
+    )
     return f"""
 WITH {{
   change_description: "Approved version",
@@ -3319,7 +3326,7 @@ MERGE (clr)-[:HAS_NAME_ROOT]->(cnr:CTCodelistNameRoot)-[:LATEST]->
     (cnv:TemplateParameter:CTCodelistNameValue {{name: "{codelist_name}"}})
 MERGE (clr)-[:HAS_ATTRIBUTES_ROOT]->(car:CTCodelistAttributesRoot)-[:LATEST]->
     (cav:TemplateParameter:CTCodelistAttributesValue {{submission_value: "{codelist_submval}"}})
-MERGE (cc:CTCatalogue {{name: "SDTM CT"}})
+MERGE (cc:CTCatalogue {{name: "{catalogue_name}"}})
 MERGE (cc)-[:HAS_CODELIST]->(clr)
 MERGE (cnr)-[cl_lf:LATEST_FINAL]->(cnv)
 MERGE (cnr)-[cl_hv:HAS_VERSION]->(cnv)
@@ -3725,7 +3732,7 @@ def create_reason_for_lock_unlock_terms() -> dict[str, Any]:
         submission_value="RSNFL",
         extensible=True,
         approve=True,
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
     )
     result["reason_for_lock_cl"] = reason_for_lock_cl
     reason_for_lock_terms = []
@@ -3742,7 +3749,7 @@ def create_reason_for_lock_unlock_terms() -> dict[str, Any]:
         submission_value="RSNFUL",
         extensible=True,
         approve=True,
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
     )
     result["reason_for_unlock_cl"] = reason_for_unlock_cl
     reason_for_unlock_terms = []
@@ -3812,6 +3819,10 @@ def inject_base_data(
     )
     TestUtils.create_ct_catalogue(
         library=settings.cdisc_library_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
+    )
+    TestUtils.create_ct_catalogue(
+        library=settings.cdisc_library_name,
         catalogue_name=settings.adam_ct_catalogue_name,
     )
     TestUtils.create_ct_catalogue(
@@ -3825,7 +3836,7 @@ def inject_base_data(
             submission_value=settings.unit_subset_cl_submval,
             extensible=True,
             approve=True,
-            catalogue_name=settings.sdtm_ct_catalogue_name,
+            catalogue_name=settings.osb_ct_catalogue_name,
         )
         test_data["unit_subset_codelist"] = unit_subset_codelist
         unit_subset_term = TestUtils.create_ct_term(
@@ -3843,7 +3854,7 @@ def inject_base_data(
             submission_value=settings.unit_dimension_cl_submval,
             extensible=True,
             approve=True,
-            catalogue_name=settings.sdtm_ct_catalogue_name,
+            catalogue_name=settings.osb_ct_catalogue_name,
         )
         test_data["unit_dimension_codelist"] = unit_dimension_codelist
         unit_dimension_term = TestUtils.create_ct_term(
@@ -3860,7 +3871,7 @@ def inject_base_data(
             submission_value=settings.study_arm_type_cl_submval,
             extensible=True,
             approve=True,
-            catalogue_name=settings.sdtm_ct_catalogue_name,
+            catalogue_name=settings.osb_ct_catalogue_name,
         )
         test_data["arm_type_codelist"] = arm_type_codelist
 
@@ -3970,7 +3981,7 @@ def fix_study_preferred_time_unit(study_uid):
                 extensible=True,
                 approve=True,
                 submission_value="UNITSUBS",
-                catalogue_name="SDTM CT",
+                catalogue_name="OSB CT",
             )
 
         if (

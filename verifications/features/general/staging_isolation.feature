@@ -1,4 +1,4 @@
-@REQ_ID:1370753
+@REQ_ID:novo-osb-urs-preservation-traceability-gxp-process
 Feature: CDISC staging isolation
     @impact:data_schema
     Scenario: Every CDISC staging node must carry the CDISCStaging marker label

@@ -180,7 +180,7 @@ class ActivityGroupRepository(ConceptGenericRepository[ActivityGroupAR]):
         WITH DISTINCT group_root, group_value,
             head([(library)-[:CONTAINS_CONCEPT]->(group_root) | library.name]) AS group_library_name,
             [(group_root)-[versions:HAS_VERSION]->(:ActivityGroupValue) | versions.version] as all_versions,
-            apoc.coll.toSet([(group_value)<-[:HAS_SELECTED_GROUP]-(activity_grouping:ActivityGrouping)-[:HAS_SELECTED_SUBGROUP]->(sgv:ActivitySubGroupValue)
+            coll.distinct([(group_value)<-[:HAS_SELECTED_GROUP]-(activity_grouping:ActivityGrouping)-[:HAS_SELECTED_SUBGROUP]->(sgv:ActivitySubGroupValue)
                 | {
                     uid: head([(sgr:ActivitySubGroupRoot)-[:HAS_VERSION]->(sgv) | sgr.uid]),
                     name: sgv.name,
@@ -188,7 +188,7 @@ class ActivityGroupRepository(ConceptGenericRepository[ActivityGroupAR]):
                     status: head([(sgr:ActivitySubGroupRoot)-[hv:HAS_VERSION]->(sgv) | hv.status]),
                     version: head([(sgr:ActivitySubGroupRoot)-[hv:HAS_VERSION]->(sgv) | hv.version])
                 }]) AS linked_subgroups,
-            apoc.coll.toSet(
+            coll.distinct(
                 [(group_value)<-[:HAS_SELECTED_GROUP]-
                 (activity_grouping:ActivityGrouping)<-[:HAS_GROUPING]-(activity_value:ActivityValue)<-[:HAS_VERSION]-
                 (activity_root:ActivityRoot)

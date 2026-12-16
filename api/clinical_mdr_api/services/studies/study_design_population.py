@@ -4,15 +4,29 @@ from typing import Any
 
 from neomodel import db
 
+from clinical_mdr_api.domain_repositories._utils.helpers import (
+    acquire_write_lock_study_value,
+)
 from clinical_mdr_api.domains.study_selections.study_design_population import (
     StudyDesignPopulationHistoryVO,
+    StudyDesignPopulationType,
     StudyDesignPopulationVO,
 )
+from clinical_mdr_api.domains.versioned_object_aggregate import LibraryItemStatus
+from clinical_mdr_api.models.controlled_terminologies.ct_term import SimpleTermModel
+from clinical_mdr_api.models.generic_models import (
+    SimpleNameModel,
+)
 from clinical_mdr_api.models.study_selections.study_design_population import (
+    StudyCohortDataResponseValueConflict,
     StudyDesignPopulation,
+    StudyDesignPopulationCriteria,
     StudyDesignPopulationInput,
     StudyDesignPopulationPatchInput,
     StudyDesignPopulationVersion,
+)
+from clinical_mdr_api.models.study_selections.study_selection import (
+    StudySelectionCohortEditInput,
 )
 from clinical_mdr_api.models.utils import GenericFilteringReturn
 from clinical_mdr_api.repositories._utils import FilterOperator
@@ -24,11 +38,18 @@ from clinical_mdr_api.services._utils import (
     fill_missing_values_in_base_model_from_reference_base_model,
     service_level_generic_filtering,
 )
+from clinical_mdr_api.services.studies.study_cohort_selection import (
+    StudyCohortSelectionService,
+)
+from clinical_mdr_api.services.studies.study_criteria_selection import (
+    StudyCriteriaSelectionService,
+)
 from clinical_mdr_api.services.user_info import (
     UserInfoService,
 )
 from common import exceptions
 from common.auth.user import user
+from common.config import settings
 from common.utils import convert_to_datetime
 
 
@@ -64,6 +85,111 @@ class StudyDesignPopulationService:
             study_uid,
         )
 
+    def _validate_activity_instance_class(
+        self, activity_instance_uid: str | None
+    ) -> None:
+        if not activity_instance_uid:
+            return
+        activity_instance_ar = self._repos.activity_instance_repository.find_by_uid_2(
+            activity_instance_uid, status=LibraryItemStatus.FINAL
+        )
+        exceptions.NotFoundException.raise_if(
+            activity_instance_ar is None,
+            msg=f"Final Activity Instance with UID '{activity_instance_uid}' doesn't exist.",
+        )
+        exceptions.ValidationException.raise_if(
+            activity_instance_ar.concept_vo.activity_instance_attributes.activity_instance_class_name
+            != settings.categoric_findings_class_name,
+            msg=f"Study Design Population can only be linked to an Activity "
+            f"Instance of class '{settings.categoric_findings_class_name}'.",
+        )
+
+    def _find_cohorts_losing_data_response_value(
+        self,
+        study_uid: str,
+        population_uid: str,
+        activity_instance_uid: str | None,
+    ) -> list[dict[str, str]]:
+        """Linked cohorts whose Data Response Value the given instance does not offer."""
+        repo = self._repos.study_design_population_repository
+        cohorts = repo.find_cohort_data_response_values(
+            study_uid=study_uid, population_uid=population_uid
+        )
+        if not cohorts:
+            return []
+        allowed_term_uids = {
+            term["term_uid"]
+            for term in self._repos.study_activity_instance_repository.find_data_response_values_by_activity_instance(
+                activity_instance_uid
+            )
+        }
+        return [
+            cohort for cohort in cohorts if cohort["term_uid"] not in allowed_term_uids
+        ]
+
+    def get_data_response_value_conflicts(
+        self,
+        study_uid: str,
+        population_uid: str,
+        activity_instance_uid: str | None,
+    ) -> list[StudyCohortDataResponseValueConflict]:
+        self.check_if_study_exists(study_uid=study_uid)
+        try:
+            exceptions.NotFoundException.raise_if(
+                self._repos.study_design_population_repository.find_by_uid(
+                    study_uid=study_uid, population_uid=population_uid
+                )
+                is None,
+                "Study Design Population",
+                population_uid,
+            )
+            return [
+                StudyCohortDataResponseValueConflict(
+                    cohort_uid=cohort["cohort_uid"],
+                    cohort_name=cohort["cohort_name"],
+                    data_response_value_name=cohort["term_name"],
+                )
+                for cohort in self._find_cohorts_losing_data_response_value(
+                    study_uid, population_uid, activity_instance_uid
+                )
+            ]
+        finally:
+            self._repos.close()
+
+    def _clear_cohort_data_response_values(
+        self, study_uid: str, cohorts: list[dict[str, str]]
+    ) -> None:
+        cohort_service = StudyCohortSelectionService()
+        for cohort in cohorts:
+            cohort_service.patch_selection(
+                study_uid=study_uid,
+                study_selection_uid=cohort["cohort_uid"],
+                selection_update_input=StudySelectionCohortEditInput(
+                    data_response_value_uid=None
+                ),
+                allow_outdated_population=True,
+            )
+
+    def get_data_response_values(
+        self, study_uid: str, population_uid: str
+    ) -> list[SimpleTermModel]:
+        self.check_if_study_exists(study_uid=study_uid)
+        try:
+            population = self._repos.study_design_population_repository.find_by_uid(
+                study_uid=study_uid, population_uid=population_uid
+            )
+            exceptions.NotFoundException.raise_if(
+                population is None, "Study Design Population", population_uid
+            )
+            return [
+                SimpleTermModel(**term)
+                for term in self._repos.study_activity_instance_repository.find_data_response_values_by_activity_instance(
+                    population.activity_instance_uid
+                )
+            ]
+        finally:
+            self._repos.close()
+
     @staticmethod
     def _vo_to_response_model(vo: StudyDesignPopulationVO) -> StudyDesignPopulation:
         kwargs: dict[str, Any] = {
@@ -72,6 +198,18 @@ class StudyDesignPopulationService:
             "name": vo.name,
             "definition": vo.definition,
             "notes": vo.notes,
+            "population_type": vo.population_type,
+            "study_cohorts": vo.study_cohorts,
+            "inclusion_criteria": [],
+            "exclusion_criteria": [],
+            "activity_instance": (
+                SimpleNameModel(
+                    uid=vo.activity_instance_uid, name=vo.activity_instance_name
+                )
+                if vo.activity_instance_uid
+                else None
+            ),
+            "is_activity_instance_updated": vo.activity_instance_updated,
             "order": vo.order,
         }
         if vo.start_date:
@@ -104,6 +242,41 @@ class StudyDesignPopulationService:
             "change_type": vo.change_type,
         }
 
+    @staticmethod
+    def _add_criteria(
+        populations: list[StudyDesignPopulation],
+        study_uid: str,
+        study_value_version: str | None,
+    ) -> None:
+        """Fill the inclusion/exclusion criteria linked to each population."""
+        by_uid = {population.uid: population for population in populations}
+        criteria = StudyCriteriaSelectionService().get_all_selection(
+            study_uid=study_uid,
+            no_brackets=True,
+            study_value_version=study_value_version,
+        )
+        for study_criteria in criteria.items:
+            type_name = (
+                study_criteria.criteria_type.term_name.lower()
+                if study_criteria.criteria_type
+                and study_criteria.criteria_type.term_name
+                else ""
+            )
+            source = study_criteria.criteria or study_criteria.template
+            entry = StudyDesignPopulationCriteria(
+                study_criteria_uid=study_criteria.study_criteria_uid,
+                order=study_criteria.order,
+                name_plain=source.name_plain if source else None,
+            )
+            for population_uid in set(study_criteria.study_design_population_uids):
+                population = by_uid.get(population_uid)
+                if population is None:
+                    continue
+                if "inclusion" in type_name:
+                    population.inclusion_criteria.append(entry)
+                elif "exclusion" in type_name:
+                    population.exclusion_criteria.append(entry)
+
     def get_all_study_design_populations(
         self,
         study_uid: str,
@@ -127,6 +300,7 @@ class StudyDesignPopulationService:
             items: list[StudyDesignPopulation] = [
                 self._vo_to_response_model(vo) for vo in rows
             ]
+            self._add_criteria(items, study_uid, study_value_version)
 
             return service_level_generic_filtering(
                 items=items,
@@ -160,7 +334,9 @@ class StudyDesignPopulationService:
                     "StudyDesignPopulation", population_uid
                 )
 
-            return self._vo_to_response_model(population)
+            response = self._vo_to_response_model(population)
+            self._add_criteria([response], study_uid, study_value_version)
+            return response
         finally:
             repos.close()
 
@@ -227,12 +403,18 @@ class StudyDesignPopulationService:
                 study_uid=study_uid,
             )
 
+            self._validate_activity_instance_class(
+                population_input.activity_instance_uid
+            )
+
             new_population = StudyDesignPopulationVO(
                 study_uid=study_uid,
                 group_id=population_input.group_id,
                 name=population_input.name,
                 definition=population_input.definition,
                 notes=population_input.notes,
+                population_type=population_input.population_type,
+                activity_instance_uid=population_input.activity_instance_uid,
                 order=len(existing_rows) + 1,
                 author_id=self.author,
             )
@@ -251,11 +433,15 @@ class StudyDesignPopulationService:
         study_uid: str,
         population_uid: str,
         population_input: StudyDesignPopulationPatchInput,
+        clear_data_response_values: bool = False,
     ) -> StudyDesignPopulation:
         self.check_if_study_exists(study_uid=study_uid)
 
         repos = self._repos
         try:
+            # Serialises with cohort and criteria changes that validate against
+            # this population
+            acquire_write_lock_study_value(uid=study_uid)
             current_population = repos.study_design_population_repository.find_by_uid(
                 study_uid=study_uid,
                 population_uid=population_uid,
@@ -269,12 +455,86 @@ class StudyDesignPopulationService:
                 base_model_with_missing_values=population_input,
                 reference_base_model=self._vo_to_response_model(current_population),
             )
+            # The response nests the activity instance, so an omitted uid is not
+            # filled in from the reference model
+            if "activity_instance_uid" not in population_input.model_fields_set:
+                population_input.activity_instance_uid = (
+                    current_population.activity_instance_uid
+                )
+
+            exceptions.ValidationException.raise_if(
+                current_population.activity_instance_updated
+                and any(
+                    getattr(population_input, field)
+                    != getattr(current_population, field)
+                    for field in (
+                        "group_id",
+                        "name",
+                        "definition",
+                        "notes",
+                        "population_type",
+                        "activity_instance_uid",
+                    )
+                ),
+                msg="A newer version of the Activity Instance is available. Update "
+                "the Design Population to it before editing.",
+            )
+            self._validate_activity_instance_class(
+                population_input.activity_instance_uid
+            )
+
+            new_population_type = (
+                population_input.population_type or current_population.population_type
+            )
+            exceptions.ValidationException.raise_if(
+                new_population_type != StudyDesignPopulationType.STUDY_BRANCHING
+                and current_population.study_cohorts,
+                msg="A Design Population linked to Study Cohorts must remain "
+                "of type STUDY_BRANCHING.",
+            )
+            if new_population_type != StudyDesignPopulationType.GENERAL:
+                linked_criteria_uids = (
+                    repos.study_design_population_repository.find_linked_criteria_uids(
+                        study_uid=study_uid, population_uid=population_uid
+                    )
+                )
+                exceptions.ValidationException.raise_if(
+                    linked_criteria_uids,
+                    msg="A Design Population linked to Study Criteria must remain "
+                    f"of type GENERAL; linked criteria: {linked_criteria_uids}.",
+                )
+
+            # Accepting a newer instance version removes the values it no longer
+            # offers without asking for confirmation
+            accepting_new_version = current_population.activity_instance_updated
+            if (
+                population_input.activity_instance_uid
+                != current_population.activity_instance_uid
+                or accepting_new_version
+            ):
+                cohorts_losing_value = self._find_cohorts_losing_data_response_value(
+                    study_uid=study_uid,
+                    population_uid=population_uid,
+                    activity_instance_uid=population_input.activity_instance_uid,
+                )
+                exceptions.ValidationException.raise_if(
+                    cohorts_losing_value
+                    and not clear_data_response_values
+                    and not accepting_new_version,
+                    msg="Changing the Activity Instance removes the Data "
+                    "Response Value of the linked Study Cohorts "
+                    f"{', '.join(c['cohort_name'] + ' (' + str(c['term_name']) + ')' for c in cohorts_losing_value)}. "
+                    "Confirm by setting clear_data_response_values to true.",
+                )
+                self._clear_cohort_data_response_values(study_uid, cohorts_losing_value)
 
             current_population.edit_core_properties(
                 group_id=population_input.group_id,
                 name=population_input.name,
                 definition=population_input.definition,
                 notes=population_input.notes,
+                population_type=new_population_type,
+                activity_instance_uid=population_input.activity_instance_uid,
             )
             current_population.author_id = self.author
 
@@ -363,6 +623,20 @@ class StudyDesignPopulationService:
             if current_population is None:
                 raise exceptions.NotFoundException(
                     "StudyDesignPopulation", population_uid
+                )
+
+            # Unlinking also drops the Data Response Value, which only has
+            # meaning through the population
+            cohort_service = StudyCohortSelectionService()
+            for cohort in current_population.study_cohorts:
+                if not cohort["uid"]:
+                    continue
+                cohort_service.patch_selection(
+                    study_uid=study_uid,
+                    study_selection_uid=cohort["uid"],
+                    selection_update_input=StudySelectionCohortEditInput(
+                        design_population_uid=None, data_response_value_uid=None
+                    ),
                 )
 
             deleted_order = current_population.order

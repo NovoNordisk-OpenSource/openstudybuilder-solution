@@ -61,6 +61,60 @@ $ docker ps
 ```
 You will get a docker table of running container
 
+---
+## Running Neo4j on the host instead of Docker
+
+Neo4j is a Java application and can also run directly on the host, on macOS, Linux or
+WSL, with no Docker needed at all. That is simpler where running Docker is a hassle, such
+as WSL, and faster on macOS, where Docker runs containers in a Linux VM.
+
+```sh
+$ ./create_neo4j_native.sh
+```
+
+The script downloads the latest Neo4j Enterprise release (checksum verified) into
+`neo4j_native/<version>/`, points `neo4j_native/current` at it, writes the same settings
+that `create_neo4j_local.sh` passes to the container, and starts Neo4j. Re-running it
+reconfigures and restarts, and picks up a newer release when there is one. It needs `jq`
+and a JDK supported by that release: `JAVA_HOME` or `java` on `PATH` is used, and on
+macOS a Homebrew JDK (`brew install openjdk@25`) is found as well.
+
+It uses the same `data/`, `import_files/` and `db_backups/` directories as the container,
+so both setups work on the same databases. They must never run at the same time; the
+script refuses to start while something listens on the Bolt port. A newer release
+migrates the store when it opens it, so after using the native install, update the image
+(`docker pull neo4j:enterprise`) before going back to the container.
+
+Stop and start it with `./neo4j_native.sh stop` and `./neo4j_native.sh start`
+(`./neo4j_native.sh status` shows whether it runs). The wrapper locates the JDK and passes
+its arguments to `neo4j`. Logs are in `neo4j_native/current/logs/`.
+
+Measured on one Apple Silicon Mac against the Docker setup (Colima, virtiofs), with the
+same data: a trivial query round trip takes about 0.3 ms instead of 0.75 ms, and
+`neo4j-admin` dump and load are 3 to 10 times faster. Small write transactions are
+slower (about 4.3 ms instead of 2.65 ms per commit), because on macOS the JVM forces
+each commit to the physical disk (`F_FULLFSYNC`) while the VM does not. Neither Neo4j nor
+the JVM has a setting to turn that off.
+
+## Neo4j MCP server for AI assistants
+
+The repository ships a root-level `.mcp.json` that registers the official
+[`mcp-neo4j-cypher`](https://github.com/neo4j-contrib/mcp-neo4j) MCP server
+(read-only), so MCP-aware tools (Claude Code, Copilot CLI, ...) can inspect the graph schema and run
+read Cypher queries against your local database. It needs [`uv`](https://docs.astral.sh/uv/) (for `uvx`).
+
+No setup is needed: `_tools/neo4j_mcp.py` (started by `.mcp.json`) reads `NEO4J_DSN` from your
+existing `api/.env` (or the environment) and derives URI, user, password and database from it.
+The database name is the DSN path (default `neo4j`); `NEO4J_DATABASE` is ignored.
+
+To check what will be used without starting the server (the password is shown only as set/empty):
+
+```sh
+python3 _tools/neo4j_mcp.py --dry-run
+```
+
+The server runs with `NEO4J_READ_ONLY=true`; do not disable it against shared databases.
+
 ## Reading container logs
 The standard output from the container can be read with the logs command:
 ```sh
@@ -197,6 +251,11 @@ The full order, including this database initialisation step, is in the
 ---
 
 # Exporting a database backup
+
+The backup and dump scripts below take the container name as their first argument.
+For the host install made by `create_neo4j_native.sh`, pass `native` instead, e.g.
+`./export_db_backup.sh native neo4j`. The files are read from and written to `./db_backups/`
+in both cases.
 
 The script `export_db_backup.sh` can be used to back the contents of a database.
 

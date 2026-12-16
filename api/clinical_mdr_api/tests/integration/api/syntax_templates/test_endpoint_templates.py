@@ -951,6 +951,34 @@ def test_remove_endpoint_template_indexings(api_client):
         assert res[key] is not None
 
 
+@pytest.mark.parametrize(
+    "field, response_key",
+    [
+        ("indication_uids", "indications"),
+        ("category_uids", "categories"),
+        ("sub_category_uids", "sub_categories"),
+    ],
+)
+def test_patch_endpoint_template_indexings_unknown_uid(api_client, field, response_key):
+    url = f"{URL}/{endpoint_templates[1].uid}/indexings"
+    known = {
+        "indication_uids": [dictionary_term_indication.term_uid],
+        "category_uids": [ct_term_category.term_uid],
+        "sub_category_uids": [ct_term_subcategory.term_uid],
+    }
+    assert_response_status_code(api_client.patch(url, json=known), 200)
+
+    response = api_client.patch(
+        url, json={field: [*known[field], "UnknownTerm_000001"]}
+    )
+
+    assert_response_status_code(response, 404)
+    assert "UnknownTerm_000001" in response.json()["message"]
+    # The lookup fails before the existing links are disconnected.
+    res = api_client.get(f"{URL}/{endpoint_templates[1].uid}").json()
+    assert [term["term_uid"] for term in res[response_key]] == known[field]
+
+
 def test_delete_endpoint_template(api_client):
     response = api_client.delete(f"{URL}/{endpoint_templates[2].uid}")
     log.info("Deleted Endpoint Template: %s", endpoint_templates[2].uid)

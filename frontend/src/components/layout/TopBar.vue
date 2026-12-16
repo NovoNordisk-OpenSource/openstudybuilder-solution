@@ -27,7 +27,9 @@
         variant="text"
       >
         <v-icon class="mr-1" :icon="app.icon" />
-        {{ app.name }}
+        {{
+          $te(`_sections.${app.name}`) ? $t(`_sections.${app.name}`) : app.name
+        }}
       </v-btn>
       <v-btn
         v-if="isAuthenticated"

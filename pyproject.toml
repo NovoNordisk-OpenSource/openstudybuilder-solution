@@ -1,0 +1,33 @@
+[project]
+name = "osb-root"
+version = "0.0.0"
+description = "Task runner for the OpenStudyBuilder monorepo; run `uv run poe` to list tasks"
+requires-python = ">=3.14"
+dependencies = []
+
+[dependency-groups]
+dev = ["poethepoet>=0.30"]
+
+[tool.uv]
+package = false
+
+[tool.poe.tasks.install]
+help = "Install api (uv) and frontend (npm) dependencies"
+sequence = [
+  { cmd = "uv sync --group dev", cwd = "api" },
+  { cmd = "npm install", cwd = "frontend" },
+]
+
+[tool.poe.tasks.api]
+help = "Run any api poe task: uv run poe api <task> [args]  (e.g. api dev --port 8001)"
+cmd = "uv run --quiet poe"
+cwd = "api"
+
+[tool.poe.tasks.fe]
+help = "Run any frontend npm script: uv run poe fe <script> [-- args]  (e.g. fe test:smoke)"
+cmd = "npm run"
+cwd = "frontend"
+
+[tool.poe.tasks.dev]
+help = "Run api and frontend dev servers together: dev [--api-port N] [--fe-port N]"
+cmd = "python _tools/dev.py"

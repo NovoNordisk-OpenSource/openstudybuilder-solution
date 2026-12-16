@@ -1,7 +1,8 @@
 <template>
   <NNTable
+    ref="table"
     table-id="library-terms-table"
-    :headers="headers"
+    :headers="tableHeaders"
     :items="terms"
     :items-length="total"
     item-value="term_uid"
@@ -11,6 +12,11 @@
       'codelists.codelist_name': [$t('_global.none')],
       'codelists.codelist_submission_value': [$t('_global.none')],
     }"
+    advanced-search
+    :search-key="null"
+    :search-fields="defaultSearchLabels"
+    :table-schema="tableSchema"
+    allow-semantic-search
     :export-config="{
       dataUrlParams: exportUrlParams,
       objectLabel: 'Terms',
@@ -32,6 +38,14 @@
         @click.stop="showCreationForm = true"
       />
     </template>
+    <template #[`item.score`]="{ item }">
+      <SimilarityScore :score="item.score" />
+    </template>
+    <template #[`item.attributes.synonyms`]="{ item }">
+      <div v-for="synonym in item.attributes.synonyms" :key="synonym">
+        &#9679; {{ synonym }}
+      </div>
+    </template>
     <template #[`item.name.status`]="{ item }">
       <StatusChip :status="item.name.status" />
     </template>
@@ -51,10 +65,25 @@
       <div v-html="submissionValuesDisplay(item)" />
     </template>
     <template #[`item.codelists.codelist_name`]="{ item }">
-      <div v-html="codelistNamesDisplay(item)" />
+      <div v-for="cl in item.codelists" :key="cl.codelist_uid">
+        &#9679; {{ cl.codelist_name }}
+      </div>
     </template>
     <template #[`item.codelists.codelist_submission_value`]="{ item }">
-      <div v-html="codelistSubmvalsDisplay(item)" />
+      <div class="d-flex flex-column align-start ga-1 my-1">
+        <v-chip
+          v-for="cl in item.codelists"
+          :key="cl.codelist_uid"
+          :to="codelistTermsRoute(cl)"
+          size="small"
+          color="nnBaseBlue"
+          variant="outlined"
+          class="text-wrap h-auto py-1"
+          data-cy="codelist-submission-value-link"
+        >
+          {{ cl.codelist_submission_value }}
+        </v-chip>
+      </div>
     </template>
   </NNTable>
   <v-dialog
@@ -86,11 +115,13 @@ import { useRouter } from 'vue-router'
 import controlledTerminology from '@/api/controlledTerminology'
 import termsApi from '@/api/controlledTerminology/terms'
 import ActionsMenu from '@/components/tools/ActionsMenu.vue'
+import SimilarityScore from '@/components/library/SimilarityScore.vue'
 import HistoryTable from '@/components/tools/HistoryTable.vue'
 import NNTable from '@/components/tools/NNTable.vue'
 import StatusChip from '@/components/tools/StatusChip.vue'
 import filteringParameters from '@/utils/filteringParameters'
 import { useAccessGuard } from '@/composables/accessGuard'
+import { useTableSchema } from '@/composables/tableSchema'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -158,6 +189,11 @@ const headers = [
     title: t('CtCatalogueTable.nci_pref_name'),
     key: 'attributes.nci_preferred_name',
   },
+  {
+    title: t('TermsView.synonyms'),
+    key: 'attributes.synonyms',
+    sortable: false,
+  },
   { title: t('_global.definition'), key: 'attributes.definition' },
   {
     title: t('CodelistTermsView.attr_status'),
@@ -168,6 +204,35 @@ const headers = [
     key: 'attributes.start_date',
   },
 ]
+// Which fields can be searched and filtered is declared by the API
+const { schema: tableSchema } = useTableSchema(() => termsApi.getTableSchema())
+const table = ref()
+// Shown in the search hint until the schema is loaded
+const defaultSearchLabels = [
+  'name.sponsor_preferred_name',
+  'attributes.nci_preferred_name',
+  'attributes.synonyms',
+].map((key) => headers.find((header) => header.key === key).title)
+// The ranked search types return the same items as the standard listing plus a
+// score, ordered best first. Only the similarity of a semantic search (0 to 1)
+// means something to a user, so it is the only one displayed.
+const RANKED_SEARCH_MODES = ['semantic', 'fulltext']
+const semanticResultsShown = ref(false)
+const semanticHeaders = [
+  {
+    title: t('CodelistTable.similarity'),
+    key: 'score',
+    sortable: false,
+    icon: 'mdi-creation',
+    help: t('CodelistTable.similarity_help'),
+    noMenu: true,
+  },
+  ...headers,
+]
+const tableHeaders = computed(() =>
+  semanticResultsShown.value ? semanticHeaders : headers
+)
+
 const historyItems = ref([])
 const historyHeaders = ref([])
 let historyType = ''
@@ -208,19 +273,11 @@ function submissionValuesDisplay(item) {
   })
   return display
 }
-function codelistNamesDisplay(item) {
-  let display = ''
-  item.codelists.forEach((element) => {
-    display += '&#9679; ' + element.codelist_name + '</br>'
-  })
-  return display
-}
-function codelistSubmvalsDisplay(item) {
-  let display = ''
-  item.codelists.forEach((element) => {
-    display += '&#9679; ' + element.codelist_submission_value + '</br>'
-  })
-  return display
+function codelistTermsRoute(codelist) {
+  return {
+    name: 'CodelistTerms',
+    params: { catalogue_name: 'All', codelist_id: codelist.codelist_uid },
+  }
 }
 
 function fetchTerms(filters, options, filtersUpdated) {
@@ -244,20 +301,37 @@ function fetchTerms(filters, options, filtersUpdated) {
   if (props.package) {
     params.package = props.package.name
   }
-
-  termsApi.getAll(params).then((resp) => {
-    terms.value = resp.data.items
-    total.value = resp.data.total
-    // Sponsor terms do not have a concept id.
-    // Show the term uid for these.
-    for (const term of terms.value) {
-      if (term.concept_id === null) {
-        term._concept_id = term.term_uid
-      } else {
-        term._concept_id = term.concept_id
-      }
+  const searchTerm = (options?.search ?? table.value?.search ?? '').trim()
+  if (searchTerm) {
+    params.search = searchTerm
+    params.search_mode = table.value?.searchMode
+    if (table.value?.searchFieldsParam) {
+      params.search_fields = table.value.searchFieldsParam
     }
-  })
+  }
+
+  termsApi
+    .getAll(params)
+    .then((resp) => {
+      semanticResultsShown.value = params.search_mode === 'semantic'
+      terms.value = resp.data.items
+      total.value = resp.data.total
+      // Sponsor terms do not have a concept id.
+      // Show the term uid for these.
+      for (const term of terms.value) {
+        if (term.concept_id === null) {
+          term._concept_id = term.term_uid
+        } else {
+          term._concept_id = term.concept_id
+        }
+      }
+    })
+    .catch(() => {
+      if (RANKED_SEARCH_MODES.includes(params.search_mode)) {
+        terms.value = []
+        total.value = 0
+      }
+    })
 }
 function removeTerm(term) {
   controlledTerminology

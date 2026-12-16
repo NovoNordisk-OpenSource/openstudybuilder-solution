@@ -277,7 +277,7 @@ def get_submission_value_conflicts(
              collect({catalogue: cat.name, submission_value: t.submissionValue}) AS entries
         WITH codelist_cid, term_cid, entries,
              [entry IN entries | entry.submission_value] AS values
-        WHERE size(apoc.coll.toSet(values)) > 1
+        WHERE size(coll.distinct(values)) > 1
            OR any(v IN values WHERE v STARTS WITH '"' AND v ENDS WITH '"')
         RETURN codelist_cid, term_cid, entries
         ORDER BY codelist_cid, term_cid

@@ -38,9 +38,9 @@ export default defineConfig({
               items: [
                 { text: 'Manage Studies', link: '/guides/userguide/studies/manage_studies' },
                 { text: 'Study Properties', link: '/guides/userguide/studies/study_properties' },
-                { text: 'Study Structure (Structural Study Design)', link: '/guides/userguide/studies/guide_study_structure' },
+                { text: 'Study Structure - Structural Study Design', link: '/guides/userguide/studies/guide_study_structure' },
+                { text: 'Study Structure - Study Visits', link: '/guides/userguide/studies/guide_visits' },
                 { text: 'Study Population', link: '/guides/userguide/studies/study_population' },
-                { text: 'Study Visits', link: '/guides/userguide/studies/guide_visits' },
                 { text: 'Protocol SoA Milestones', link: '/guides/userguide/studies/protocol_SoA_Milestone_row' },
                 { text: 'Study Activities', link: '/guides/userguide/studies/userguide_activities' },
                 { text: 'Study Data Specifications', link: '/guides/userguide/studies/data_specifications' }

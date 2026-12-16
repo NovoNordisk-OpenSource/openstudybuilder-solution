@@ -1,4 +1,4 @@
-@REQ_ID:xxx
+@REQ_ID:novo-osb-urs-overview-study-design-structure
 
 Feature: Manage and maintain Study Structure Overview Pages in OpenStudyBuilder API
 

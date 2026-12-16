@@ -23,13 +23,14 @@ from clinical_mdr_api.domains.controlled_terminologies.ct_term_name import (
     CTTermNameVO,
     CTTermVO,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemMetadataVO,
     LibraryItemStatus,
     LibraryVO,
 )
-from clinical_mdr_api.models.controlled_terminologies.ct_codelist_attributes import (
-    CTCodelistAttributes,
+from clinical_mdr_api.models.controlled_terminologies.ct_codelist import (
+    CTCodelistListItem,
 )
 from clinical_mdr_api.models.controlled_terminologies.ct_codelist_name import (
     CTCodelistName,
@@ -42,8 +43,8 @@ from clinical_mdr_api.models.controlled_terminologies.ct_term_name import (
     CTTermName,
     CTTermNameSimple,
 )
+from clinical_mdr_api.models.table_schema import searchable_string_keys
 from clinical_mdr_api.models.utils import BaseModel
-from clinical_mdr_api.services.user_info import UserInfoService
 from common.config import settings
 from common.exceptions import ValidationException
 from common.utils import (
@@ -60,6 +61,9 @@ term_root_level_properties = [
     "codelist_uid",
     "library_name",
 ]
+# Searchable fields of the listing of terms holding a list of strings, not a string.
+# Must match the list fields declared searchable in the models of the listing.
+TERM_LIST_SEARCH_FIELDS = ["attributes.synonyms"]
 codelist_root_level_properties = ["catalogue_name", "codelist_uid", "library_name"]
 
 
@@ -257,6 +261,7 @@ def create_term_attributes_aggregate_instances_from_cypher_result(
             definition=term_dict.get(f"value_node{specific_suffix}").get("definition"),
             catalogue_names=term_dict["catalogue_names"],
             algorithm=term_dict.get(f"value_node{specific_suffix}").get("algorithm"),
+            synonyms=term_dict.get(f"value_node{specific_suffix}").get("synonyms"),
         ),
         library=(
             LibraryVO.from_input_values_2(
@@ -350,6 +355,7 @@ def format_term_filter_sort_keys(key: str, prefix: str | None = None) -> str:
         "notes",
         "short_code",
         "algorithm",
+        "synonyms",
     ]:
         parsed_key = key.replace("sponsor_preferred_", "")
         return (
@@ -437,11 +443,46 @@ def list_term_wildcard_properties(
     return list(set(property_list))
 
 
+def create_codelist_root_match_clause(
+    codelist_uid: str | None = None,
+    codelist_submission_value: str | None = None,
+    codelist_name: str | None = None,
+) -> tuple[str, dict[str, str]]:
+    """
+    Matches the root of a codelist, identified by its uid, or else its submission value, or else its name.
+    The match is named `codelist_root`.
+
+    :return: The MATCH clause, and its parameters
+    """
+    if codelist_uid:
+        return (
+            "MATCH (codelist_root:CTCodelistRoot {uid: $codelist_uid})",
+            {"codelist_uid": codelist_uid},
+        )
+    if codelist_submission_value:
+        return (
+            """
+            MATCH (codelist_root:CTCodelistRoot)-[:HAS_ATTRIBUTES_ROOT]->
+            (:CTCodelistAttributesRoot)-[:LATEST]->(:CTCodelistAttributesValue {submission_value: $codelist_submission_value})
+            """,
+            {"codelist_submission_value": codelist_submission_value},
+        )
+    return (
+        """
+        MATCH (codelist_root:CTCodelistRoot)-[:HAS_NAME_ROOT]->
+        (:CTCodelistNameRoot)-[:LATEST]->(:CTCodelistNameValue {name: $codelist_name})
+        """,
+        {"codelist_name": codelist_name or ""},
+    )
+
+
 def create_codelist_filter_statement(
     catalogue_name: str | None = None,
     library_name: str | None = None,
     package: str | None = None,
     is_sponsor: bool = False,
+    codelist_uids: list[str] | None = None,
+    only_response_codelists: bool = False,
 ) -> tuple[str, dict[Any, Any]]:
     """
     Method creates filter string from demanded filter option.
@@ -449,10 +490,20 @@ def create_codelist_filter_statement(
     :param catalogue_name:
     :param library:
     :param package:
+    :param codelist_uids: If provided, only the codelists with these uids are matched
+    :param only_response_codelists: If True, only the codelists that are valid for items
+        (response codelists, linked by HAS_VALID_CODELIST_FOR_ITEMS) are matched
     :return str:
     """
     filter_parameters = []
-    filter_query_parameters = {}
+    filter_query_parameters: dict[str, Any] = {}
+    if codelist_uids is not None:
+        filter_parameters.append("codelist_root.uid IN $codelist_uids")
+        filter_query_parameters["codelist_uids"] = codelist_uids
+    if only_response_codelists:
+        filter_parameters.append(
+            "EXISTS { MATCH (codelist_root)<-[:HAS_VALID_CODELIST_FOR_ITEMS]-() }"
+        )
     if catalogue_name:
         filter_by_catalogue = """
         $catalogue_name IN [(catalogue)-[:HAS_CODELIST]->(codelist_root) | catalogue.name]"""
@@ -708,14 +759,17 @@ def list_codelist_wildcard_properties(
     Returns a list of properties on which to apply wildcard filtering, formatted as defined in the database and/or Cypher query
     :param is_aggregated: bool.
     :param target_model: Used to define a specific target model, ie name or attributes.
-        is_aggregated & undefined target_model = Root aggregated object
+        is_aggregated & undefined target_model = Root aggregated object, for which the properties are the
+        fields that the table schema of the codelists listing declares searchable
     :return: List of strings, representing property names
     """
     property_list = []
     # Root level, aggregated object
     if is_aggregated and not target_model:
-        property_list += list_codelist_wildcard_properties(True, CTCodelistName)
-        property_list += list_codelist_wildcard_properties(True, CTCodelistAttributes)
+        property_list += [
+            format_codelist_filter_sort_keys(key)
+            for key in searchable_string_keys(CTCodelistListItem)
+        ]
     elif target_model is not None:
         property_list += _parse_target_model_items_codelist(
             is_aggregated, target_model, transform=transform

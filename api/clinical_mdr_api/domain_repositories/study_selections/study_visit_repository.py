@@ -574,7 +574,7 @@ class StudyVisitRepository:
             WITH 
                 study_root.uid AS study_uid,
                 study_value.study_id_prefix AS study_id_prefix,
-                study_value.study_number + COALESCE(nullif('-' + study_value.subpart_id, '-'), '') AS study_number,
+                s"{study_value.study_number}{COALESCE(nullif('-' + study_value.subpart_id, '-'), '')}" AS study_number,
                 study_action,
                 study_visit,
                 study_epoch {.*, study_epoch_uid: study_epoch.uid, term: CASE WHEN epoch_term IS NULL THEN null ELSE epoch_term END} AS epoch,
@@ -623,13 +623,13 @@ class StudyVisitRepository:
                 CASE
                     WHEN group.visit_group.group_format = "range" 
                         THEN {
-                                group_name: head(group.consecutive_visits).vis.short_visit_label + "-" + last(group.consecutive_visits).vis.short_visit_label, 
+                                group_name: s"{head(group.consecutive_visits).vis.short_visit_label}-{last(group.consecutive_visits).vis.short_visit_label}", 
                                 uid: group.visit_group.uid, 
                                 group_format:'range'
                             }
                     WHEN group.visit_group.group_format = "list" 
                         THEN {
-                                group_name: apoc.text.join([visit in group.consecutive_visits | visit.vis.short_visit_label], ','), 
+                                group_name: string.join([visit in group.consecutive_visits | visit.vis.short_visit_label], ','), 
                                 uid: group.visit_group.uid, 
                                 group_format: 'list'
                             }
@@ -764,8 +764,8 @@ class StudyVisitRepository:
                     end_rule: study_visit.end_rule,
                     status: study_visit.status,
                     consecutive_visit_group: CASE group.visit_group.group_format
-                        WHEN "range" THEN head(group.consecutive_visits).vis.short_visit_label + "-" + last(group.consecutive_visits).vis.short_visit_label
-                        WHEN "list" THEN apoc.text.join([visit in group.consecutive_visits | visit.vis.short_visit_label], ',')
+                        WHEN "range" THEN s"{head(group.consecutive_visits).vis.short_visit_label}-{last(group.consecutive_visits).vis.short_visit_label}"
+                        WHEN "list" THEN string.join([visit in group.consecutive_visits | visit.vis.short_visit_label], ',')
                         ELSE null END,
                     consecutive_visit_group_uid: group.visit_group.uid,
                     visit_short_name: coalesce(study_visit.short_visit_label, ""),
@@ -1045,7 +1045,7 @@ class StudyVisitRepository:
             CTCodelistAttributesRepository().get_or_create_selected_term(
                 visit_type,
                 codelist_submission_value=settings.study_visit_type_cl_submval,
-                catalogue_name=settings.sdtm_ct_catalogue_name,
+                catalogue_name=settings.osb_ct_catalogue_name,
             )
         )
         new_visit.has_visit_type.connect(selected_visit_type_node)
@@ -1055,7 +1055,7 @@ class StudyVisitRepository:
             CTCodelistAttributesRepository().get_or_create_selected_term(
                 visit_contact_mode,
                 codelist_submission_value=settings.study_visit_contact_mode_cl_submval,
-                catalogue_name=settings.sdtm_ct_catalogue_name,
+                catalogue_name=settings.osb_ct_catalogue_name,
             )
         )
         new_visit.has_visit_contact_mode.connect(selected_contact_mode_node)
@@ -1065,7 +1065,7 @@ class StudyVisitRepository:
             selected_repeating_frequency_node = CTCodelistAttributesRepository().get_or_create_selected_term(
                 repeating_frequency,
                 codelist_submission_value=settings.repeating_visit_frequency_cl_submval,
-                catalogue_name=settings.sdtm_ct_catalogue_name,
+                catalogue_name=settings.osb_ct_catalogue_name,
             )
             new_visit.has_repeating_frequency.connect(selected_repeating_frequency_node)
 
@@ -1109,7 +1109,7 @@ class StudyVisitRepository:
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     epoch_allocation,
                     codelist_submission_value=settings.epoch_allocation_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             new_visit.has_epoch_allocation.connect(selected_epoch_allocation_node)

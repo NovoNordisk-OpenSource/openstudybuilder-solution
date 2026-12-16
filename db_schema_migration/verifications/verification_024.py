@@ -18,6 +18,17 @@ def migration():
     """
 
 
+@pytest.fixture(scope="module")
+def converted_visit_ids():
+    """
+    Without a snapshot from before the migration, the converted SPECIAL_VISIT nodes are recognised from the data.
+    Converted Early discontinuation visits can't be told apart from the ones created through the API, so the checks
+    of the SPECIAL_VISIT conversion that only concern them, or that the recognition itself relies on,
+    are run by the migration tests only.
+    """
+    return test_migration_024.find_former_special_visit_ids()
+
+
 def test_indexes_and_constraints():
     test_migration_024.test_indexes_and_constraints(migration)
 
@@ -28,6 +39,16 @@ def test_uppercase_project_numbers():
 
 def test_change_catalogue_of_datatype_codelist():
     test_migration_024.test_change_catalogue_of_datatype_codelist(migration)
+
+
+def test_crf_ct_catalogue_exists():
+    test_migration_024.test_crf_ct_catalogue_exists(migration)
+
+
+def test_move_library_importer_codelists_to_crf_ct_catalogue():
+    test_migration_024.test_move_library_importer_codelists_to_crf_ct_catalogue(
+        migration
+    )
 
 
 def test_codelist_name_values_have_properties():
@@ -82,40 +103,38 @@ def test_no_special_visit_nodes_remain():
     test_migration_024.test_no_special_visit_nodes_remain(migration)
 
 
-def test_suffix_matches_short_visit_label():
-    test_migration_024.test_suffix_matches_short_visit_label(migration)
+def test_suffix_matches_short_visit_label(converted_visit_ids):
+    test_migration_024.test_suffix_matches_short_visit_label(converted_visit_ids)
 
 
-def test_non_ed_suffix_letters():
-    test_migration_024.test_non_ed_suffix_letters(migration)
+def test_non_ed_suffix_letters(converted_visit_ids):
+    test_migration_024.test_non_ed_suffix_letters(converted_visit_ids)
 
 
-def test_suffix_visits_keep_visit_sublabel_reference():
-    test_migration_024.test_suffix_visits_keep_visit_sublabel_reference(migration)
+def test_non_ed_suffix_visits_have_expected_time_value(converted_visit_ids):
+    test_migration_024.test_non_ed_suffix_visits_have_expected_time_value(
+        converted_visit_ids
+    )
 
 
-def test_ed_suffix_visits_have_no_expected_time_value():
-    test_migration_024.test_ed_suffix_visits_have_no_expected_time_value(migration)
+def test_all_suffix_visits_have_timepoint(converted_visit_ids):
+    test_migration_024.test_all_suffix_visits_have_timepoint(converted_visit_ids)
 
 
-def test_non_ed_suffix_visits_have_expected_time_value():
-    test_migration_024.test_non_ed_suffix_visits_have_expected_time_value(migration)
+def test_suffix_visit_timepoints_are_zero_global_anchor(converted_visit_ids):
+    test_migration_024.test_suffix_visit_timepoints_are_zero_global_anchor(
+        converted_visit_ids
+    )
 
 
-def test_all_suffix_visits_have_timepoint():
-    test_migration_024.test_all_suffix_visits_have_timepoint(migration)
+def test_suffix_visits_have_no_study_day_nodes(converted_visit_ids):
+    test_migration_024.test_suffix_visits_have_no_study_day_nodes(converted_visit_ids)
 
 
-def test_suffix_visit_timepoints_are_zero_global_anchor():
-    test_migration_024.test_suffix_visit_timepoints_are_zero_global_anchor(migration)
-
-
-def test_suffix_visits_have_no_study_day_nodes():
-    test_migration_024.test_suffix_visits_have_no_study_day_nodes(migration)
-
-
-def test_suffix_visits_have_no_study_duration_days_nodes():
-    test_migration_024.test_suffix_visits_have_no_study_duration_days_nodes(migration)
+def test_suffix_visits_have_no_study_duration_days_nodes(converted_visit_ids):
+    test_migration_024.test_suffix_visits_have_no_study_duration_days_nodes(
+        converted_visit_ids
+    )
 
 
 def test_all_current_visits_have_visit_order():
@@ -182,3 +201,11 @@ def test_soa_snapshots_are_returned_by_flowchart_endpoints():
 
 def test_remove_legacy_protocol_soa_cell_relationships():
     test_migration_024.test_remove_legacy_protocol_soa_cell_relationships(migration)
+
+
+def test_add_collected_and_derived_flags_to_has_item_class():
+    test_migration_024.test_add_collected_and_derived_flags_to_has_item_class(migration)
+
+
+def test_linked_cohorts_have_a_type():
+    test_migration_024.test_linked_cohorts_have_a_type(migration)

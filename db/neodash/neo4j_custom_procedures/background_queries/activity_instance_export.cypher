@@ -60,14 +60,14 @@ WITH
   ACTIVITY_ITEM_CLASS_NAME,
   ACTIVITY_ITEM_TYPE,
   codelist,
-  apoc.text.join(collect(DISTINCT term), '|') AS terms,
+  string.join(collect(DISTINCT term), '|') AS terms,
   IS_ADAM_PARAM_SPECIFIC
 RETURN
   ACTIVITY_INSTANCE_NAME,
   ACTIVITY_ITEM_CLASS_NAME,
   ACTIVITY_ITEM_TYPE,
   CASE codelist
-    WHEN codelist THEN apoc.text.join([codelist, terms], ':')
+    WHEN codelist THEN string.join([codelist, terms], ':')
     ELSE ""
   END AS ACTIVITY_ITEM_VALUE,
   IS_ADAM_PARAM_SPECIFIC

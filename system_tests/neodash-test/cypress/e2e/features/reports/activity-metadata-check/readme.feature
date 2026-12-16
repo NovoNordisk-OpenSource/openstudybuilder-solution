@@ -1,4 +1,4 @@
-@REQ_ID:1070686
+@REQ_ID:novo-osb-urs-concept-definitions
 @neodash_tests
 Feature: Activity Metadata Check - Readme
 
@@ -16,3 +16,6 @@ Feature: Activity Metadata Check - Readme
             | List of Missing Mandatory Items for Instances |
             | Grouping Check                                |
             | Missing Grouping                              |
+        And The panel 'Guide' displays 'Introduction'
+        And The panel 'Guide' displays 'What this report tool is'
+        And The panel 'Guide' displays 'Search Functions'

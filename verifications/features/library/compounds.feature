@@ -1,4 +1,4 @@
-@REQ_ID:1370753 @REQ_ID:1070683
+@REQ_ID:novo-osb-urs-preservation-traceability-gxp-process @REQ_ID:novo-osb-urs-concept-definitions
 Feature: Library of Compounds, Medicinal and Pharmaceutical Products
 
     @impact:data_schema

@@ -1,4 +1,4 @@
-@REQ_ID:1898007
+@REQ_ID:novo-osb-urs-study-data-specification
 Feature: Studies - Define Study - Study Data Specifications - Operational SoA
 
     As a system user,

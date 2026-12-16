@@ -380,7 +380,7 @@ class StudySelectionObjectiveRepository:
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     ct_term_root,
                     codelist_submission_value=settings.study_objective_level_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             study_objective_selection_node.has_objective_level.connect(

@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import UTC, date, datetime
 from enum import Enum, StrEnum
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -1540,6 +1540,86 @@ class PapillonsSoA(PapillonsStudyMetaDataBase):
         )
 
 
+class PapillonsTrialSummaryRow(BaseModel):
+    """One SDTM TS (Trial Summary) row, with its TSSEQ."""
+
+    STUDYID: Annotated[str, Field(description="Study identifier")]
+    DOMAIN: Annotated[
+        str, Field(description="Two-character abbreviation for the domain (TS)")
+    ]
+    TSSEQ: Annotated[
+        int,
+        Field(
+            description="Sequence number of the row within its TSPARMCD, starting at 1"
+        ),
+    ]
+    TSPARMCD: Annotated[
+        str | None,
+        Field(
+            description="Trial Summary Parameter Short Name, e.g. AGEMIN",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    TSPARM: Annotated[
+        str | None,
+        Field(
+            description="Trial Summary Parameter, e.g. Planned Minimum Age of Subjects",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    TSVAL: Annotated[
+        str | None,
+        Field(
+            description="Value of TSPARM; empty when TSVALNF is populated",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    TSVALNF: Annotated[
+        str | None,
+        Field(
+            description="Null flavor for the value of TSPARM, populated only when TSVAL is empty",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    TSVALCD: Annotated[
+        str | None,
+        Field(
+            description="Code of the term in TSVAL, e.g. C49488",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    TSVCDREF: Annotated[
+        str | None,
+        Field(
+            description="Name of the reference terminology of TSVALCD, e.g. CDISC, ISO 8601",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    TSVCDVER: Annotated[
+        str | None,
+        Field(
+            description="Version of the reference terminology, if applicable",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+    @classmethod
+    def from_input(cls, val: dict[str, Any], tsseq: int):
+        """Builds a row from a TS query result row and its TSSEQ."""
+        return cls(
+            STUDYID=val["STUDYID"],
+            DOMAIN=val["DOMAIN"],
+            TSSEQ=tsseq,
+            TSPARMCD=val["TSPARMCD"],
+            TSPARM=val["TSPARM"],
+            TSVAL=None if val["TSVAL"] is None else str(val["TSVAL"]),
+            TSVALNF=val["TSVALNF"],
+            TSVALCD=val["TSVALCD"],
+            TSVCDREF=val["TSVCDREF"],
+            TSVCDVER=val["TSVCDVER"],
+        )
+
+
 class PapillonsNsvXmlDataTypeMapping(BaseModel):
     semtcdt_term: Annotated[
         str,
@@ -2295,20 +2375,51 @@ class StudyTypeListingModel(BaseModel):
     ] = None
 
 
+class DictionaryTermWithCodelist(BaseModel):
+    """Dictionary term (e.g. SNOMED) with its dictionary codelist, for Papillons study-metadata.
+
+    Dictionary terms come from an external coding system and are not versioned
+    against a CT package, so there are no CT conflict fields.
+    """
+
+    term_uid: str = ""
+    name: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    dictionary_id: Annotated[
+        str | None,
+        Field(
+            description="Identifier in the external coding system, e.g. the SNOMED code.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    codelist_uid: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
+        None
+    )
+    codelist_name: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    library_name: Annotated[
+        str | None,
+        Field(
+            description="Dictionary library the term belongs to, e.g. SNOMED.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+
 class StudyPopulationListingModel(BaseModel):
     """Study population for study metadata listing."""
 
-    therapy_area: list[CTTermWithCodelistAndConflictFlag] = Field(default_factory=list)
+    therapy_area: list[DictionaryTermWithCodelist] = Field(default_factory=list)
     therapy_area_nf: Annotated[
         CTTermWithCodelistAndConflictFlag | None,
         Field(json_schema_extra={"nullable": True}),
     ] = None
-    indication: list[CTTermWithCodelistAndConflictFlag] = Field(default_factory=list)
+    indication: list[DictionaryTermWithCodelist] = Field(default_factory=list)
     indication_nf: Annotated[
         CTTermWithCodelistAndConflictFlag | None,
         Field(json_schema_extra={"nullable": True}),
     ] = None
-    diag_grp: list[CTTermWithCodelistAndConflictFlag] = Field(default_factory=list)
+    diag_grp: list[DictionaryTermWithCodelist] = Field(default_factory=list)
     diag_grp_nf: Annotated[
         CTTermWithCodelistAndConflictFlag | None,
         Field(json_schema_extra={"nullable": True}),
@@ -2516,6 +2627,17 @@ class StudyArmListingModel(StudySelectionListingModel):
     ] = None
 
 
+class StudyMeddraVersionListingModel(BaseModel):
+    """MedDRA version selected in a study, for study metadata listing."""
+
+    uid: str = ""
+    order: int = 0
+    description: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
+        None
+    )
+    term: DictionaryTermWithCodelist
+
+
 class StudyAuxiliaryDeviceListingModel(BaseModel):
     """Study auxiliary device for study metadata listing."""
 
@@ -2544,6 +2666,173 @@ class StudyCohortListingModel(StudySelectionListingModel):
 
     arm_uid: list[str] = Field(default_factory=list)
     branch_uid: list[str] = Field(default_factory=list)
+
+
+class StudySubgroupLevelListingModel(BaseModel):
+    """Study subgroup level, nested in its subgroup factor listing item."""
+
+    uid: str = ""
+    order: int = 0
+    name: str = ""
+    short_name: str = ""
+    code: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    desc: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    data_response_value: Annotated[
+        CTTermWithCodelistAndConflictFlag | None,
+        Field(
+            description="Term selected as data response value, resolved at the study CT package date",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+
+class StudySubgroupFactorListingModel(BaseModel):
+    """Study subgroup factor for study metadata listing."""
+
+    uid: str = ""
+    order: int = 0
+    name: str = ""
+    short_name: str = ""
+    code: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    desc: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    activity_instance: Annotated[
+        StudyActivityInstance.ActivityInstance | None,
+        Field(
+            description="Library activity instance measuring the factor",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    subgroup_levels: list[StudySubgroupLevelListingModel] = Field(
+        default_factory=list,
+        description="Subgroup levels of the factor, ordered by level order",
+    )
+
+
+class StudyDesignPopulationCohortListingModel(BaseModel):
+    """Study cohort, nested in the design population listing item it is linked to."""
+
+    uid: str = ""
+    order: int = 0
+    name: str = ""
+    short_name: str = ""
+    code: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    no_subject: Annotated[int | None, Field(json_schema_extra={"nullable": True})] = (
+        None
+    )
+    desc: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    data_response_value: Annotated[
+        CTTermWithCodelistAndConflictFlag | None,
+        Field(
+            description="Term selected as data response value, resolved at the study CT package date",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+
+class StudyDesignPopulationListingModel(BaseModel):
+    """Study design population for study metadata listing."""
+
+    uid: str = ""
+    order: int = 0
+    group_id: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    name: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    definition: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
+        None
+    )
+    notes: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    population_type: Annotated[
+        str,
+        Field(description="Population type, either GENERAL or STUDY_BRANCHING"),
+    ] = "GENERAL"
+    activity_instance: Annotated[
+        StudyActivityInstance.ActivityInstance | None,
+        Field(
+            description="Library activity instance linked to the population",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    cohorts: list[StudyDesignPopulationCohortListingModel] = Field(
+        default_factory=list,
+        description="Study cohorts linked to the population, ordered by cohort order",
+    )
+
+
+class StudyCompoundListingModel(BaseModel):
+    """Study compound for study metadata listing."""
+
+    uid: str = ""
+    order: int = 0
+    compound_uid: Annotated[str, Field(description="Library compound uid")] = ""
+    compound_name: Annotated[str, Field(description="Library compound name")] = ""
+    type_of_treatment: Annotated[
+        CTTermWithCodelistAndConflictFlag | None,
+        Field(json_schema_extra={"nullable": True}),
+    ] = None
+    dosage_forms: list[CTTermWithCodelistAndConflictFlag] = Field(
+        default_factory=list,
+        description="Dosage forms of the pharmaceutical products of the compound",
+    )
+    other_information: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+
+
+class StudyCompoundDosingListingModel(BaseModel):
+    """Study compound dosing for study metadata listing.
+
+    Dose and dose frequency are each either a library value or study level free
+    text, never both; the side that is not used is null.
+    """
+
+    uid: str = ""
+    order: Annotated[
+        int,
+        Field(description="Dose order, numbered across all the study's dosings"),
+    ] = 0
+    study_compound_uid: Annotated[
+        str, Field(description="Study compound uid, joins to compounds[].uid")
+    ] = ""
+    element_uid: Annotated[
+        str, Field(description="Study element uid, joins to elements[].uid")
+    ] = ""
+    dose_value: Annotated[float | None, Field(json_schema_extra={"nullable": True})] = (
+        None
+    )
+    dose_unit_uid: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    dose_unit_name: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    free_text_dose_value: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    dose_frequency: Annotated[
+        CTTermWithCodelistAndConflictFlag | None,
+        Field(json_schema_extra={"nullable": True}),
+    ] = None
+    free_text_dose_frequency: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    dose_collection_activity_instance_uid: Annotated[
+        str | None,
+        Field(
+            description="Library activity instance uid of the dose collection "
+            "study activity instance",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    dose_collection_activity_instance_name: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    dose_collection_topic_cd: Annotated[
+        str | None,
+        Field(
+            description="Topic code of the dose collection activity instance, "
+            "as in GET /papillons/soa",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
 
 
 class StudyEpochListingModel(BaseModel):
@@ -2770,3 +3059,125 @@ class StudyMetadataListingModel(BaseModel):
         list[StudyAuxiliaryDeviceListingModel] | None,
         Field(json_schema_extra={"nullable": True}),
     ] = None
+    meddra_version: Annotated[
+        StudyMeddraVersionListingModel | None,
+        Field(json_schema_extra={"nullable": True}),
+    ] = None
+    compounds: Annotated[
+        list[StudyCompoundListingModel] | None,
+        Field(json_schema_extra={"nullable": True}),
+    ] = None
+    compound_dosings: Annotated[
+        list[StudyCompoundDosingListingModel] | None,
+        Field(json_schema_extra={"nullable": True}),
+    ] = None
+    subgroup_factors: Annotated[
+        list[StudySubgroupFactorListingModel] | None,
+        Field(json_schema_extra={"nullable": True}),
+    ] = None
+    design_populations: Annotated[
+        list[StudyDesignPopulationListingModel] | None,
+        Field(json_schema_extra={"nullable": True}),
+    ] = None
+
+
+class SortByCTPackage(Enum):
+    NAME = "name"
+    EFFECTIVE_DATE = "effective_date"
+    CATALOGUE_NAME = "catalogue_name"
+
+
+class CTCatalogue(BaseModel):
+    name: Annotated[str, Field(description="CT Catalogue Name")]
+    library_name: Annotated[
+        str | None,
+        Field(
+            description="Name of the Library that contains the CT Catalogue",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+    @classmethod
+    def from_input(cls, val: dict[str, Any]):
+        return cls(name=val["name"], library_name=val.get("library_name"))
+
+
+class CTPackage(BaseModel):
+    uid: Annotated[str, Field(description="CT Package UID")]
+    catalogue_name: Annotated[str, Field(description="CT Catalogue Name")]
+    name: Annotated[str, Field(description="CT Package Name")]
+    label: Annotated[
+        str | None,
+        Field(description="CT Package Label", json_schema_extra={"nullable": True}),
+    ] = None
+    description: Annotated[
+        str | None,
+        Field(
+            description="CT Package Description", json_schema_extra={"nullable": True}
+        ),
+    ] = None
+    href: Annotated[
+        str | None,
+        Field(description="CT Package Href", json_schema_extra={"nullable": True}),
+    ] = None
+    registration_status: Annotated[
+        str | None,
+        Field(
+            description="CT Package Registration Status",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    source: Annotated[
+        str | None,
+        Field(description="CT Package Source", json_schema_extra={"nullable": True}),
+    ] = None
+    extends_package: Annotated[
+        str | None,
+        Field(
+            description="UID of the CT Package that this sponsor CT Package extends",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    import_date: Annotated[datetime, Field(description="CT Package Import Date")]
+    effective_date: Annotated[date, Field(description="CT Package Effective Date")]
+    author_username: Annotated[
+        str | None,
+        Field(
+            description="Username of the CT Package Author",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+    @field_validator("import_date", mode="before")
+    @staticmethod
+    def convert_import_date(value: neo4j.time.DateTime | datetime) -> datetime:
+        if isinstance(value, neo4j.time.DateTime):
+            value = value.to_native()
+        # Older imports stored the import date without a time zone; it is UTC.
+        if isinstance(value, datetime) and value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value
+
+    @field_validator("effective_date", mode="before")
+    @staticmethod
+    def convert_effective_date(value: neo4j.time.Date | date) -> date:
+        if isinstance(value, neo4j.time.Date):
+            return value.to_native()
+        return value
+
+    @classmethod
+    def from_input(cls, val: dict[str, Any]):
+        return cls(
+            uid=val["uid"],
+            catalogue_name=val["catalogue_name"],
+            name=val["name"],
+            label=val.get("label"),
+            description=val.get("description"),
+            href=val.get("href"),
+            registration_status=val.get("registration_status"),
+            source=val.get("source"),
+            extends_package=val.get("extends_package"),
+            import_date=val["import_date"],
+            effective_date=val["effective_date"],
+            author_username=val.get("author_username"),
+        )

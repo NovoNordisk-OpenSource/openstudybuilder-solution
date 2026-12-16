@@ -1,4 +1,4 @@
-@REQ_ID:3459562
+@REQ_ID:novo-osb-urs-study-data-supplier
 Feature: Study - Manage Study - Study Data Suppliers
     As a user, I want to manage the data suppliers in the Study
 

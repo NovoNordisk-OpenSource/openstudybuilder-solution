@@ -301,6 +301,625 @@ function parseFilters(params) {
   }
 }
 
+// Mirrors the table schema of the codelists listing declared by the API models.
+const field = (key, type, options = {}) => ({
+  key,
+  type,
+  search: 'none',
+  filter: 'none',
+  fulltext: false,
+  semantic: false,
+  ...options,
+})
+const SEARCHABLE_FIELDS = [
+  'codelist_uid',
+  'name.name',
+  'attributes.name',
+  'attributes.submission_value',
+  'attributes.nci_preferred_name',
+  'attributes.definition',
+]
+const CODELISTS_TABLE_SCHEMA = {
+  fields: [
+    field('catalogue_names', 'list'),
+    field('codelist_uid', 'string', { search: 'opt_in' }),
+    field('library_name', 'string', { filter: 'facet' }),
+    field('name.name', 'string', {
+      search: 'default',
+      fulltext: true,
+      semantic: true,
+    }),
+    field('name.template_parameter', 'boolean', { filter: 'facet' }),
+    field('name.is_ordinal', 'boolean', { filter: 'facet' }),
+    field('name.codelist_type', 'string', { filter: 'facet' }),
+    field('name.status', 'string', { filter: 'facet' }),
+    field('name.start_date', 'datetime', { filter: 'range' }),
+    field('attributes.name', 'string', { search: 'opt_in' }),
+    field('attributes.submission_value', 'string', {
+      search: 'opt_in',
+      fulltext: true,
+    }),
+    field('attributes.nci_preferred_name', 'string', { search: 'default' }),
+    field('attributes.definition', 'string', { search: 'opt_in' }),
+    field('attributes.extensible', 'boolean', { filter: 'facet' }),
+    field('attributes.status', 'string', { filter: 'facet' }),
+    field('attributes.start_date', 'datetime', { filter: 'range' }),
+    field('paired_codelist.name', 'string', { filter: 'facet' }),
+    field('score', 'number'),
+  ],
+  search: {
+    default_fields: ['name.name', 'attributes.nci_preferred_name'],
+    opt_in_fields: [
+      'codelist_uid',
+      'attributes.name',
+      'attributes.submission_value',
+      'attributes.definition',
+    ],
+    modes: [
+      {
+        mode: 'contains',
+        enabled: true,
+        ranked: false,
+        fields: SEARCHABLE_FIELDS,
+      },
+      {
+        mode: 'word',
+        enabled: true,
+        ranked: false,
+        fields: SEARCHABLE_FIELDS,
+      },
+      {
+        mode: 'fulltext',
+        enabled: true,
+        ranked: true,
+        fields: ['name.name', 'attributes.submission_value'],
+      },
+      {
+        mode: 'semantic',
+        enabled: true,
+        ranked: true,
+        fields: ['name.name'],
+      },
+    ],
+    score_field: 'score',
+  },
+}
+
+// Only the fields the API flags: the others are not searchable and keep the filters of their table.
+const TERMS_TABLE_SCHEMA = {
+  fields: [
+    field('library_name', 'string', { filter: 'facet' }),
+    field('name.sponsor_preferred_name', 'string', {
+      search: 'default',
+      fulltext: true,
+      semantic: true,
+    }),
+    field('name.start_date', 'datetime', { filter: 'range' }),
+    field('name.status', 'string', { filter: 'facet' }),
+    field('attributes.concept_id', 'string', {
+      search: 'opt_in',
+      fulltext: true,
+    }),
+    field('attributes.nci_preferred_name', 'string', {
+      search: 'default',
+      fulltext: true,
+    }),
+    field('attributes.synonyms', 'list', {
+      search: 'default',
+      fulltext: true,
+    }),
+    field('attributes.definition', 'string', {
+      search: 'opt_in',
+      fulltext: true,
+    }),
+    field('attributes.start_date', 'datetime', { filter: 'range' }),
+    field('attributes.status', 'string', { filter: 'facet' }),
+    field('score', 'number'),
+  ],
+  search: {
+    default_fields: [
+      'name.sponsor_preferred_name',
+      'attributes.nci_preferred_name',
+      'attributes.synonyms',
+    ],
+    opt_in_fields: ['attributes.concept_id', 'attributes.definition'],
+    modes: [
+      {
+        mode: 'contains',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name.sponsor_preferred_name',
+          'attributes.concept_id',
+          'attributes.nci_preferred_name',
+          'attributes.synonyms',
+          'attributes.definition',
+        ],
+      },
+      {
+        mode: 'word',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name.sponsor_preferred_name',
+          'attributes.concept_id',
+          'attributes.nci_preferred_name',
+          'attributes.synonyms',
+          'attributes.definition',
+        ],
+      },
+      {
+        mode: 'fulltext',
+        enabled: true,
+        ranked: true,
+        fields: [
+          'name.sponsor_preferred_name',
+          'attributes.concept_id',
+          'attributes.nci_preferred_name',
+          'attributes.synonyms',
+          'attributes.definition',
+        ],
+      },
+      {
+        mode: 'semantic',
+        enabled: true,
+        ranked: true,
+        fields: ['name.sponsor_preferred_name'],
+      },
+    ],
+    score_field: 'score',
+  },
+}
+
+const CODELIST_TERMS_TABLE_SCHEMA = {
+  fields: [
+    field('order', 'integer', { filter: 'facet' }),
+    field('ordinal', 'number', { filter: 'facet' }),
+    field('library_name', 'string', { filter: 'facet' }),
+    field('sponsor_preferred_name', 'string', {
+      search: 'default',
+      fulltext: true,
+      semantic: true,
+    }),
+    field('concept_id', 'string', { search: 'opt_in', fulltext: true }),
+    field('nci_preferred_name', 'string', { search: 'opt_in', fulltext: true }),
+    field('definition', 'string', { search: 'opt_in', fulltext: true }),
+    field('name_date', 'datetime', { filter: 'range' }),
+    field('name_status', 'string', { filter: 'facet' }),
+    field('attributes_date', 'datetime', { filter: 'range' }),
+    field('attributes_status', 'string', { filter: 'facet' }),
+    field('start_date', 'datetime', { filter: 'range' }),
+    field('end_date', 'datetime', { filter: 'range' }),
+    field('submission_value', 'string', { search: 'opt_in', fulltext: true }),
+    field('score', 'number'),
+  ],
+  search: {
+    default_fields: ['sponsor_preferred_name'],
+    opt_in_fields: [
+      'concept_id',
+      'nci_preferred_name',
+      'definition',
+      'submission_value',
+    ],
+    modes: [
+      {
+        mode: 'contains',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'sponsor_preferred_name',
+          'concept_id',
+          'nci_preferred_name',
+          'definition',
+          'submission_value',
+        ],
+      },
+      {
+        mode: 'word',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'sponsor_preferred_name',
+          'concept_id',
+          'nci_preferred_name',
+          'definition',
+          'submission_value',
+        ],
+      },
+      {
+        mode: 'fulltext',
+        enabled: true,
+        ranked: true,
+        fields: [
+          'sponsor_preferred_name',
+          'concept_id',
+          'nci_preferred_name',
+          'definition',
+          'submission_value',
+        ],
+      },
+      {
+        mode: 'semantic',
+        enabled: true,
+        ranked: true,
+        fields: ['sponsor_preferred_name'],
+      },
+    ],
+    score_field: 'score',
+  },
+}
+
+// Dictionary listings: only contains and word search, no full-text or semantic.
+const DICTIONARY_TERMS_TABLE_SCHEMA = {
+  fields: [
+    field('dictionary_id', 'string', { search: 'opt_in' }),
+    field('name', 'string', { search: 'default' }),
+    field('abbreviation', 'string', { search: 'opt_in' }),
+    field('definition', 'string', { search: 'opt_in' }),
+    field('library_name', 'string', { filter: 'facet' }),
+    field('start_date', 'datetime', { filter: 'range' }),
+    field('status', 'string', { filter: 'facet' }),
+  ],
+  search: {
+    default_fields: ['name'],
+    opt_in_fields: ['dictionary_id', 'abbreviation', 'definition'],
+    modes: [
+      {
+        mode: 'contains',
+        enabled: true,
+        ranked: false,
+        fields: ['dictionary_id', 'name', 'abbreviation', 'definition'],
+      },
+      {
+        mode: 'word',
+        enabled: true,
+        ranked: false,
+        fields: ['dictionary_id', 'name', 'abbreviation', 'definition'],
+      },
+    ],
+    score_field: 'score',
+  },
+}
+
+const DICTIONARY_SUBSTANCES_TABLE_SCHEMA = {
+  fields: [
+    field('dictionary_id', 'string', { search: 'opt_in' }),
+    field('name', 'string', { search: 'default' }),
+    field('abbreviation', 'string', { search: 'opt_in' }),
+    field('definition', 'string', { search: 'opt_in' }),
+    field('library_name', 'string', { filter: 'facet' }),
+    field('start_date', 'datetime', { filter: 'range' }),
+    field('status', 'string', { filter: 'facet' }),
+  ],
+  search: {
+    default_fields: ['name'],
+    opt_in_fields: ['dictionary_id', 'abbreviation', 'definition'],
+    modes: [
+      {
+        mode: 'contains',
+        enabled: true,
+        ranked: false,
+        fields: ['dictionary_id', 'name', 'abbreviation', 'definition'],
+      },
+      {
+        mode: 'word',
+        enabled: true,
+        ranked: false,
+        fields: ['dictionary_id', 'name', 'abbreviation', 'definition'],
+      },
+    ],
+    score_field: 'score',
+  },
+}
+
+// Activities library listings: contains search, and full-text on the name of activities and instances.
+const ACTIVITIES_TABLE_SCHEMA = {
+  fields: [
+    field('start_date', 'datetime', { filter: 'range' }),
+    field('status', 'string', { filter: 'facet' }),
+    field('version', 'string', { filter: 'facet' }),
+    field('author_username', 'string', { filter: 'facet' }),
+    field('name', 'string', { search: 'default', fulltext: true }),
+    field('name_sentence_case', 'string', { search: 'opt_in' }),
+    field('definition', 'string', { search: 'opt_in' }),
+    field('abbreviation', 'string', { search: 'opt_in' }),
+    field('library_name', 'string', { filter: 'facet' }),
+    field('nci_concept_id', 'string', { search: 'opt_in' }),
+    field('nci_concept_name', 'string', { search: 'opt_in' }),
+    field('request_rationale', 'string', { search: 'opt_in' }),
+    field('contact_person', 'string', { search: 'opt_in' }),
+    field('reason_for_rejecting', 'string', { search: 'opt_in' }),
+    field('is_data_collected', 'boolean', { filter: 'facet' }),
+    field('is_used_by_legacy_instances', 'boolean', { filter: 'facet' }),
+  ],
+  search: {
+    default_fields: ['name'],
+    opt_in_fields: [
+      'name_sentence_case',
+      'definition',
+      'abbreviation',
+      'nci_concept_id',
+      'nci_concept_name',
+      'request_rationale',
+      'contact_person',
+      'reason_for_rejecting',
+    ],
+    modes: [
+      {
+        mode: 'contains',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name',
+          'name_sentence_case',
+          'definition',
+          'abbreviation',
+          'nci_concept_id',
+          'nci_concept_name',
+          'request_rationale',
+          'contact_person',
+          'reason_for_rejecting',
+        ],
+      },
+      {
+        mode: 'word',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name',
+          'name_sentence_case',
+          'definition',
+          'abbreviation',
+          'nci_concept_id',
+          'nci_concept_name',
+          'request_rationale',
+          'contact_person',
+          'reason_for_rejecting',
+        ],
+      },
+      { mode: 'fulltext', enabled: true, ranked: true, fields: ['name'] },
+    ],
+    score_field: 'score',
+  },
+}
+
+const ACTIVITY_INSTANCES_TABLE_SCHEMA = {
+  fields: [
+    field('start_date', 'datetime', { filter: 'range' }),
+    field('status', 'string', { filter: 'facet' }),
+    field('version', 'string', { filter: 'facet' }),
+    field('author_username', 'string', { filter: 'facet' }),
+    field('name', 'string', { search: 'default', fulltext: true }),
+    field('name_sentence_case', 'string', { search: 'opt_in' }),
+    field('definition', 'string', { search: 'opt_in' }),
+    field('abbreviation', 'string', { search: 'opt_in' }),
+    field('library_name', 'string', { filter: 'facet' }),
+    field('nci_concept_id', 'string', { search: 'opt_in' }),
+    field('nci_concept_name', 'string', { search: 'opt_in' }),
+    field('topic_code', 'string', { search: 'opt_in' }),
+    field('adam_param_code', 'string', { search: 'opt_in' }),
+    field('is_research_lab', 'boolean', { filter: 'facet' }),
+    field('is_required_for_activity', 'boolean', { filter: 'facet' }),
+    field('is_default_selected_for_activity', 'boolean', { filter: 'facet' }),
+    field('is_data_sharing', 'boolean', { filter: 'facet' }),
+    field('is_legacy_usage', 'boolean', { filter: 'facet' }),
+    field('legacy_description', 'string', { search: 'opt_in' }),
+    field('activity_instance_class.name', 'string', { filter: 'facet' }),
+    field('activity_name', 'string', { filter: 'facet' }),
+    field('sdtm_domain', 'string', { filter: 'facet' }),
+    field('groupings_status', 'string', { filter: 'facet' }),
+    field('groupings_start_date', 'datetime', { filter: 'range' }),
+  ],
+  search: {
+    default_fields: ['name'],
+    opt_in_fields: [
+      'name_sentence_case',
+      'definition',
+      'abbreviation',
+      'nci_concept_id',
+      'nci_concept_name',
+      'topic_code',
+      'adam_param_code',
+      'legacy_description',
+    ],
+    modes: [
+      {
+        mode: 'contains',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name',
+          'name_sentence_case',
+          'definition',
+          'abbreviation',
+          'nci_concept_id',
+          'nci_concept_name',
+          'topic_code',
+          'adam_param_code',
+          'legacy_description',
+        ],
+      },
+      {
+        mode: 'word',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name',
+          'name_sentence_case',
+          'definition',
+          'abbreviation',
+          'nci_concept_id',
+          'nci_concept_name',
+          'topic_code',
+          'adam_param_code',
+          'legacy_description',
+        ],
+      },
+      { mode: 'fulltext', enabled: true, ranked: true, fields: ['name'] },
+    ],
+    score_field: 'score',
+  },
+}
+
+const ACTIVITY_GROUPS_TABLE_SCHEMA = {
+  fields: [
+    field('start_date', 'datetime', { filter: 'range' }),
+    field('status', 'string', { filter: 'facet' }),
+    field('version', 'string', { filter: 'facet' }),
+    field('name', 'string', { search: 'default' }),
+    field('name_sentence_case', 'string', { search: 'opt_in' }),
+    field('definition', 'string', { search: 'opt_in' }),
+    field('abbreviation', 'string', { search: 'opt_in' }),
+    field('library_name', 'string', { filter: 'facet' }),
+    field('nci_concept_id', 'string', { search: 'opt_in' }),
+    field('nci_concept_name', 'string', { search: 'opt_in' }),
+  ],
+  search: {
+    default_fields: ['name'],
+    opt_in_fields: [
+      'name_sentence_case',
+      'definition',
+      'abbreviation',
+      'nci_concept_id',
+      'nci_concept_name',
+    ],
+    modes: [
+      {
+        mode: 'contains',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name',
+          'name_sentence_case',
+          'definition',
+          'abbreviation',
+          'nci_concept_id',
+          'nci_concept_name',
+        ],
+      },
+      {
+        mode: 'word',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name',
+          'name_sentence_case',
+          'definition',
+          'abbreviation',
+          'nci_concept_id',
+          'nci_concept_name',
+        ],
+      },
+    ],
+    score_field: 'score',
+  },
+}
+
+const ACTIVITY_SUBGROUPS_TABLE_SCHEMA = {
+  fields: [
+    field('start_date', 'datetime', { filter: 'range' }),
+    field('status', 'string', { filter: 'facet' }),
+    field('version', 'string', { filter: 'facet' }),
+    field('name', 'string', { search: 'default' }),
+    field('name_sentence_case', 'string', { search: 'opt_in' }),
+    field('definition', 'string', { search: 'opt_in' }),
+    field('abbreviation', 'string', { search: 'opt_in' }),
+    field('library_name', 'string', { filter: 'facet' }),
+    field('nci_concept_id', 'string', { search: 'opt_in' }),
+    field('nci_concept_name', 'string', { search: 'opt_in' }),
+  ],
+  search: {
+    default_fields: ['name'],
+    opt_in_fields: [
+      'name_sentence_case',
+      'definition',
+      'abbreviation',
+      'nci_concept_id',
+      'nci_concept_name',
+    ],
+    modes: [
+      {
+        mode: 'contains',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name',
+          'name_sentence_case',
+          'definition',
+          'abbreviation',
+          'nci_concept_id',
+          'nci_concept_name',
+        ],
+      },
+      {
+        mode: 'word',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name',
+          'name_sentence_case',
+          'definition',
+          'abbreviation',
+          'nci_concept_id',
+          'nci_concept_name',
+        ],
+      },
+    ],
+    score_field: 'score',
+  },
+}
+
+const ACTIVITY_ITEM_CLASSES_TABLE_SCHEMA = {
+  fields: [
+    field('start_date', 'datetime', { filter: 'range' }),
+    field('status', 'string', { filter: 'facet' }),
+    field('version', 'string', { filter: 'facet' }),
+    field('author_username', 'string', { filter: 'facet' }),
+    field('name', 'string', { search: 'default' }),
+    field('definition', 'string', { search: 'opt_in' }),
+    field('label', 'string', { search: 'opt_in' }),
+    field('library_name', 'string', { filter: 'facet' }),
+    field('nci_concept_id', 'string', { search: 'opt_in' }),
+    field('nci_concept_name', 'string', { search: 'opt_in' }),
+  ],
+  search: {
+    default_fields: ['name'],
+    opt_in_fields: [
+      'definition',
+      'label',
+      'nci_concept_id',
+      'nci_concept_name',
+    ],
+    modes: [
+      {
+        mode: 'contains',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name',
+          'definition',
+          'label',
+          'nci_concept_id',
+          'nci_concept_name',
+        ],
+      },
+      {
+        mode: 'word',
+        enabled: true,
+        ranked: false,
+        fields: [
+          'name',
+          'definition',
+          'label',
+          'nci_concept_id',
+          'nci_concept_name',
+        ],
+      },
+    ],
+    score_field: 'score',
+  },
+}
+
 const DEMO_CODELIST_TERMS = {
   SEMTCDT: [
     {
@@ -308,12 +927,40 @@ const DEMO_CODELIST_TERMS = {
       sponsor_preferred_name: 'CT Term',
       name: 'CT Term',
       submission_value: 'ctTerm',
+      definition: 'Controlled terminology term',
     },
     {
       term_uid: 'CTTerm_DT_TEXT',
       sponsor_preferred_name: 'Text',
       name: 'Text',
       submission_value: 'text',
+      definition: 'Free text',
+    },
+  ],
+  // CRF item data types. The item form shows its length and significant
+  // digits fields only for real ODM type names, which the schema walker does
+  // not produce.
+  CODMDT: [
+    {
+      term_uid: 'CTTerm_CODMDT_FLOAT',
+      sponsor_preferred_name: 'float',
+      name: 'float',
+      submission_value: 'float',
+      definition: 'Floating point value',
+    },
+    {
+      term_uid: 'CTTerm_CODMDT_INTEGER',
+      sponsor_preferred_name: 'integer',
+      name: 'integer',
+      submission_value: 'integer',
+      definition: 'Integer value',
+    },
+    {
+      term_uid: 'CTTerm_CODMDT_TEXT',
+      sponsor_preferred_name: 'text',
+      name: 'text',
+      submission_value: 'text',
+      definition: 'Free text value',
     },
   ],
   // Same terms as import_sponsor_data/datafiles/sponsor_library/age_*_rule.csv
@@ -342,6 +989,85 @@ const DEMO_CODELIST_TERMS = {
 }
 
 export const libraryHandlers = [
+  {
+    method: 'GET',
+    regex: /^\/ct\/codelists\/table-schema$/,
+    respond: ({ clone }) => ({ data: clone(CODELISTS_TABLE_SCHEMA) }),
+  },
+  {
+    method: 'GET',
+    regex: /^\/ct\/terms\/table-schema$/,
+    respond: ({ clone }) => ({ data: clone(TERMS_TABLE_SCHEMA) }),
+  },
+  {
+    method: 'GET',
+    regex: /^\/ct\/codelists\/terms\/table-schema$/,
+    respond: ({ clone }) => ({ data: clone(CODELIST_TERMS_TABLE_SCHEMA) }),
+  },
+  {
+    method: 'GET',
+    regex: /^\/concepts\/activities\/activities\/table-schema$/,
+    respond: ({ clone }) => ({ data: clone(ACTIVITIES_TABLE_SCHEMA) }),
+  },
+  {
+    method: 'GET',
+    regex: /^\/concepts\/activities\/activity-instances\/table-schema$/,
+    respond: ({ clone }) => ({ data: clone(ACTIVITY_INSTANCES_TABLE_SCHEMA) }),
+  },
+  {
+    method: 'GET',
+    regex: /^\/concepts\/activities\/activity-groups\/table-schema$/,
+    respond: ({ clone }) => ({ data: clone(ACTIVITY_GROUPS_TABLE_SCHEMA) }),
+  },
+  {
+    method: 'GET',
+    regex: /^\/concepts\/activities\/activity-sub-groups\/table-schema$/,
+    respond: ({ clone }) => ({ data: clone(ACTIVITY_SUBGROUPS_TABLE_SCHEMA) }),
+  },
+  {
+    method: 'GET',
+    regex: /^\/activity-item-classes\/table-schema$/,
+    respond: ({ clone }) => ({
+      data: clone(ACTIVITY_ITEM_CLASSES_TABLE_SCHEMA),
+    }),
+  },
+  {
+    method: 'GET',
+    regex: /^\/dictionaries\/terms\/table-schema$/,
+    respond: ({ clone }) => ({ data: clone(DICTIONARY_TERMS_TABLE_SCHEMA) }),
+  },
+  {
+    method: 'GET',
+    regex: /^\/dictionaries\/substances\/table-schema$/,
+    respond: ({ clone }) => ({
+      data: clone(DICTIONARY_SUBSTANCES_TABLE_SCHEMA),
+    }),
+  },
+  {
+    // The study compound form requires the compound's preferred alias, and
+    // the schema walker returns false for is_preferred_synonym, so without
+    // this the form cannot get past its compound step.
+    method: 'GET',
+    regex: /^\/concepts\/compound-aliases$/,
+    respond: ({ params }) => {
+      const compoundUid =
+        parseFilters(params).compound_uid?.v?.[0] ?? 'Compound_000001'
+      const items = [
+        {
+          uid: 'CompoundAlias_000001',
+          name: 'Demo compound alias',
+          name_sentence_case: 'demo compound alias',
+          is_preferred_synonym: true,
+          compound: { uid: compoundUid, name: 'Demo compound' },
+          library_name: 'Sponsor',
+          status: 'Final',
+          version: '1.0',
+          possible_actions: ['new_version'],
+        },
+      ]
+      return { data: { items, total: items.length, page: 1, size: 0 } }
+    },
+  },
   {
     method: 'GET',
     regex: /^\/activity-instance-classes$/,
@@ -617,7 +1343,28 @@ export const libraryHandlers = [
     respond: ({ params }) => {
       const items = DEMO_CODELIST_TERMS[params?.codelist_submission_value]
       if (!items) return undefined
-      return { data: { items, total: items.length } }
+      return {
+        data: {
+          items: items.map((item) => ({
+            order: null,
+            library_name: 'Sponsor',
+            sponsor_preferred_name_sentence_case: item.sponsor_preferred_name,
+            concept_id: null,
+            nci_preferred_name: null,
+            name_date: '2026-01-01T10:00:00Z',
+            name_status: 'Final',
+            attributes_date: '2026-01-01T10:00:00Z',
+            attributes_status: 'Final',
+            start_date: '2026-01-01T10:00:00Z',
+            end_date: null,
+            submission_value: item.sponsor_preferred_name,
+            ...item,
+          })),
+          total: items.length,
+          page: 1,
+          size: items.length,
+        },
+      }
     },
   },
 ]

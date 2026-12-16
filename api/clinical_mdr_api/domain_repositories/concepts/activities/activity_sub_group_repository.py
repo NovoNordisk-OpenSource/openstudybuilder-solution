@@ -431,13 +431,13 @@ class ActivitySubGroupRepository(ConceptGenericRepository[ActivitySubGroupAR]):
         WITH DISTINCT subgroup_root, subgroup_value,
             head([(library)-[:CONTAINS_CONCEPT]->(subgroup_root) | library.name]) AS subgroup_library_name,
             [(subgroup_root)-[versions:HAS_VERSION]->(:ActivitySubGroupValue) | versions.version] as all_versions,
-            apoc.coll.toSet([(subgroup_value)<-[:HAS_SELECTED_SUBGROUP]-(activity_grouping:ActivityGrouping)-[:HAS_SELECTED_GROUP]->
+            coll.distinct([(subgroup_value)<-[:HAS_SELECTED_SUBGROUP]-(activity_grouping:ActivityGrouping)-[:HAS_SELECTED_GROUP]->
                 (activity_group_value:ActivityGroupValue)<-[:HAS_VERSION]-(activity_group_root:ActivityGroupRoot)
                 | {
                     uid: activity_group_root.uid,
                     name: activity_group_value.name
                 }]) AS activity_groups,
-            apoc.coll.toSet(
+            coll.distinct(
                 [(subgroup_value)<-[:HAS_SELECTED_SUBGROUP]-
                 (activity_grouping:ActivityGrouping)<-[:HAS_GROUPING]-(activity_value:ActivityValue)<-[:HAS_VERSION]-
                 (activity_root:ActivityRoot)

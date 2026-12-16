@@ -5,12 +5,16 @@ requires-python = ">=3.14"
 dependencies = [
     "requests>=2.33.0",
     "neomodel~=6.1.0",
-    "httpx-auth~=0.23.1",
+    "httpx2~=2.16",
+    "osb-auth",
     "pytest-cov~=7.0.0",
     "fastapi~=0.137.0",
-    "pydantic~=2.12.5",
+    "pydantic~=2.14.0",
     "beautifulsoup4~=4.12.3",
 ]
+
+[tool.uv.sources]
+osb-auth = { path = "../osb_auth", editable = true }
 
 [tool.uv]
 # This component is a scripts/tests project rather than an installable package.
@@ -25,7 +29,6 @@ constraint-dependencies = [
     "mako>=1.4.2",  # CVE-2026-102991
     "mistune>=3.2.1",
     "nbconvert>=7.17.2",  # CVE-2026-114140
-    "soupsieve>=4.0.0",  # CVE-2026-126190, CVE-2026-126192
     "starlette>=1.0.1",
     "tornado>=6.6",
     "urllib3>=2.8.0",  # CVE-2026-97687, CVE-2026-97688, CVE-2026-97689

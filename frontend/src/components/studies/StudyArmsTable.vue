@@ -99,7 +99,7 @@
             editStepper ? 'mdi-pencil-outline' : 'mdi-plus'
           }}</v-icon>
           <v-tooltip activator="parent" location="top">
-            {{ $t('StudyArmsTable.create_arm') }}
+            {{ stepperButtonTooltip }}
           </v-tooltip>
         </v-btn>
       </template>
@@ -110,11 +110,7 @@
       fullscreen
       content-class="fullscreen-dialog"
     >
-      <CohortsStepper
-        :design-class="designClass"
-        :initial-step="cohortsStepperInitialStep"
-        @close="closeCohortStepper"
-      />
+      <CohortsStepper :design-class="designClass" @close="closeCohortStepper" />
     </v-dialog>
     <StudyArmsForm
       :open="showArmsForm"
@@ -256,6 +252,14 @@ const loading = ref(false)
 const designClass = ref('')
 const editStepper = ref(false)
 
+// The full design shares one tooltip with the branches and cohorts tables,
+// since the button opens the same structure stepper there
+const stepperButtonTooltip = computed(() =>
+  designClass.value === cohortConstants.FULL
+    ? t('CohortsStepper.edit_structure')
+    : t('StudyArmsTable.create_arm')
+)
+
 const exportDataUrl = computed(() => {
   return `studies/${studiesGeneralStore.selectedStudy.uid}/study-arms`
 })
@@ -267,18 +271,6 @@ const studyArmHistoryTitle = computed(() => {
     })
   }
   return ''
-})
-
-// The creation-mode step (incl. "copy from another study") stays reachable
-// once arms already exist as long as the design class is still MANUAL,
-// since that mode only ever appends more arms without touching cohorts.
-// Once the design is FULL, jump straight past it to avoid re-exposing a
-// path that would try to downgrade a cohorts-bearing study to MANUAL.
-const cohortsStepperInitialStep = computed(() => {
-  if (!editStepper.value || designClass.value === cohortConstants.MANUAL) {
-    return 1
-  }
-  return 2
 })
 
 async function fetchArmsHistory() {

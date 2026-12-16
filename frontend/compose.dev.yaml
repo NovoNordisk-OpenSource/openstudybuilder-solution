@@ -9,6 +9,7 @@ services:
       ]
     environment:
       HOME: /tmp
+      SBOM_SOURCE_ROOT: /sbom-sources
       API_BASE_URL: 'http://127.0.0.1:8000'
       DOC_BASE_URL: 'http://127.0.0.1:8081'
 
@@ -22,6 +23,10 @@ services:
       - type: bind
         source: ./
         target: /ui
+      - type: bind
+        source: ../
+        target: /sbom-sources
+        read_only: true
     working_dir: /ui
 
 networks:

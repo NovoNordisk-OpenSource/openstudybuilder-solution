@@ -34,6 +34,9 @@ from clinical_mdr_api.domain_repositories.models.generic import (
     VersionRoot,
     VersionValue,
 )
+from clinical_mdr_api.domain_repositories.models.standard_data_model import (
+    DataModelCatalogue,
+)
 from clinical_mdr_api.domains.concepts.activities.activity_instance import (
     ActivityInstanceAR,
     ActivityInstanceAttributesAR,
@@ -48,6 +51,7 @@ from clinical_mdr_api.domains.concepts.activities.activity_item import (
     CTCodelistItem,
     CTTermItem,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemMetadataVO,
     LibraryItemStatus,
@@ -61,10 +65,63 @@ from clinical_mdr_api.models.concepts.activities.activity_instance import (
 from clinical_mdr_api.models.concepts.activities.activity_item import (
     CompactUnitDefinition,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
 from common.config import settings
 from common.exceptions import BusinessLogicException, NotFoundException
 from common.utils import convert_to_datetime, version_string_to_tuple
+
+
+def connect_ct_term(activity_item_node: ActivityItem, term: CTTermItem) -> None:
+    ct_term_root = CTTermRoot.nodes.get_or_none(uid=term.uid)
+    selected_term_node = CTCodelistAttributesRepository().get_or_create_selected_term(
+        ct_term_root,
+        codelist_uid=term.codelist_uid,
+    )
+    rel_properties = {
+        key: value
+        for key, value in {
+            "from_sdtmig_version": term.from_sdtmig_version,
+            "to_sdtmig_version": term.to_sdtmig_version,
+        }.items()
+        if value is not None
+    }
+    activity_item_node.has_ct_term.connect(selected_term_node, rel_properties)
+
+
+def get_ct_term_items(activity_item: ActivityItem) -> list[CTTermItem]:
+    ct_term_items = []
+    term_contexts = {
+        term_context.element_id: term_context
+        for term_context in activity_item.has_ct_term.all()
+    }
+    for term_context in term_contexts.values():
+        term_root = term_context.has_selected_term.single()
+        term_name = term_root.has_name_root.single().has_version.single().name
+        codelist_uid = term_context.has_selected_codelist.single().uid
+        for rel in activity_item.has_ct_term.all_relationships(term_context):
+            ct_term_items.append(
+                CTTermItem(
+                    uid=term_root.uid,
+                    name=term_name,
+                    codelist_uid=codelist_uid,
+                    from_sdtmig_version=rel.from_sdtmig_version,
+                    to_sdtmig_version=rel.to_sdtmig_version,
+                )
+            )
+    return ct_term_items
+
+
+def _connect_derived_from(
+    value_node: ActivityInstanceValue,
+    derived_from_uids: list[str] | None,
+    own_uid: str,
+) -> None:
+    for uid in derived_from_uids or []:
+        BusinessLogicException.raise_if(
+            uid == own_uid, msg="An Activity Instance cannot be derived from itself."
+        )
+        root = ActivityInstanceRoot.nodes.get_or_none(uid=uid)
+        NotFoundException.raise_if(root is None, "Activity Instance", uid)
+        value_node.derived_from.connect(root)
 
 
 class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
@@ -93,6 +150,18 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
         value_node.is_derived = attrs.is_derived
         if attrs.legacy_description:
             value_node.legacy_description = attrs.legacy_description
+        if attrs.default_number_of_decimals is not None:
+            value_node.default_number_of_decimals = attrs.default_number_of_decimals
+        if attrs.adam_param is not None:
+            value_node.adam_param = attrs.adam_param
+        if attrs.adam_conv_unit_param_code is not None:
+            value_node.adam_conv_unit_param_code = attrs.adam_conv_unit_param_code
+        if attrs.adam_conv_unit_param is not None:
+            value_node.adam_conv_unit_param = attrs.adam_conv_unit_param
+        if attrs.conv_unit_topic_code is not None:
+            value_node.conv_unit_topic_code = attrs.conv_unit_topic_code
+        if attrs.derivation_specification is not None:
+            value_node.derivation_specification = attrs.derivation_specification
 
         value_node.save()
 
@@ -175,6 +244,20 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
             uid=attrs.activity_instance_class_uid
         )
         value_node.activity_instance_class.connect(activity_instance_class)
+        if attrs.derivation_data_model_catalogue:
+            catalogue = DataModelCatalogue.nodes.get_or_none(
+                name=attrs.derivation_data_model_catalogue
+            )
+            NotFoundException.raise_if(
+                catalogue is None,
+                "Data Model Catalogue",
+                attrs.derivation_data_model_catalogue,
+                "Name",
+            )
+            value_node.derivation_in_data_model.connect(catalogue)
+        _connect_derived_from(
+            value_node, attrs.derived_from_activity_instance_uids, ar.uid
+        )
 
         for item in attrs.activity_items:
             activity_item_class = ActivityItemClassRoot.nodes.get_or_none(
@@ -200,14 +283,7 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
             activity_item_node.has_activity_item_class.connect(activity_item_class)
 
             for term in item.ct_terms:
-                ct_term_root = CTTermRoot.nodes.get_or_none(uid=term.uid)
-                selected_term_node = (
-                    CTCodelistAttributesRepository().get_or_create_selected_term(
-                        ct_term_root,
-                        codelist_uid=term.codelist_uid,
-                    )
-                )
-                activity_item_node.has_ct_term.connect(selected_term_node)
+                connect_ct_term(activity_item_node, term)
 
             if item.ct_codelist:
                 codelist = CTCodelistRoot.nodes.get_or_none(uid=item.ct_codelist.uid)
@@ -253,6 +329,18 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
                 is_legacy_usage=input_dict.get("is_legacy_usage", False),
                 is_derived=input_dict.get("is_derived", False),
                 legacy_description=input_dict.get("legacy_description"),
+                default_number_of_decimals=input_dict.get("default_number_of_decimals"),
+                adam_param=input_dict.get("adam_param"),
+                adam_conv_unit_param_code=input_dict.get("adam_conv_unit_param_code"),
+                adam_conv_unit_param=input_dict.get("adam_conv_unit_param"),
+                conv_unit_topic_code=input_dict.get("conv_unit_topic_code"),
+                derivation_specification=input_dict.get("derivation_specification"),
+                derivation_data_model_catalogue=input_dict.get(
+                    "derivation_data_model_catalogue"
+                ),
+                derived_from_activity_instance_uids=input_dict.get(
+                    "derived_from_activity_instance_uids"
+                ),
                 activity_groupings=[
                     ActivityInstanceGroupingVO(
                         activity_group_uid=activity_grouping.get("activity_group").get(
@@ -299,6 +387,8 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
                                 uid=term["uid"],
                                 name=term["name"],
                                 codelist_uid=term["codelist_uid"],
+                                from_sdtmig_version=term.get("from_sdtmig_version"),
+                                to_sdtmig_version=term.get("to_sdtmig_version"),
                             )
                             for term in activity_item.get("ct_terms")
                         ],
@@ -376,7 +466,6 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
             activity_item_class_root = (
                 activity_item.has_activity_item_class.get_or_none()
             )
-            ct_terms = []
             unit_definitions = []
             for unit in activity_item.has_unit_definition.all():
                 ct_dimension_context = (
@@ -400,15 +489,7 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
                         dimension_name=dimension_name,
                     )
                 )
-            for term_context in activity_item.has_ct_term.all():
-                term_root = term_context.has_selected_term.single()
-                ct_terms.append(
-                    CTTermItem(
-                        uid=term_root.uid,
-                        name=term_root.has_name_root.single().has_version.single().name,
-                        codelist_uid=term_context.has_selected_codelist.single().uid,
-                    )
-                )
+            ct_terms = get_ct_term_items(activity_item)
             if codelist := activity_item.has_codelist.get_or_none():
                 name_root = codelist.has_name_root.get()
                 name_value = name_root.has_latest_value.get()
@@ -522,6 +603,18 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
                 is_legacy_usage=value.is_legacy_usage or False,
                 is_derived=value.is_derived or False,
                 legacy_description=value.legacy_description,
+                default_number_of_decimals=value.default_number_of_decimals,
+                adam_param=value.adam_param,
+                adam_conv_unit_param_code=value.adam_conv_unit_param_code,
+                adam_conv_unit_param=value.adam_conv_unit_param,
+                conv_unit_topic_code=value.conv_unit_topic_code,
+                derivation_specification=value.derivation_specification,
+                derivation_data_model_catalogue=getattr(
+                    value.derivation_in_data_model.get_or_none(), "name", None
+                ),
+                derived_from_activity_instance_uids=[
+                    root.uid for root in value.derived_from.all()
+                ],
                 activity_groupings=activity_groupings,
                 activity_items=activity_item_vos,
                 activity_name=activity_name,
@@ -550,6 +643,14 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
             coalesce(concept_value.is_legacy_usage, false) AS is_legacy_usage,
             coalesce(concept_value.is_derived, false) AS is_derived,
             concept_value.legacy_description AS legacy_description,
+            concept_value.default_number_of_decimals AS default_number_of_decimals,
+            concept_value.adam_param AS adam_param,
+            concept_value.adam_conv_unit_param_code AS adam_conv_unit_param_code,
+            concept_value.adam_conv_unit_param AS adam_conv_unit_param,
+            concept_value.conv_unit_topic_code AS conv_unit_topic_code,
+            concept_value.derivation_specification AS derivation_specification,
+            head([(concept_value)-[:DERIVATION_IN_DATA_MODEL]->(catalogue:DataModelCatalogue) | catalogue.name]) AS derivation_data_model_catalogue,
+            [(concept_value)-[:DERIVED_FROM]->(derived_from_root:ActivityInstanceRoot) | derived_from_root.uid] AS derived_from_activity_instance_uids,
             
             head([(concept_value)-[:ACTIVITY_INSTANCE_CLASS]->
             (activity_instance_class_root:ActivityInstanceClassRoot)-[:LATEST]->(activity_instance_class_value:ActivityInstanceClassValue)
@@ -561,13 +662,21 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
                     activity_item_class_uid: activity_item_class_root.uid,
                     activity_item_class_name: activity_item_class_value.name,
                     ct_terms: COLLECT {
-                        MATCH (activity_item)-[:HAS_CT_TERM]->(ct_term_context:CTTermContext)
+                        MATCH (activity_item)-[has_ct_term:HAS_CT_TERM]->(ct_term_context:CTTermContext)
                         -[:HAS_SELECTED_TERM]->(term_root:CTTermRoot)
                         -[:HAS_NAME_ROOT]->(term_name_root:CTTermNameRoot)
                         -[:LATEST]->(term_name_value:CTTermNameValue)
                         MATCH (ct_term_context)-[:HAS_SELECTED_CODELIST]->(codelist_root:CTCodelistRoot)
                         MATCH (ct_codelist_term:CTCodelistTerm)-[:HAS_TERM_ROOT]->(term_root)
-                        RETURN {uid: term_root.uid, name: term_name_value.name, codelist_uid: codelist_root.uid, submission_value: ct_codelist_term.submission_value}
+                        RETURN {
+                            uid: term_root.uid,
+                            name: term_name_value.name,
+                            codelist_uid: codelist_root.uid,
+                            submission_value: ct_codelist_term.submission_value,
+                            from_sdtmig_version: has_ct_term.from_sdtmig_version,
+                            to_sdtmig_version: has_ct_term.to_sdtmig_version
+                        }
+                        ORDER BY has_ct_term.to_sdtmig_version IS NULL DESC
                     },
                     ct_codelist: head([
                         (activity_item)-[:HAS_CODELIST]->(ccr:CTCodelistRoot)-[:HAS_NAME_ROOT]->
@@ -593,7 +702,7 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
                     (activity_grouping:ActivityGrouping)<-[:HAS_GROUPING]-(activity_value)
                 | activity_value.name
             ]) as activity_name,
-            apoc.coll.toSet([(concept_root)-[:HAS_GROUPING_ROOT]-(groupings_root:ActivityInstanceGroupingRoot)-[:LATEST]->(groupings_value:ActivityInstanceGroupingValue)-[:HAS_ACTIVITY]->(activity_grouping:ActivityGrouping)
+            coll.distinct([(concept_root)-[:HAS_GROUPING_ROOT]-(groupings_root:ActivityInstanceGroupingRoot)-[:LATEST]->(groupings_value:ActivityInstanceGroupingValue)-[:HAS_ACTIVITY]->(activity_grouping:ActivityGrouping)
             | {
                 activity: head(apoc.coll.sortMulti([(activity_grouping)<-[:HAS_GROUPING]-(activity_value:ActivityValue)<-[has_version:HAS_VERSION]-
                     (activity_root:ActivityRoot) | 
@@ -740,7 +849,7 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
             filter_by_activity_names = (
                 "size([(concept_root)-[:HAS_GROUPING_ROOT]->(:ActivityInstanceGroupingRoot)"
                 "-[:LATEST]->(:ActivityInstanceGroupingValue)-[:HAS_ACTIVITY]->(:ActivityGrouping)"
-                "<-[:HAS_GROUPING]-(activity_value:ActivityValue) "
+                "<-[:HAS_GROUPING]-(activity_value:ActivityValue)<-[:LATEST_FINAL]-(:ActivityRoot) "
                 "WHERE activity_value.name IN $activity_names | activity_value.name]) > 0"
             )
             filter_parameters.append(filter_by_activity_names)
@@ -891,7 +1000,7 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
             RETURN groupings_versions
         }
         WITH *,
-            apoc.coll.toSet([(activity_instance_value)-[:CONTAINS_ACTIVITY_ITEM]->(activity_item)
+            coll.distinct([(activity_instance_value)-[:CONTAINS_ACTIVITY_ITEM]->(activity_item)
             <-[HAS_ACTIVITY_ITEM]-(activity_item_class_root)-[:LATEST]->(activity_item_class_value) | 
             {
                 activity_item_class_uid: activity_item_class_root.uid,
@@ -910,13 +1019,21 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
                 ]),
                 activity_item: activity_item,
                 ct_terms: COLLECT {
-                    MATCH (activity_item)-[:HAS_CT_TERM]->(ct_term_context:CTTermContext)
+                    MATCH (activity_item)-[has_ct_term:HAS_CT_TERM]->(ct_term_context:CTTermContext)
                     -[:HAS_SELECTED_TERM]->(term_root:CTTermRoot)
                     -[:HAS_NAME_ROOT]->(term_name_root:CTTermNameRoot)
                     -[:LATEST]->(term_name_value:CTTermNameValue)
                     MATCH (ct_term_context)-[:HAS_SELECTED_CODELIST]->(codelist_root:CTCodelistRoot)
                     MATCH (ct_codelist_term:CTCodelistTerm)-[:HAS_TERM_ROOT]->(term_root)
-                    RETURN {uid: term_root.uid, name: term_name_value.name, codelist_uid: codelist_root.uid, submission_value: ct_codelist_term.submission_value}
+                    RETURN {
+                            uid: term_root.uid,
+                            name: term_name_value.name,
+                            codelist_uid: codelist_root.uid,
+                            submission_value: ct_codelist_term.submission_value,
+                            from_sdtmig_version: has_ct_term.from_sdtmig_version,
+                            to_sdtmig_version: has_ct_term.to_sdtmig_version
+                        }
+                        ORDER BY has_ct_term.to_sdtmig_version IS NULL DESC
                 },
                 ct_codelist: head([
                     (activity_item)-[:HAS_CODELIST]->(ccr:CTCodelistRoot)-[:HAS_NAME_ROOT]->
@@ -932,7 +1049,22 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
                 is_activity_instance_id_specific: activity_item.is_activity_instance_id_specific,
                 text_value: activity_item.text_value
             }
-            ]) AS activity_items
+            ]) AS activity_items,
+            head([(activity_instance_value)-[:DERIVATION_IN_DATA_MODEL]->(catalogue:DataModelCatalogue) | catalogue.name]) AS derivation_data_model_catalogue,
+            COLLECT {
+                MATCH (activity_instance_value)-[:DERIVED_FROM]->(derived_from_root:ActivityInstanceRoot)-[:LATEST]->(derived_from_value:ActivityInstanceValue)
+                MATCH (derived_from_root)-[derived_from_hv:HAS_VERSION]->(derived_from_value)
+                WITH derived_from_root, derived_from_value, derived_from_hv
+                ORDER BY derived_from_hv.start_date DESC
+                WITH derived_from_root, derived_from_value, head(collect(derived_from_hv)) AS derived_from_hv
+                ORDER BY derived_from_value.name
+                RETURN {
+                    uid: derived_from_root.uid,
+                    name: derived_from_value.name,
+                    version: derived_from_hv.version,
+                    status: derived_from_hv.status
+                }
+            } AS derived_from
         CALL (has_version) {
             OPTIONAL MATCH (author:User)
             WHERE author.user_id = has_version.author_id
@@ -945,6 +1077,8 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
             activity_instance_class,
             groupings_versions,
             activity_items,
+            derivation_data_model_catalogue,
+            derived_from,
             has_version {
                 .*,
                 author_username: coalesce(author.username, has_version.author_id)
@@ -981,7 +1115,7 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
         WITH *,
             [(activity_instance_groupings_value)-[:HAS_ACTIVITY]->(:ActivityGrouping)-[:HAS_SELECTED_SUBGROUP]->
                 (activity_subgroup_value:ActivitySubGroupValue) | activity_subgroup_value.name] AS activity_subgroups,
-            apoc.coll.toSet([(activity_instance_value)-[:CONTAINS_ACTIVITY_ITEM]->(activity_item)
+            coll.distinct([(activity_instance_value)-[:CONTAINS_ACTIVITY_ITEM]->(activity_item)
             <-[HAS_ACTIVITY_ITEM]-(activity_item_class_root)-[:LATEST]->(activity_item_class_value) | 
             {
                 nci_concept_id: activity_item_class_value.nci_concept_id,
@@ -1150,8 +1284,9 @@ class ActivityInstanceRepository(ConceptGenericRepository[ActivityInstanceAR]):
                 WITH concept_value,
                      head([(concept_value)-[:CONTAINS_ACTIVITY_ITEM]->(domain_activity_item:ActivityItem)
                             <-[:HAS_ACTIVITY_ITEM]-(:ActivityItemClassRoot)-[:LATEST]->(:ActivityItemClassValue {name: "domain"})
-                            | head([(domain_activity_item)-[:HAS_CT_TERM]->(:CTTermContext)-[:HAS_SELECTED_TERM]->
+                            | head([(domain_activity_item)-[domain_ct_term_rel:HAS_CT_TERM]->(:CTTermContext)-[:HAS_SELECTED_TERM]->
                                     (:CTTermRoot)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[:LATEST]->(domain_term_name_value:CTTermNameValue)
+                                    WHERE domain_ct_term_rel.to_sdtmig_version IS NULL
                                     | domain_term_name_value.name])]) AS sdtm_domain
                 """
 
@@ -1187,6 +1322,22 @@ class ActivityInstanceAttributesRepository(
         value_node.is_derived = ar.concept_vo.is_derived
         if ar.concept_vo.legacy_description:
             value_node.legacy_description = ar.concept_vo.legacy_description
+        if ar.concept_vo.default_number_of_decimals is not None:
+            value_node.default_number_of_decimals = (
+                ar.concept_vo.default_number_of_decimals
+            )
+        if ar.concept_vo.adam_param is not None:
+            value_node.adam_param = ar.concept_vo.adam_param
+        if ar.concept_vo.adam_conv_unit_param_code is not None:
+            value_node.adam_conv_unit_param_code = (
+                ar.concept_vo.adam_conv_unit_param_code
+            )
+        if ar.concept_vo.adam_conv_unit_param is not None:
+            value_node.adam_conv_unit_param = ar.concept_vo.adam_conv_unit_param
+        if ar.concept_vo.conv_unit_topic_code is not None:
+            value_node.conv_unit_topic_code = ar.concept_vo.conv_unit_topic_code
+        if ar.concept_vo.derivation_specification is not None:
+            value_node.derivation_specification = ar.concept_vo.derivation_specification
 
         value_node.save()
 
@@ -1194,6 +1345,20 @@ class ActivityInstanceAttributesRepository(
             uid=ar.concept_vo.activity_instance_class_uid
         )
         value_node.activity_instance_class.connect(activity_instance_class)
+        if ar.concept_vo.derivation_data_model_catalogue:
+            catalogue = DataModelCatalogue.nodes.get_or_none(
+                name=ar.concept_vo.derivation_data_model_catalogue
+            )
+            NotFoundException.raise_if(
+                catalogue is None,
+                "Data Model Catalogue",
+                ar.concept_vo.derivation_data_model_catalogue,
+                "Name",
+            )
+            value_node.derivation_in_data_model.connect(catalogue)
+        _connect_derived_from(
+            value_node, ar.concept_vo.derived_from_activity_instance_uids, ar.uid
+        )
 
         for item in ar.concept_vo.activity_items:
             activity_item_class = ActivityItemClassRoot.nodes.get_or_none(
@@ -1219,14 +1384,7 @@ class ActivityInstanceAttributesRepository(
             activity_item_node.has_activity_item_class.connect(activity_item_class)
 
             for term in item.ct_terms:
-                ct_term_root = CTTermRoot.nodes.get_or_none(uid=term.uid)
-                selected_term_node = (
-                    CTCodelistAttributesRepository().get_or_create_selected_term(
-                        ct_term_root,
-                        codelist_uid=term.codelist_uid,
-                    )
-                )
-                activity_item_node.has_ct_term.connect(selected_term_node)
+                connect_ct_term(activity_item_node, term)
 
             if item.ct_codelist:
                 codelist = CTCodelistRoot.nodes.get_or_none(uid=item.ct_codelist.uid)
@@ -1248,7 +1406,15 @@ class ActivityInstanceAttributesRepository(
                     "is_activity_instance_id_specific": item.is_activity_instance_id_specific,
                     "class": item.activity_item_class_uid,
                     "units": {unit.uid for unit in item.unit_definitions},
-                    "terms": {(term.uid, term.codelist_uid) for term in item.ct_terms},
+                    "terms": {
+                        (
+                            term.uid,
+                            term.codelist_uid,
+                            term.from_sdtmig_version,
+                            term.to_sdtmig_version,
+                        )
+                        for term in item.ct_terms
+                    },
                     "text_value": item.text_value,
                     "ct_codelist": item.ct_codelist.uid if item.ct_codelist else None,
                 }
@@ -1258,13 +1424,7 @@ class ActivityInstanceAttributesRepository(
         for activity_item_node in value_item_nodes:
             item_class_uid = activity_item_node.has_activity_item_class.get().uid
             unit_nodes = activity_item_node.has_unit_definition.all()
-            ct_terms = [
-                {
-                    "uid": term_context.has_selected_term.single().uid,
-                    "codelist_uid": term_context.has_selected_codelist.single().uid,
-                }
-                for term_context in activity_item_node.has_ct_term.all()
-            ]
+            ct_terms = get_ct_term_items(activity_item_node)
             codelist_node = activity_item_node.has_codelist.get_or_none()
 
             value_activity_items.append(
@@ -1274,7 +1434,12 @@ class ActivityInstanceAttributesRepository(
                     "class": item_class_uid,
                     "units": {unit_node.uid for unit_node in unit_nodes},
                     "terms": {
-                        (ct_term["uid"], ct_term["codelist_uid"])
+                        (
+                            ct_term.uid,
+                            ct_term.codelist_uid,
+                            ct_term.from_sdtmig_version,
+                            ct_term.to_sdtmig_version,
+                        )
                         for ct_term in ct_terms
                     },
                     "text_value": activity_item_node.text_value,
@@ -1303,6 +1468,14 @@ class ActivityInstanceAttributesRepository(
             or bool(ar.concept_vo.is_legacy_usage) != bool(value.is_legacy_usage)
             or bool(ar.concept_vo.is_derived) != bool(value.is_derived)
             or ar.concept_vo.legacy_description != value.legacy_description
+            or ar.concept_vo.default_number_of_decimals
+            != value.default_number_of_decimals
+            or ar.concept_vo.adam_param != value.adam_param
+            or ar.concept_vo.adam_conv_unit_param_code
+            != value.adam_conv_unit_param_code
+            or ar.concept_vo.adam_conv_unit_param != value.adam_conv_unit_param
+            or ar.concept_vo.conv_unit_topic_code != value.conv_unit_topic_code
+            or ar.concept_vo.derivation_specification != value.derivation_specification
         )
 
         item_data_changed = self._has_item_data_changed(
@@ -1312,6 +1485,10 @@ class ActivityInstanceAttributesRepository(
         are_rels_changed = (
             ar.concept_vo.activity_instance_class_uid
             != value.activity_instance_class.get().uid
+            or ar.concept_vo.derivation_data_model_catalogue
+            != getattr(value.derivation_in_data_model.get_or_none(), "name", None)
+            or set(ar.concept_vo.derived_from_activity_instance_uids or [])
+            != {root.uid for root in value.derived_from.all()}
             or item_data_changed
         )
         return are_concept_properties_changed or are_props_changed or are_rels_changed
@@ -1349,6 +1526,18 @@ class ActivityInstanceAttributesRepository(
                 is_legacy_usage=input_dict.get("is_legacy_usage", False),
                 is_derived=input_dict.get("is_derived", False),
                 legacy_description=input_dict.get("legacy_description"),
+                default_number_of_decimals=input_dict.get("default_number_of_decimals"),
+                adam_param=input_dict.get("adam_param"),
+                adam_conv_unit_param_code=input_dict.get("adam_conv_unit_param_code"),
+                adam_conv_unit_param=input_dict.get("adam_conv_unit_param"),
+                conv_unit_topic_code=input_dict.get("conv_unit_topic_code"),
+                derivation_specification=input_dict.get("derivation_specification"),
+                derivation_data_model_catalogue=input_dict.get(
+                    "derivation_data_model_catalogue"
+                ),
+                derived_from_activity_instance_uids=input_dict.get(
+                    "derived_from_activity_instance_uids"
+                ),
                 activity_items=[
                     ActivityItemVO.from_repository_values(
                         is_adam_param_specific=activity_item.get(
@@ -1365,6 +1554,8 @@ class ActivityInstanceAttributesRepository(
                                 uid=term["uid"],
                                 name=term["name"],
                                 codelist_uid=term["codelist_uid"],
+                                from_sdtmig_version=term.get("from_sdtmig_version"),
+                                to_sdtmig_version=term.get("to_sdtmig_version"),
                             )
                             for term in activity_item.get("ct_terms")
                         ],
@@ -1424,7 +1615,6 @@ class ActivityInstanceAttributesRepository(
             activity_item_class_root = (
                 activity_item.has_activity_item_class.get_or_none()
             )
-            ct_terms = []
             unit_definitions = []
             for unit in activity_item.has_unit_definition.all():
                 ct_dimension_context = (
@@ -1448,15 +1638,7 @@ class ActivityInstanceAttributesRepository(
                         dimension_name=dimension_name,
                     )
                 )
-            for term_context in activity_item.has_ct_term.all():
-                term_root = term_context.has_selected_term.single()
-                ct_terms.append(
-                    CTTermItem(
-                        uid=term_root.uid,
-                        name=term_root.has_name_root.single().has_version.single().name,
-                        codelist_uid=term_context.has_selected_codelist.single().uid,
-                    )
-                )
+            ct_terms = get_ct_term_items(activity_item)
             if codelist := activity_item.has_codelist.get_or_none():
                 name_root = codelist.has_name_root.get()
                 name_value = name_root.has_latest_value.get()
@@ -1498,6 +1680,18 @@ class ActivityInstanceAttributesRepository(
                 is_legacy_usage=value.is_legacy_usage or False,
                 is_derived=value.is_derived or False,
                 legacy_description=value.legacy_description,
+                default_number_of_decimals=value.default_number_of_decimals,
+                adam_param=value.adam_param,
+                adam_conv_unit_param_code=value.adam_conv_unit_param_code,
+                adam_conv_unit_param=value.adam_conv_unit_param,
+                conv_unit_topic_code=value.conv_unit_topic_code,
+                derivation_specification=value.derivation_specification,
+                derivation_data_model_catalogue=getattr(
+                    value.derivation_in_data_model.get_or_none(), "name", None
+                ),
+                derived_from_activity_instance_uids=[
+                    root.uid for root in value.derived_from.all()
+                ],
                 activity_items=activity_item_vos,
             ),
             library=LibraryVO.from_input_values_2(
@@ -1534,6 +1728,8 @@ class ActivityInstanceAttributesRepository(
                         uid=term["uid"],
                         name=term["name"],
                         codelist_uid=term["codelist_uid"],
+                        from_sdtmig_version=term.get("from_sdtmig_version"),
+                        to_sdtmig_version=term.get("to_sdtmig_version"),
                     )
                 )
             if codelist := activity_item.has_codelist.get_or_none():
@@ -1583,6 +1779,18 @@ class ActivityInstanceAttributesRepository(
                 is_legacy_usage=value.is_legacy_usage or False,
                 is_derived=value.is_derived or False,
                 legacy_description=value.legacy_description,
+                default_number_of_decimals=value.default_number_of_decimals,
+                adam_param=value.adam_param,
+                adam_conv_unit_param_code=value.adam_conv_unit_param_code,
+                adam_conv_unit_param=value.adam_conv_unit_param,
+                conv_unit_topic_code=value.conv_unit_topic_code,
+                derivation_specification=value.derivation_specification,
+                derivation_data_model_catalogue=getattr(
+                    value.derivation_in_data_model.get_or_none(), "name", None
+                ),
+                derived_from_activity_instance_uids=[
+                    root.uid for root in value.derived_from.all()
+                ],
                 activity_items=activity_item_vos,
             ),
             library=LibraryVO.from_input_values_2(
@@ -1606,6 +1814,14 @@ class ActivityInstanceAttributesRepository(
             coalesce(concept_value.is_legacy_usage, false) AS is_legacy_usage,
             coalesce(concept_value.is_derived, false) AS is_derived,
             concept_value.legacy_description AS legacy_description,
+            concept_value.default_number_of_decimals AS default_number_of_decimals,
+            concept_value.adam_param AS adam_param,
+            concept_value.adam_conv_unit_param_code AS adam_conv_unit_param_code,
+            concept_value.adam_conv_unit_param AS adam_conv_unit_param,
+            concept_value.conv_unit_topic_code AS conv_unit_topic_code,
+            concept_value.derivation_specification AS derivation_specification,
+            head([(concept_value)-[:DERIVATION_IN_DATA_MODEL]->(catalogue:DataModelCatalogue) | catalogue.name]) AS derivation_data_model_catalogue,
+            [(concept_value)-[:DERIVED_FROM]->(derived_from_root:ActivityInstanceRoot) | derived_from_root.uid] AS derived_from_activity_instance_uids,
             
             head([(concept_value)-[:ACTIVITY_INSTANCE_CLASS]->
             (activity_instance_class_root:ActivityInstanceClassRoot)-[:LATEST]->(activity_instance_class_value:ActivityInstanceClassValue)
@@ -1617,13 +1833,21 @@ class ActivityInstanceAttributesRepository(
                     activity_item_class_uid: activity_item_class_root.uid,
                     activity_item_class_name: activity_item_class_value.name,
                     ct_terms: COLLECT {
-                        MATCH (activity_item)-[:HAS_CT_TERM]->(ct_term_context:CTTermContext)
+                        MATCH (activity_item)-[has_ct_term:HAS_CT_TERM]->(ct_term_context:CTTermContext)
                         -[:HAS_SELECTED_TERM]->(term_root:CTTermRoot)
                         -[:HAS_NAME_ROOT]->(term_name_root:CTTermNameRoot)
                         -[:LATEST]->(term_name_value:CTTermNameValue)
                         MATCH (ct_term_context)-[:HAS_SELECTED_CODELIST]->(codelist_root:CTCodelistRoot)
                         MATCH (ct_codelist_term:CTCodelistTerm)-[:HAS_TERM_ROOT]->(term_root)
-                        RETURN {uid: term_root.uid, name: term_name_value.name, codelist_uid: codelist_root.uid, submission_value: ct_codelist_term.submission_value}
+                        RETURN {
+                            uid: term_root.uid,
+                            name: term_name_value.name,
+                            codelist_uid: codelist_root.uid,
+                            submission_value: ct_codelist_term.submission_value,
+                            from_sdtmig_version: has_ct_term.from_sdtmig_version,
+                            to_sdtmig_version: has_ct_term.to_sdtmig_version
+                        }
+                        ORDER BY has_ct_term.to_sdtmig_version IS NULL DESC
                     },
                     unit_definitions: [
                         (activity_item)-[:HAS_UNIT_DEFINITION]->(unit_definition_root:UnitDefinitionRoot)-[:LATEST]->
@@ -2192,7 +2416,7 @@ class ActivityInstanceGroupingsRepository(
                     (activity_grouping:ActivityGrouping)<-[:HAS_GROUPING]-(activity_value)
                 | activity_value.name
             ]) as activity_name,
-            apoc.coll.toSet([(concept_root)-[:LATEST]->(groupings_value:ActivityInstanceGroupingValue)-[:HAS_ACTIVITY]->(activity_grouping:ActivityGrouping)
+            coll.distinct([(concept_root)-[:LATEST]->(groupings_value:ActivityInstanceGroupingValue)-[:HAS_ACTIVITY]->(activity_grouping:ActivityGrouping)
             | {
                 activity: head(apoc.coll.sortMulti([(activity_grouping)<-[:HAS_GROUPING]-(activity_value:ActivityValue)<-[has_version:HAS_VERSION]-
                     (activity_root:ActivityRoot) | 
@@ -2241,7 +2465,7 @@ class ActivityInstanceGroupingsRepository(
             filter_by_activity_names = (
                 "size([(concept_root)-[:HAS_GROUPING_ROOT]->(:ActivityInstanceGroupingRoot)"
                 "-[:LATEST]->(:ActivityInstanceGroupingValue)-[:HAS_ACTIVITY]->(:ActivityGrouping)"
-                "<-[:HAS_GROUPING]-(activity_value:ActivityValue) "
+                "<-[:HAS_GROUPING]-(activity_value:ActivityValue)<-[:LATEST_FINAL]-(:ActivityRoot) "
                 "WHERE activity_value.name IN $activity_names | activity_value.name]) > 0"
             )
             filter_parameters.append(filter_by_activity_names)

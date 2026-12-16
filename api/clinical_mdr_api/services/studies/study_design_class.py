@@ -7,19 +7,12 @@ from clinical_mdr_api.domains.enums import StudyDesignClassEnum
 from clinical_mdr_api.domains.study_selections.study_selection_branch_arm import (
     StudySelectionBranchArmAR,
 )
-from clinical_mdr_api.domains.study_selections.study_selection_cohort import (
-    StudySelectionCohortAR,
-)
 from clinical_mdr_api.models.study_selections.study_selection import (
     StudyDesignClass,
     StudyDesignClassInput,
-    StudySourceVariableInput,
 )
 from clinical_mdr_api.services._meta_repository import MetaRepository
 from clinical_mdr_api.services._utils import ensure_transaction
-from clinical_mdr_api.services.studies.study_source_variable import (
-    StudySourceVariableService,
-)
 from common import exceptions
 from common.auth.user import user
 
@@ -120,50 +113,27 @@ class StudyDesignClassService:
                     author_id=self.author,
                 )
             )
-            # The StudyBranchArms should be removed in both cases when we are switching:
-            # - from Cohort stepper into Study with arms only as there we don't need StudyBranchArms
-            # - from Study with arms only into Cohort stepper as Cohort stepper needs to define StudyBranchArms in the new model
-            branch_arm_aggregate: StudySelectionBranchArmAR = (
-                self._repos.study_branch_arm_repository.find_by_study(
-                    study_uid=study_uid, for_update=True
-                )
-            )
-            for study_branch_arm in branch_arm_aggregate.study_branch_arms_selection:
-                branch_arm_aggregate.remove_branch_arm_selection(
-                    study_branch_arm.study_selection_uid
-                )
-
-            self._repos.study_branch_arm_repository.save(
-                branch_arm_aggregate, self.author
-            )
-            # When we are switching from Cohort stepper into Study with arms only
+            # When we are switching from Study with arms only into Cohort stepper, the StudyBranchArms
+            # are removed, as Cohort stepper needs to define StudyBranchArms in the new model
             if (
-                previous_node.value
-                == StudyDesignClassEnum.STUDY_WITH_COHORTS_BRANCHES_AND_SUBPOPULATIONS.value
+                previous_node.value == StudyDesignClassEnum.MANUAL.value
                 and study_design_class_input.value.value
-                == StudyDesignClassEnum.MANUAL.value
+                == StudyDesignClassEnum.STUDY_WITH_COHORTS_BRANCHES_AND_SUBPOPULATIONS.value
             ):
-                # Remove all StudyCohorts from the Study as switching to Study with arms only and StudyCohorts are not needed there
-                cohort_aggregate: StudySelectionCohortAR = (
-                    self._repos.study_cohort_repository.find_by_study(
+                branch_arm_aggregate: StudySelectionBranchArmAR = (
+                    self._repos.study_branch_arm_repository.find_by_study(
                         study_uid=study_uid, for_update=True
                     )
                 )
-                for study_cohort in cohort_aggregate.study_cohorts_selection:
-                    cohort_aggregate.remove_cohort_selection(
-                        study_cohort.study_selection_uid
+                for (
+                    study_branch_arm
+                ) in branch_arm_aggregate.study_branch_arms_selection:
+                    branch_arm_aggregate.remove_branch_arm_selection(
+                        study_branch_arm.study_selection_uid
                     )
-                self._repos.study_cohort_repository.save(cohort_aggregate, self.author)
-                if self._repos.study_source_variable_repository.source_variable_exists(
-                    study_uid=study_uid
-                ):
-                    study_source_variable_service = StudySourceVariableService()
-                    study_source_variable_service.edit(
-                        study_uid=study_uid,
-                        study_source_variable_input=StudySourceVariableInput(
-                            source_variable=None, source_variable_description=None
-                        ),
-                    )
+                self._repos.study_branch_arm_repository.save(
+                    branch_arm_aggregate, self.author
+                )
         else:
             study_design_class_node = previous_node
         return StudyDesignClass.model_validate(study_design_class_node)

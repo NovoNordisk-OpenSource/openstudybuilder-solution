@@ -1,4 +1,4 @@
-@REQ_ID:1074260
+@REQ_ID:novo-osb-urs-study-activity-soa
 Feature: Manage and Maintain Study SOA preferences functionality in OpenStudyBuilder API
 
 # All the scenarios in this Gherkin specification, with flowchart (SoA), will include testing Protocal SoA, Detailed SoA and Operational SoA. 

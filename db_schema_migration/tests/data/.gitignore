@@ -1,0 +1,6 @@
+# Correction test fixtures are confidential (prod-derived seeds) and live in
+# the private repo, not here. Ignore them so a local checkout of the private
+# corrections next to this tree can't accidentally re-commit them into public.
+# NOTE: scoped to db_before_correction_* only — the db_before_migration_*
+# fixtures are public (sanitized) and MUST stay tracked.
+db_before_correction_*.py

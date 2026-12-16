@@ -423,6 +423,7 @@ Once the timeframe template has been approved, only the surrounding text (exclud
             "model": ErrorResponse,
             "description": "Not Found - The timeframe template with the specified 'timeframe_template_uid' could not be found.",
         },
+        409: _generic_descriptions.ERROR_409,
     },
 )
 def edit(

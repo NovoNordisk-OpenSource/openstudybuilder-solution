@@ -569,6 +569,7 @@ import studyEpochsApi from '@/api/studyEpochs'
 import terms from '@/api/controlledTerminology/terms'
 import ConfirmDialog from '@/components/tools/ConfirmDialog.vue'
 import visitConstants from '@/constants/visits'
+import unitConstants from '@/constants/units'
 import { useVisitTimeReferenceTerms } from '@/composables/visitTimeReferenceTerms'
 import { useVisitTypeTerms } from '@/composables/visitTypeTerms'
 import { useEpochsStore } from '@/stores/studies-epochs'
@@ -734,7 +735,7 @@ const isFixedWindowVisitType = computed(
 
 const timeUnits = computed(() =>
   epochsStore.studyTimeUnits.filter((unit) =>
-    ['days', 'weeks', 'years'].includes(unit.name?.toLowerCase())
+    unitConstants.VISIT_TIME_UNIT_NAMES.includes(unit.name?.toLowerCase())
   )
 )
 

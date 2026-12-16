@@ -2,6 +2,7 @@ import { getCurrStudyUid, getShortUniqueId } from "../helper_functions"
 
 let soaGroup_uid, footnotes_uid
 const studyActivityUrl = (study_uid, study_activity_uid) => `/studies/${study_uid}/study-activities/${study_activity_uid}`
+const studySoaGroupUrl = (study_uid, study_soa_group_uid) => `/studies/${study_uid}/study-soa-groups/${study_soa_group_uid}`
 const studyActivitiesUrl = (study_uid) => `/studies/${study_uid}/study-activities?page_number=1&page_size=0`
 const studyActivityBatchUrl = (study_uid) => `/studies/${study_uid}/study-activities/batch`
 const flowchartGroupUrl = () => '/ct/codelists/terms?page_size=100&codelist_submission_value=FLWCRTGRP'
@@ -17,10 +18,26 @@ Cypress.Commands.add('deleteAllFootnotesFromStudy', (study_uid) => footnotes_uid
 
 Cypress.Commands.add('deleteActivityFromStudy', (study_uid, activity_uid) => cy.sendDeleteRequest(studyActivityUrl(study_uid, activity_uid)))
 
-Cypress.Commands.add('getExistingStudyActivities', (study_uid) => {
-  cy.sendGetRequest(studyActivitiesUrl(study_uid)).then((response) => {
+Cypress.Commands.add('getStudyActivities', (study_uid) => {
+  return cy.sendGetRequest(studyActivitiesUrl(study_uid)).then(response => response.body.items)
+})
+
+Cypress.Commands.add('updateStudyActivityVisibility', (study_uid, study_activity_uid, visible) => {
+  return cy.sendUpdateRequest('PATCH', studyActivityUrl(study_uid, study_activity_uid), {
+    show_activity_in_protocol_flowchart: visible,
+  })
+})
+
+Cypress.Commands.add('updateStudySoaGroupVisibility', (study_uid, study_soa_group_uid, visible) => {
+  return cy.sendUpdateRequest('PATCH', studySoaGroupUrl(study_uid, study_soa_group_uid), {
+    show_soa_group_in_protocol_flowchart: visible,
+  })
+})
+
+Cypress.Commands.add('getStudyActivitiesUids', (study_uid) => {
+  cy.getStudyActivities(study_uid).then((items) => {
     let uid_array = []
-    response.body.items.forEach(item => uid_array.push(item.study_activity_uid))
+    items.forEach(item => uid_array.push(item.study_activity_uid))
     return uid_array
   })
 })

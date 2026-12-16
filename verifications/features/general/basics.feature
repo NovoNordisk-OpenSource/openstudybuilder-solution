@@ -1,4 +1,4 @@
-@REQ_ID:1370753
+@REQ_ID:novo-osb-urs-preservation-traceability-gxp-process
 Feature: Basic data model rules
     @impact:library_quality
     Scenario: Naming properties on nodes should not have leading or trailing spaces

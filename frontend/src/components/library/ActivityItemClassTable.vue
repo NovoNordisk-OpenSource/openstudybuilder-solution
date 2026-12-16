@@ -9,6 +9,10 @@
     item-value="uid"
     column-data-resource="activity-item-classes"
     :column-data-parameters="{ is_nsv: false }"
+    advanced-search
+    :search-key="null"
+    :search-fields="[nameLabel]"
+    :table-schema="tableSchema"
     :history-config="{
       dataFetcher: fetchAuditTrail,
       changeField: 'change_description',
@@ -84,6 +88,7 @@ import StatusChip from '@/components/tools/StatusChip.vue'
 import api from '@/api/activityItemClasses'
 import statuses from '@/constants/statuses'
 import filteringParameters from '@/utils/filteringParameters'
+import { useTableSchema } from '@/composables/tableSchema'
 
 const { t } = useI18n()
 const roles = inject('roles')
@@ -109,6 +114,10 @@ const headers = [
   { key: 'version', title: t('_global.version') },
   { key: 'status', title: t('_global.status') },
 ]
+
+const nameLabel = headers.find((header) => header.key === 'name').title
+// Which fields can be searched and filtered is declared by the API
+const { schema: tableSchema } = useTableSchema(() => api.getTableSchema())
 
 const historyHeaders = [
   { key: 'name', title: t('_global.name') },
@@ -176,6 +185,14 @@ const fetchItems = (filters, options, filtersUpdated) => {
     filtersUpdated
   )
   params.is_nsv = false
+  const searchTerm = (options?.search ?? table.value?.search ?? '').trim()
+  if (searchTerm) {
+    params.search = searchTerm
+    params.search_mode = table.value?.searchMode
+    if (table.value?.searchFieldsParam) {
+      params.search_fields = table.value.searchFieldsParam
+    }
+  }
   api.getAll(params).then((resp) => {
     items.value = resp.data.items
     total.value = resp.data.total

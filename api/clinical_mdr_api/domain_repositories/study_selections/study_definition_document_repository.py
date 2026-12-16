@@ -3,6 +3,7 @@ from neomodel import db
 from clinical_mdr_api.domain_repositories._utils.helpers import (
     acquire_write_lock_study_value,
 )
+from clinical_mdr_api.domain_repositories._utils.transactions import ensure_transaction
 from clinical_mdr_api.domain_repositories.generic_repository import (
     _manage_versioning_with_relations,
 )
@@ -13,7 +14,6 @@ from clinical_mdr_api.domain_repositories.models.study_selections import (
 from clinical_mdr_api.domains.study_definition_aggregates.study_metadata import (
     StudyStatus,
 )
-from clinical_mdr_api.services._utils import ensure_transaction
 from common.auth.user import user
 from common.config import settings
 

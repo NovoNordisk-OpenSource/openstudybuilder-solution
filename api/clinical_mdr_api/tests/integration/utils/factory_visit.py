@@ -81,7 +81,8 @@ def create_study_visit_codelists(
     create_epoch_codelist: bool = True,
 ):
     _catalogue_name, library_name = get_catalogue_name_library_name(use_test_utils)
-    catalogue_name = settings.sdtm_ct_catalogue_name
+    catalogue_name = settings.osb_ct_catalogue_name
+    sdtm_catalogue_name = settings.sdtm_ct_catalogue_name
     if create_epoch_codelist:
         create_study_epoch_codelists_ret_cat_and_lib(use_test_utils)
 
@@ -122,14 +123,14 @@ def create_study_visit_codelists(
     ct_unit_codelist = create_codelist(
         "CT Unit",
         "CTCodelist_CTUnit",
-        catalogue_name,
+        sdtm_catalogue_name,
         library_name,
         submission_value=settings.unit_cl_submval,
     )
     create_ct_term(
         "ct unit 1",
         "unit1-ct-uid",
-        catalogue_name,
+        sdtm_catalogue_name,
         library_name,
         codelists=[
             {
@@ -142,7 +143,7 @@ def create_study_visit_codelists(
     create_ct_term(
         "ct unit 2",
         "unit2-ct-uid",
-        catalogue_name,
+        sdtm_catalogue_name,
         library_name,
         codelists=[
             {

@@ -89,5 +89,5 @@ function createTag(tag) {
 
 function selectTagStudy(study) {
     cy.get('[data-cy="select-study-to-tag"] input').clear().type(study)
-    cy.selectAutoComplete("select-study-to-tag", study, { defocus: false })
+    cy.selectAutoComplete("select-study-to-tag", study)
 }

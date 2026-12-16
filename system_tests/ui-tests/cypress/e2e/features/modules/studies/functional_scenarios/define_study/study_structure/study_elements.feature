@@ -1,4 +1,4 @@
-@REQ_ID:1074254 @manual_test
+@REQ_ID:novo-osb-urs-manage-study-design-structure @manual_test
 Feature: Studies - Define Study - Study Structure - Study Elements
 
     As a system user,

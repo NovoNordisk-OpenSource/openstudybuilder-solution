@@ -174,7 +174,7 @@ if (DEMO_MODE) {
 }
 
 const statusTabs = [
-  { value: 'all', label: 'All' },
+  { value: 'all', label: t('_global.all') },
   { value: 'final', label: 'Final' },
   { value: 'draft', label: 'Draft' },
   { value: 'retired', label: 'Retired' },

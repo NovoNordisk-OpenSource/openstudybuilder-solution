@@ -460,6 +460,7 @@ Once the endpoint template has been approved, only the surrounding text (excludi
             "model": ErrorResponse,
             "description": "Not Found - The endpoint template with the specified 'endpoint_template_uid' could not be found.",
         },
+        409: _generic_descriptions.ERROR_409,
     },
 )
 def edit(
@@ -754,6 +755,7 @@ def get_parameters(
             "model": ErrorResponse,
             "description": "Not Found - The endpoint template with the specified 'endpoint_template_uid' could not be found.",
         },
+        409: _generic_descriptions.ERROR_409,
     },
 )
 def create_pre_instance(

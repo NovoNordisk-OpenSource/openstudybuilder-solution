@@ -6,8 +6,8 @@ from clinical_mdr_api.tests.utils.checks import (
     assert_response_status_code,
 )
 
-LICENSE_RE = re.compile(r"\blicense\b", re.IGNORECASE)
-GNU_RE = re.compile(r"\bGNU\b")
+COPYRIGHT_RE = re.compile(r"\bcopyright\b", re.IGNORECASE)
+COMPANY_RE = re.compile(r"\bNovo Nordisk\b")
 
 
 def test_license(api_client):
@@ -15,5 +15,5 @@ def test_license(api_client):
     assert_response_status_code(response, 200)
     assert_response_content_type(response, MARKDOWN_TEXT_CONTENT_TYPE)
     assert len(response.text) > 10
-    assert LICENSE_RE.search(response.text)
-    assert GNU_RE.search(response.text)
+    assert COPYRIGHT_RE.search(response.text)
+    assert COMPANY_RE.search(response.text)

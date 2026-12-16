@@ -55,110 +55,17 @@
           color="nnBaseBlue"
           rounded="lg"
         >
-          <v-card-text class="pa-4">
-            <div class="d-flex align-center flex-wrap ga-2">
-              <span class="text-body-medium font-weight-medium mr-2">
-                {{
-                  isExchangeActivityFromRequestLibrary
-                    ? $t('StudyActivityForm.exchanging_placeholder')
-                    : $t('StudyActivityForm.exchanging_study_activity')
-                }}:
-              </span>
-              <div
-                v-if="exchangeActivityData.study_soa_group"
-                class="d-flex align-center ga-1"
-              >
-                <span class="text-body-medium">
-                  {{ $t('StudyActivityForm.flowchart_group') }}:
-                  {{ exchangeActivityData.study_soa_group.soa_group_term_name }}
-                </span>
-                <v-icon
-                  :icon="
-                    exchangeActivityData.show_soa_group_in_protocol_flowchart
-                      ? 'mdi-eye-outline'
-                      : 'mdi-eye-off-outline'
-                  "
-                  :color="
-                    exchangeActivityData.show_soa_group_in_protocol_flowchart
-                      ? 'success'
-                      : undefined
-                  "
-                  size="small"
-                />
-              </div>
-              <div
-                v-if="exchangeActivityData.study_activity_group"
-                class="d-flex align-center ga-1"
-              >
-                <span class="text-body-medium">
-                  {{ $t('StudyActivity.activity_group') }}:
-                  {{
-                    exchangeActivityData.study_activity_group
-                      .activity_group_name
-                  }}
-                </span>
-                <v-icon
-                  :icon="
-                    exchangeActivityData.show_activity_group_in_protocol_flowchart
-                      ? 'mdi-eye-outline'
-                      : 'mdi-eye-off-outline'
-                  "
-                  :color="
-                    exchangeActivityData.show_activity_group_in_protocol_flowchart
-                      ? 'success'
-                      : undefined
-                  "
-                  size="small"
-                />
-              </div>
-              <div
-                v-if="exchangeActivityData.study_activity_subgroup"
-                class="d-flex align-center ga-1"
-              >
-                <span class="text-body-medium">
-                  {{ $t('StudyActivity.activity_sub_group') }}:
-                  {{
-                    exchangeActivityData.study_activity_subgroup
-                      .activity_subgroup_name
-                  }}
-                </span>
-                <v-icon
-                  :icon="
-                    exchangeActivityData.show_activity_subgroup_in_protocol_flowchart
-                      ? 'mdi-eye-outline'
-                      : 'mdi-eye-off-outline'
-                  "
-                  :color="
-                    exchangeActivityData.show_activity_subgroup_in_protocol_flowchart
-                      ? 'success'
-                      : undefined
-                  "
-                  size="small"
-                />
-              </div>
-              <div
-                v-if="exchangeActivityData.activity"
-                class="d-flex align-center ga-1"
-              >
-                <span class="text-body-medium">
-                  {{ $t('StudyActivity.activity') }}:
-                  {{ exchangeActivityData.activity.name }}
-                </span>
-                <v-icon
-                  :icon="
-                    exchangeActivityData.show_activity_in_protocol_flowchart
-                      ? 'mdi-eye-outline'
-                      : 'mdi-eye-off-outline'
-                  "
-                  :color="
-                    exchangeActivityData.show_activity_in_protocol_flowchart
-                      ? 'success'
-                      : undefined
-                  "
-                  size="small"
-                />
-              </div>
-            </div>
+          <v-card-text class="pa-4 d-flex align-center flex-wrap ga-2">
+            <span class="text-body-medium font-weight-medium mr-2">
+              {{
+                isExchangeActivityFromRequestLibrary
+                  ? $t('StudyActivityForm.exchanging_placeholder')
+                  : $t('StudyActivityForm.exchanging_study_activity')
+              }}:
+            </span>
+            <span v-if="exchangeActivityPath" class="text-body-medium">
+              {{ exchangeActivityPath }}
+            </span>
           </v-card-text>
         </v-card>
         <NNTable
@@ -258,110 +165,17 @@
           color="nnBaseBlue"
           rounded="lg"
         >
-          <v-card-text class="pa-4">
-            <div class="d-flex align-center flex-wrap ga-2">
-              <span class="text-body-medium font-weight-medium mr-2">
-                {{
-                  isExchangeActivityFromRequestLibrary
-                    ? $t('StudyActivityForm.exchanging_placeholder')
-                    : $t('StudyActivityForm.exchanging_study_activity')
-                }}:
-              </span>
-              <div
-                v-if="exchangeActivityData.study_soa_group"
-                class="d-flex align-center ga-1"
-              >
-                <span class="text-body-medium">
-                  {{ $t('StudyActivityForm.flowchart_group') }}:
-                  {{ exchangeActivityData.study_soa_group.soa_group_term_name }}
-                </span>
-                <v-icon
-                  :icon="
-                    exchangeActivityData.show_soa_group_in_protocol_flowchart
-                      ? 'mdi-eye-outline'
-                      : 'mdi-eye-off-outline'
-                  "
-                  :color="
-                    exchangeActivityData.show_soa_group_in_protocol_flowchart
-                      ? 'success'
-                      : undefined
-                  "
-                  size="small"
-                />
-              </div>
-              <div
-                v-if="exchangeActivityData.study_activity_group"
-                class="d-flex align-center ga-1"
-              >
-                <span class="text-body-medium">
-                  {{ $t('StudyActivity.activity_group') }}:
-                  {{
-                    exchangeActivityData.study_activity_group
-                      .activity_group_name
-                  }}
-                </span>
-                <v-icon
-                  :icon="
-                    exchangeActivityData.show_activity_group_in_protocol_flowchart
-                      ? 'mdi-eye-outline'
-                      : 'mdi-eye-off-outline'
-                  "
-                  :color="
-                    exchangeActivityData.show_activity_group_in_protocol_flowchart
-                      ? 'success'
-                      : undefined
-                  "
-                  size="small"
-                />
-              </div>
-              <div
-                v-if="exchangeActivityData.study_activity_subgroup"
-                class="d-flex align-center ga-1"
-              >
-                <span class="text-body-medium">
-                  {{ $t('StudyActivity.activity_sub_group') }}:
-                  {{
-                    exchangeActivityData.study_activity_subgroup
-                      .activity_subgroup_name
-                  }}
-                </span>
-                <v-icon
-                  :icon="
-                    exchangeActivityData.show_activity_subgroup_in_protocol_flowchart
-                      ? 'mdi-eye-outline'
-                      : 'mdi-eye-off-outline'
-                  "
-                  :color="
-                    exchangeActivityData.show_activity_subgroup_in_protocol_flowchart
-                      ? 'success'
-                      : undefined
-                  "
-                  size="small"
-                />
-              </div>
-              <div
-                v-if="exchangeActivityData.activity"
-                class="d-flex align-center ga-1"
-              >
-                <span class="text-body-medium">
-                  {{ $t('StudyActivity.activity') }}:
-                  {{ exchangeActivityData.activity.name }}
-                </span>
-                <v-icon
-                  :icon="
-                    exchangeActivityData.show_activity_in_protocol_flowchart
-                      ? 'mdi-eye-outline'
-                      : 'mdi-eye-off-outline'
-                  "
-                  :color="
-                    exchangeActivityData.show_activity_in_protocol_flowchart
-                      ? 'success'
-                      : undefined
-                  "
-                  size="small"
-                />
-              </div>
-            </div>
+          <v-card-text class="pa-4 d-flex align-center flex-wrap ga-2">
+            <span class="text-body-medium font-weight-medium mr-2">
+              {{
+                isExchangeActivityFromRequestLibrary
+                  ? $t('StudyActivityForm.exchanging_placeholder')
+                  : $t('StudyActivityForm.exchanging_study_activity')
+              }}:
+            </span>
+            <span v-if="exchangeActivityPath" class="text-body-medium">
+              {{ exchangeActivityPath }}
+            </span>
           </v-card-text>
         </v-card>
         <NNTable
@@ -384,6 +198,10 @@
           column-data-resource="concepts/activities/activities"
           :filters-modify-function="modifyFilters"
           :loading-watcher="stopLoading"
+          advanced-search
+          :search-key="null"
+          :search-fields="[$t('StudyActivity.activity')]"
+          :table-schema="tableSchema"
           @filter="getActivities"
         >
           <template #beforeSwitches="">
@@ -695,6 +513,7 @@ import { useStudiesGeneralStore } from '@/stores/studies-general'
 import ChoiceField from '@/components/ui/ChoiceField.vue'
 import StudySelectorField from '@/components/studies/StudySelectorField.vue'
 import { useFeatureFlagsStore } from '@/stores/feature-flags'
+import { useTableSchema } from '@/composables/tableSchema'
 
 const notificationHub = inject('notificationHub')
 const featureFlagsStore = useFeatureFlagsStore()
@@ -751,11 +570,23 @@ const selectionTable = ref()
 const selectionLibraryTable = ref()
 const selectedOnly = ref(false)
 const timeout = ref(null)
+const { schema: tableSchema } = useTableSchema(() =>
+  activitiesApi.getTableSchema('activities')
+)
 const sameGroup = ref(false)
 const unifiedGroup = ref(null)
 const stopLoading = ref(null)
 const isExchangeActivityFromRequestLibrary = ref(false)
 const exchangeActivityData = ref(null)
+const exchangeActivityPath = computed(() => {
+  const data = exchangeActivityData.value
+  return [
+    data?.study_soa_group?.soa_group_term_name,
+    data?.study_activity_group?.activity_group_name,
+    data?.study_activity_subgroup?.activity_subgroup_name,
+    data?.activity?.name,
+  ].join(' > ')
+})
 
 const requestTypes = [
   {
@@ -1010,7 +841,10 @@ function getActivities(filters, options) {
       page_size: options && options.itemsPerPage ? options.itemsPerPage : 50,
       total_count: true,
       library_name: libConstants.LIBRARY_SPONSOR,
-      filters: `{"*":{"v":["${form.value.name}"]}, "status":{"v":["${statuses.FINAL}"]}}`,
+      filters: JSON.stringify({ status: { v: [statuses.FINAL] } }),
+      search: form.value.name,
+      search_mode: 'fulltext',
+      search_fields: 'name',
     }
     activitiesApi.get(params, 'activities').then((resp) => {
       const items = []
@@ -1160,6 +994,18 @@ function getActivities(filters, options) {
     if (options && options.sortBy && options.sortBy.length) {
       const ascending = options.sortBy[0].order === 'asc'
       params.sort_by = `{"${options.sortBy[0].key}":${ascending}}`
+    }
+    const searchTerm = (
+      options?.search ??
+      selectionLibraryTable.value?.search ??
+      ''
+    ).trim()
+    if (searchTerm) {
+      params.search = searchTerm
+      params.search_mode = selectionLibraryTable.value?.searchMode
+      if (selectionLibraryTable.value?.searchFieldsParam) {
+        params.search_fields = selectionLibraryTable.value.searchFieldsParam
+      }
     }
     activitiesApi.get(params, 'activities').then((resp) => {
       activities.value = resp.data.items

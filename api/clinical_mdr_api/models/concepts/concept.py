@@ -3,7 +3,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Self, overload
 
-from pydantic import ConfigDict, Field, StrictBool
+from pydantic import ConfigDict, Field, StrictBool, StrictFloat
 
 from clinical_mdr_api.domains.concepts.simple_concepts.lag_time import LagTimeAR
 from clinical_mdr_api.domains.concepts.simple_concepts.numeric_value import (
@@ -266,7 +266,7 @@ class NumericValue(SimpleConcept):
 
 
 class NumericValuePostInput(SimpleConceptPostInput):
-    value: Annotated[float, Field()]
+    value: Annotated[StrictFloat, Field()]
 
 
 class NumericValueWithUnit(NumericValue):

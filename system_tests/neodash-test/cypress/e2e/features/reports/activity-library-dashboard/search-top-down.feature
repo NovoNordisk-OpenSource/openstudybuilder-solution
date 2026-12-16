@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-concept-definitions
 @neodash_tests
 Feature: Activity Library Dashboard - Activity Lib (Search Top-Down)
 
@@ -25,6 +25,7 @@ Feature: Activity Library Dashboard - Activity Lib (Search Top-Down)
             | Select Instance                                                          |
             | Instance Detail                                                          |
             | Instance (Logical View)                                                  |
+        And The panel 'Guide' displays 'select from left to right to drill-down'
 
     Scenario: User must be able to view report values for a selected activity and instance
         Given The neoDash 'Activity Lib (Search Top-Down)' tab is selected
@@ -64,5 +65,4 @@ Feature: Activity Library Dashboard - Activity Lib (Search Top-Down)
         And The user resets the Activity Sub-group selector to blank
         And The user selects a value in the 'List of Activities' table
         Then The 'Activity in Tabular Format' report returns a value
-
 

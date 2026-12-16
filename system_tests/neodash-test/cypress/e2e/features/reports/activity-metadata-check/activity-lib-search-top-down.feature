@@ -1,4 +1,4 @@
-@REQ_ID:1070686
+@REQ_ID:novo-osb-urs-concept-definitions
 @neodash_tests
 Feature: Activity Metadata Check - Activity Lib (search top-down)
 
@@ -26,6 +26,7 @@ Feature: Activity Metadata Check - Activity Lib (search top-down)
             | Select Instance -                                                        |
             | Instance Detail -                                                        |
             | Instance (Logical View) -                                                |
+        And The panel 'Guide' displays 'select from left to right to drill-down'
 
     Scenario: User must be able to search for activities based on class and subclass
         Given The neoDash 'Activity Lib (Search Top-Down)' tab is selected

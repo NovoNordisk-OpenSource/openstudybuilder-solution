@@ -1,6 +1,6 @@
 import datetime
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -195,7 +195,7 @@ CASE COUNT(DISTINCT cohort) WHEN > 0
   THEN 'Y'
   ELSE 'N'
 END AS cohorts_in_study,
-sv.study_id_prefix + "-" + sv.study_number AS study_ids
+s"{sv.study_id_prefix}-{sv.study_number}" AS study_ids
 """
 
     def get_study_structure_overview(self):
@@ -239,7 +239,7 @@ CALL (sv) {
         } as counts
 }
 RETURN
-    sv.study_id_prefix + "-" + sv.study_number AS study_id,
+    s"{sv.study_id_prefix}-{sv.study_number}" AS study_id,
     counts
 """
 
@@ -287,7 +287,12 @@ RETURN
     SIZE([(sv)-[:HAS_STUDY_VISIT]->(:StudyVisit) | 1]) AS visit_count,
     SIZE([(sv)-[:HAS_STUDY_FOOTNOTE]->(:StudySoAFootnote)-[:REFERENCES_STUDY_VISIT]->(:StudyVisit) | 1]) AS visit_footnote_count,
     SIZE([(sv)-[:HAS_STUDY_ACTIVITY]->(:StudyActivity) | 1]) AS study_activity_count,
-    SIZE([(sv)-[:HAS_STUDY_ACTIVITY_SCHEDULE]->(:StudyActivitySchedule) | 1]) AS study_activity_schedule_count
+    SIZE([(sv)-[:HAS_STUDY_ACTIVITY_SCHEDULE]->(:StudyActivitySchedule) | 1]) AS study_activity_schedule_count,
+    SIZE([(sv)-[:HAS_STUDY_DESIGN_POPULATION]->(:StudyDesignPopulation) | 1]) AS design_population_count,
+    SIZE([(sv)-[:HAS_STUDY_SUBGROUP_FACTOR]->(:StudySubgroupFactor) | 1]) AS subgroup_factor_count,
+    SIZE([(sv)-[:HAS_STUDY_SUBGROUP_LEVEL]->(:StudySubgroupLevel) | 1]) AS subgroup_level_count,
+    SIZE([(sv)-[:HAS_STUDY_STRATIFICATION_FACTOR]->(:StudyStratificationFactor) | 1]) AS stratification_factor_count,
+    SIZE([(sv)-[:HAS_STUDY_STRATIFICATION_LEVEL]->(:StudyStratificationLevel) | 1]) AS stratification_level_count
 """
         result, _ = db.cypher_query(query=query, params={"uid": uid})
 
@@ -306,6 +311,11 @@ RETURN
             "visit_footnote_count": counts[7],
             "study_activity_count": counts[8],
             "study_activity_schedule_count": counts[9],
+            "design_population_count": counts[10],
+            "subgroup_factor_count": counts[11],
+            "subgroup_level_count": counts[12],
+            "stratification_factor_count": counts[13],
+            "stratification_level_count": counts[14],
         }
 
     def get_study_selection_labels_for_study(self, study_uid: str) -> list[str]:
@@ -462,7 +472,7 @@ WITH
 with
     study_src,
     study_target,
-    apoc.text.join(to_copy_labels, '|') AS to_copy_labels_text
+    string.join(to_copy_labels, '|') AS to_copy_labels_text
 
 MATCH
     (sr_src:StudyRoot)-[:LATEST]->
@@ -509,8 +519,7 @@ MATCH (selection_src:StudySelection)-[r_ext_src]-(ext_src)
     and not "StudySelection" in labels(ext_src)
     and not "StudyAction" in labels(ext_src)
     and not "StudyValue" in labels(ext_src)
-call apoc.create.relationship(output, type(r_ext_src), Null, ext_src)
-yield rel
+CREATE (output)-[rel:$(type(r_ext_src))]->(ext_src)
 RETURN rel
 """
         parameters = {
@@ -621,11 +630,11 @@ MATCH (sr_target:StudyRoot)-[:LATEST]->(sv_target:StudyValue)-[relationship]-(se
 CALL (to_copy_labels_unw, selection_target) {
     WITH to_copy_labels_unw, selection_target
         WHERE to_copy_labels_unw in labels(selection_target)
-    MATCH (m:Counter{counterId:to_copy_labels_unw+'Counter'})
+    MATCH (m:Counter{counterId:s"{to_copy_labels_unw}Counter"})
     WITH m,to_copy_labels_unw, selection_target
     CALL apoc.atomic.add(m,'count',1,1) yield oldValue, newValue
     WITH toInteger(newValue) as uid_number,to_copy_labels_unw, selection_target
-    with to_copy_labels_unw+"_"+apoc.text.lpad(""+(uid_number), 6, "0") as new_uid, selection_target
+    with to_copy_labels_unw + "_" + apoc.text.lpad(toString(uid_number), 6, "0") as new_uid, selection_target
     SET selection_target.old_uid = selection_target.uid
     SET selection_target.uid = new_uid
 }
@@ -882,7 +891,7 @@ return *
                 {where_stmt()}
 
                 RETURN sr.uid AS uid,
-                    sv.study_id_prefix + '-' + sv.study_number + COALESCE(nullif('-' + sv.study_subpart_acronym, '-'), '') as id,
+                    s"{{sv.study_id_prefix}}-{{sv.study_number}}{{COALESCE(nullif('-' + sv.study_subpart_acronym, '-'), '')}}" as id,
                     sv.study_acronym,
                     sv.study_subpart_acronym
                 ORDER BY uid
@@ -925,8 +934,8 @@ return *
             OPTIONAL MATCH (author:User {{user_id: current_version.author_id}})
             RETURN sr.uid AS uid,
                 sv.study_acronym,
-                sv.study_id_prefix + '-' + sv.study_number + COALESCE(nullif('-' + sv.study_subpart_acronym, '-'), '') as id,
-                sv.study_id_prefix + '-' + sv.study_number as main_id,
+                s"{{sv.study_id_prefix}}-{{sv.study_number}}{{COALESCE(nullif('-' + sv.study_subpart_acronym, '-'), '')}}" as id,
+                s"{{sv.study_id_prefix}}-{{sv.study_number}}" as main_id,
                 sv.study_number,
                 sv.subpart_id,
                 sv.study_subpart_acronym,
@@ -1505,4 +1514,38 @@ return *
 
         Returns:
             None
+        """
+
+    @staticmethod
+    @abstractmethod
+    def get_protocol_soa_layout(
+        study_uid: str,
+        field_names: Collection[str],
+        study_value_version: str | None = None,
+        for_update: bool = False,
+    ) -> dict[str, str]:
+        """
+        Returns the JSON documents of Protocol SoA layout StudyTextFields
+
+        Args:
+            study_uid (str): The unique identifier of the study.
+            field_names (Collection[str]): Of settings.study_protocol_soa_layout_fields.
+            study_value_version (str | None): The version of the Study. Defaults to None for latest version.
+            for_update (bool): Lock the study first, for a read-modify-write.
+
+        Returns:
+            dict[str, str]: The JSON documents by field name, without those never saved.
+        """
+
+    @abstractmethod
+    def save_protocol_soa_layout(
+        self, study_uid: str, field_name: str, value: str
+    ) -> None:
+        """
+        Replaces the JSON document of a Protocol SoA layout StudyTextField
+
+        Args:
+            study_uid (str): The unique identifier of the study.
+            field_name (str): One of settings.study_protocol_soa_layout_fields.
+            value (str): The JSON document.
         """

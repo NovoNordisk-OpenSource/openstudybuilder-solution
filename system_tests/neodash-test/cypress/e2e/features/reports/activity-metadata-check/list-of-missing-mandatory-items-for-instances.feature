@@ -1,4 +1,4 @@
-@REQ_ID:1070686
+@REQ_ID:novo-osb-urs-concept-definitions
 @neodash_tests
 Feature: Activity Metadata Check - List of Missing Mandatory Items for Instances
 

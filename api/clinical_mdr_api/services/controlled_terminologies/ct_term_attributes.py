@@ -61,6 +61,7 @@ class CTTermAttributesService(
                     if "algorithm" in term_input.model_fields_set
                     else item.ct_term_vo.algorithm
                 ),
+                synonyms=item.ct_term_vo.synonyms,
             ),
         )
         self.repository.save(item)

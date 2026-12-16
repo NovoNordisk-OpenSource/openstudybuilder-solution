@@ -149,7 +149,7 @@ class TestIntegrationShards(unittest.TestCase):
 
     def test_paths_outside_integration_are_rejected(self):
         self.shards[0]["paths"] = "."
-        with self.assertRaisesRegex(ValueError, "outside the integration root"):
+        with self.assertRaisesRegex(ValueError, "outside the test roots"):
             self.validate()
 
     def test_overlapping_include_paths_are_rejected(self):
@@ -191,6 +191,79 @@ class TestIntegrationShards(unittest.TestCase):
             with redirect_stdout(output):
                 self.assertEqual(validator.main(), 0)
         self.assertIn("2 test files in 1 shards, exactly once", output.getvalue())
+
+
+class TestConsumerApiShards(unittest.TestCase):
+    """Two test roots, plus an auth directory that runs outside the shards."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.api = self.root / "api"
+        self.workflow = self.root / ".github/workflows/api-build.yml"
+        self.workflow.parent.mkdir(parents=True)
+        for path in (
+            "consumer_api/tests/v1/test_big.py",
+            "consumer_api/tests/v1/test_small.py",
+            "consumer_api/tests/auth/test_auth.py",
+            "common/tests/unit/test_common.py",
+        ):
+            self.write_file(path)
+        (self.api / "pyproject.toml").write_text(
+            "[tool.pytest.ini_options]\n", encoding="utf-8"
+        )
+        self.shards = [
+            {"shard": "big", "paths": "consumer_api/tests/v1/test_big.py"},
+            {
+                "shard": "rest",
+                "paths": "--ignore=consumer_api/tests/v1/test_big.py"
+                " --ignore=consumer_api/tests/auth"
+                " consumer_api/tests common/tests/unit",
+            },
+        ]
+
+    def write_file(self, relative):
+        path = self.api / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "raise RuntimeError('Do not import test modules')\n", encoding="utf-8"
+        )
+
+    def validate(self):
+        document = {
+            "jobs": {
+                "test-consumer-api": {"strategy": {"matrix": {"include": self.shards}}}
+            }
+        }
+        self.workflow.write_text(yaml.safe_dump(document), encoding="utf-8")
+        return validator.validate_shards(self.root, "test-consumer-api")
+
+    def test_partition_across_both_roots(self):
+        self.assertEqual(self.validate(), {"big": 1, "rest": 2})
+
+    def test_file_in_second_root_must_be_assigned(self):
+        self.shards[1]["paths"] = self.shards[1]["paths"].replace(
+            " common/tests/unit", ""
+        )
+        with self.assertRaisesRegex(
+            ValueError, "Unassigned: common/tests/unit/test_common.py"
+        ):
+            self.validate()
+
+    def test_separately_run_tests_must_not_be_selected(self):
+        self.shards[1]["paths"] = self.shards[1]["paths"].replace(
+            " --ignore=consumer_api/tests/auth", ""
+        )
+        with self.assertRaisesRegex(
+            ValueError, "Runs separately: consumer_api/tests/auth/test_auth.py: rest"
+        ):
+            self.validate()
+
+    def test_paths_outside_the_roots_are_rejected(self):
+        self.shards[0]["paths"] = "consumer_api"
+        with self.assertRaisesRegex(ValueError, "outside the test roots"):
+            self.validate()
 
 
 if __name__ == "__main__":

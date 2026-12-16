@@ -1,0 +1,41 @@
+[project]
+name = "osb-auth"
+version = "0.1.0"
+description = "Shared API client and login helpers for OpenStudyBuilder scripts (migrations, data corrections, exports)"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "httpx2~=2.16",
+    "authlib~=1.9.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest~=9.1.1",
+    "ruff~=0.16.10",
+    "isort~=9.0.2",
+    "black~=26.10.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["PL"]
+ignore = [
+    "PLR2004", # magic-value-comparison: idiomatic for test assertions
+]
+
+[tool.ruff.lint.pylint]
+max-args = 6
+
+[tool.isort]
+profile = "black"
+known_first_party = ["osb_auth"]

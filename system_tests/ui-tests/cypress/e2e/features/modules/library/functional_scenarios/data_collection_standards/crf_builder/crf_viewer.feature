@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-data-collection-standards
 Feature: Library - Data Collection Standards - CRF Builder - CRF Viewer
 
   As a user, I want to view CRFs from the data collections standards library as blank CRFs or with various annotations,

@@ -2,13 +2,13 @@ import datetime
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 
+from clinical_mdr_api.domains.ct_term_models import (
+    SimpleCTTermNameWithConflictFlag,
+)
 from clinical_mdr_api.domains.study_definition_aggregates.study_metadata import (
     StudyStatus,
 )
 from clinical_mdr_api.domains.study_selections.study_visit import StudyVisitVO
-from clinical_mdr_api.models.controlled_terminologies.ct_term import (
-    SimpleCTTermNameWithConflictFlag,
-)
 from common.config import settings
 from common.telemetry import trace_calls
 from common.utils import BaseTimelineAR

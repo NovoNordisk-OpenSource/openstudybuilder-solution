@@ -1,9 +1,70 @@
 <template>
   <div class="pa-4 bg-white">
     <v-row class="mb-2">
-      <v-col cols="4"> </v-col>
-      <v-col cols="8" class="d-flex align-center">
-        <v-spacer />
+      <!--
+        cols="auto" rather than a fixed share: this column holds the Add row button and the Reorder
+        rows switch side by side, and any fixed split either wraps this switch's label or squeezes
+        the ones opposite. Sizing to content gives each side exactly what it needs.
+      -->
+      <v-col cols="auto" class="d-flex align-center">
+        <v-btn
+          v-if="customRowsEnabled"
+          color="nnBaseBlue"
+          rounded
+          variant="flat"
+          size="small"
+          data-cy="add-custom-soa-row"
+          @click="openCustomRowForm()"
+        >
+          <v-icon start>mdi-plus</v-icon>
+          {{ $t('ProtocolFlowchart.add_custom_row') }}
+          <v-tooltip activator="parent" location="top">
+            {{ $t('ProtocolFlowchart.add_custom_row_help') }}
+          </v-tooltip>
+        </v-btn>
+        <!--
+          Grouped with Add row rather than with the switches on the right: both act on the rows
+          themselves, while the right-hand switches change what the table shows. It is also a mode,
+          not a stored preference — local state, dropped whenever the table under it is replaced.
+        -->
+        <span
+          v-show="customRowsEnabled"
+          class="ml-6 d-inline-flex align-center"
+        >
+          <v-switch
+            v-model="reorderMode"
+            :label="$t('ProtocolFlowchart.reorder_rows')"
+            data-cy="reorder-soa-rows"
+            hide-details
+            :readonly="loading"
+          />
+          <v-tooltip activator="parent" location="top">
+            {{ $t('ProtocolFlowchart.reorder_rows_help') }}
+          </v-tooltip>
+        </span>
+        <span
+          v-show="customRowsEnabled"
+          class="ml-6 d-inline-flex align-center"
+        >
+          <v-switch
+            v-model="visibilityMode"
+            :label="$t('ProtocolFlowchart.show_hide_rows')"
+            data-cy="show-hide-soa-rows"
+            hide-details
+            :readonly="loading"
+          />
+          <v-tooltip activator="parent" location="top">
+            {{ $t('ProtocolFlowchart.show_hide_rows_help') }}
+          </v-tooltip>
+        </span>
+      </v-col>
+      <!--
+        cols="auto" here too, plus ml-auto to stay right-aligned. Both groups now size to content, so
+        when they no longer fit side by side the v-row wraps them onto two lines instead of squeezing
+        this one — which it did once the third mode switch landed opposite, breaking "Show milestones"
+        mid-word at 1280px.
+      -->
+      <v-col cols="auto" class="d-flex align-center ml-auto">
         <v-switch
           v-show="switchIsEnabled(['protocol'])"
           v-model="showSplitMenu"
@@ -50,8 +111,9 @@
             updateSoaPreferences('show_all_visits_lab_table')
           "
         />
+        <!-- Footnotes are linked by clicking the cells of the HTML table, shown outside the row modes -->
         <ManageFootnotesButton
-          v-if="supportsFootnotes"
+          v-if="supportsFootnotes && !rowMode"
           ref="manageFootnotes"
           :layout="layout"
           :editable="canEditStudy"
@@ -164,7 +226,15 @@
         </v-btn-toggle>
       </div>
     </div>
-    <div ref="flowchartWrapper" class="protocol-flowchart-wrapper">
+    <!--
+      The row controls are added to this HTML by useSoaHtmlRowControls. The row modes fetch it with
+      the hidden rows, and turn the footnote cell clicks off. Only the show/hide mode shows them.
+    -->
+    <div
+      ref="flowchartWrapper"
+      class="protocol-flowchart-wrapper"
+      :class="{ 'soa-reorder-mode': rowMode === 'reorder' }"
+    >
       <div
         id="protocolFlowchart"
         @click="onFlowchartClick"
@@ -182,11 +252,44 @@
         @footnotes-changed="refreshFlowchartKeepingSelection"
       />
     </div>
+
+    <v-menu
+      v-model="customRowMenu"
+      :target="customRowMenuTarget"
+      location="bottom end"
+    >
+      <v-list density="compact">
+        <v-list-item
+          v-for="action in customRowActions"
+          :key="action.label"
+          :title="action.label"
+          @click="action.click(menuCustomRowUid)"
+        >
+          <template #prepend>
+            <v-icon :color="action.iconColor">{{ action.icon }}</v-icon>
+          </template>
+        </v-list-item>
+      </v-list>
+    </v-menu>
+
+    <v-dialog v-model="showCustomRowForm" max-width="800px" persistent>
+      <!-- v-if: mounted per opening, so the form loads the current study activities -->
+      <CustomSoaRowForm
+        v-if="showCustomRowForm"
+        :custom-row="editedCustomRow"
+        :existing-rows="customRows"
+        @close="closeCustomRowForm"
+        @save="saveCustomRow"
+      />
+    </v-dialog>
+
+    <ConfirmDialog ref="confirm" />
   </div>
 </template>
 
 <script setup>
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import study from '@/api/study'
 import soaDownloads from '@/utils/soaDownloads'
 import { useStudiesGeneralStore } from '@/stores/studies-general'
@@ -196,8 +299,19 @@ import units from '@/api/units'
 import { useAccessGuard } from '@/composables/accessGuard'
 import { sanitizeHTML } from '@/utils/sanitize'
 import { referencedItemMatchesRef } from '@/utils/soaFootnotes'
+import {
+  CUSTOM_ROW_REF_TYPE,
+  visibilityFlagOf,
+  rowOrderAfterMove,
+} from '@/utils/protocolSoaDrag'
+import {
+  extractRefs,
+  useSoaHtmlRowControls,
+} from '@/composables/soaHtmlRowControls'
 import ManageCellFootnotesPopover from '@/components/studies/ManageCellFootnotesPopover.vue'
 import ManageFootnotesButton from '@/components/studies/ManageFootnotesButton.vue'
+import CustomSoaRowForm from '@/components/studies/ScheduleOfActivities/CustomSoaRowForm.vue'
+import ConfirmDialog from '@/components/tools/ConfirmDialog.vue'
 
 const props = defineProps({
   update: {
@@ -221,6 +335,8 @@ const supportsFootnotes = computed(() =>
 const studiesGeneralStore = useStudiesGeneralStore()
 const accessGuard = useAccessGuard()
 const roles = inject('roles')
+const notificationHub = inject('notificationHub')
+const { t } = useI18n()
 
 // Write requests always target the latest study, so a selected version is read-only.
 const canEditStudy = computed(
@@ -237,9 +353,8 @@ const groupedVisits = ref([])
 const showSplitMenu = ref(false)
 const splitLoading = ref(false)
 
-const OBJECT_UID_ATTR_RE = /^object-uid(-\d+)?$/
-const OBJECT_PROPAGATED_ATTR = 'object-propagated'
-const OBJECT_ATTR_ALLOW_RE = /^object-(type|uid)(-\d+)?$|^object-propagated$/
+const OBJECT_ATTR_ALLOW_RE =
+  /^object-(type|uid)(-\d+)?$|^object-propagated$|^object-level$/
 
 const flowchartWrapper = ref(null)
 const manageCellFootnotesPopover = ref(null)
@@ -254,16 +369,123 @@ const selectedCellEl = ref(null)
 const panelStyle = ref({})
 const DEFAULT_PANEL_WIDTH = 360
 
+const customRows = ref([])
+const showCustomRowForm = ref(false)
+const editedCustomRow = ref(undefined)
+const confirm = ref()
+
+/**
+ * The two row modes are mutually exclusive — each puts its own icon at the left of the first cell —
+ * so they are one value rather than two booleans kept in step by watchers, which would ping-pong.
+ * The writable computeds below keep each switch's own v-model.
+ */
+const rowMode = ref(null) // null | 'reorder' | 'visibility'
+
+function rowModeSwitch(name) {
+  return computed({
+    get: () => rowMode.value === name,
+    set: (on) => {
+      rowMode.value = on ? name : null
+    },
+  })
+}
+
+const reorderMode = rowModeSwitch('reorder')
+const visibilityMode = rowModeSwitch('visibility')
+
+/**
+ * Custom rows and both row modes are a protocol-layout feature: protocol layout, write access, no
+ * locked study version selected.
+ */
+const customRowsEnabled = computed(
+  () => props.layout === 'protocol' && switchIsEnabled(['protocol'])
+)
+
+/**
+ * The row visibility flags, custom rows and the row order all come from the API, which builds the
+ * Protocol SoA from them. The controls to change them are added to its HTML.
+ */
+const rowControls = useSoaHtmlRowControls({
+  container: () => flowchartWrapper.value?.querySelector('#protocolFlowchart'),
+  reorderMode,
+  visibilityMode,
+  customRowsEnabled,
+  customRows,
+  onMove: onMoveRow,
+  onToggleVisibility: onToggleRowVisibility,
+  onCustomRowMenu: openCustomRowMenu,
+  visibilityLabel,
+  customRowMenuLabel: t('_global.actions'),
+})
+
+/** Tooltip and aria-label of the eye toggle of a row. */
+function visibilityLabel(row) {
+  if (row.merged) return t('ProtocolFlowchart.row_merged')
+  return row.hide
+    ? t('ProtocolFlowchart.row_hidden')
+    : t('ProtocolFlowchart.row_visible')
+}
+
+const customRowMenu = ref(false)
+const customRowMenuTarget = ref(null)
+const menuCustomRowUid = ref(null)
+
+function openCustomRowMenu(uid, target) {
+  menuCustomRowUid.value = uid
+  customRowMenuTarget.value = target
+  customRowMenu.value = true
+}
+
+const customRowActions = [
+  {
+    label: t('_global.edit'),
+    icon: 'mdi-pencil-outline',
+    click: (uid) => openCustomRowForm(findCustomRow(uid)),
+  },
+  {
+    label: t('_global.delete'),
+    icon: 'mdi-delete-outline',
+    iconColor: 'error',
+    click: (uid) => deleteCustomRow(findCustomRow(uid)),
+  },
+]
+
+function findCustomRow(uid) {
+  return customRows.value.find((row) => row.uid === uid)
+}
+
+/** Leaves any row mode and fetches the flowchart once: leaving a mode fetches it already. */
+function leaveRowModeAndUpdate() {
+  if (rowMode.value) {
+    rowMode.value = null
+  } else {
+    updateFlowchart()
+  }
+}
 watch(
   () => props.layout,
   (newVal, oldVal) => {
-    if (newVal !== oldVal) updateFlowchart()
+    if (newVal !== oldVal) {
+      leaveRowModeAndUpdate()
+    }
   }
 )
 watch(
   () => props.update,
   (newVal, oldVal) => {
-    if (newVal !== oldVal) updateFlowchart()
+    if (newVal !== oldVal) {
+      leaveRowModeAndUpdate()
+    }
+  }
+)
+// A row mode shows the hidden rows too. Until the HTML is fetched again, the controls go, and so do
+// the hidden rows when leaving the mode.
+watch(
+  () => rowMode.value,
+  (mode) => {
+    rowControls.clear({ hiddenRows: !mode })
+    markClickableCells()
+    updateFlowchart()
   }
 )
 watch(
@@ -271,12 +493,15 @@ watch(
   () => loadVisits()
 )
 watch(canEditStudy, () => {
+  // Selecting a locked study version makes the whole view read-only.
+  rowMode.value = null
   closeFootnotesPopover()
   markClickableCells()
 })
 
 onMounted(() => {
   updateFlowchart()
+  if (props.layout === 'protocol') loadCustomRows()
   units
     .getBySubset(unitConstants.TIME_UNIT_SUBSET_STUDY_PREFERRED_TIME_UNIT)
     .then((resp) => {
@@ -441,9 +666,7 @@ function findObjectCell(el) {
     if (
       (node.tagName === 'TD' || node.tagName === 'TH') &&
       node.attributes &&
-      Array.from(node.attributes).some((attr) =>
-        OBJECT_UID_ATTR_RE.test(attr.name)
-      )
+      hasFootnoteRefs(node)
     ) {
       return node
     }
@@ -451,19 +674,7 @@ function findObjectCell(el) {
   }
   return null
 }
-function extractRefs(cell) {
-  const viaPropagatedCell = cell.hasAttribute(OBJECT_PROPAGATED_ATTR)
-  return Array.from(cell.attributes)
-    .filter((attr) => OBJECT_UID_ATTR_RE.test(attr.name))
-    .map((attr) => {
-      const suffix = attr.name.slice('object-uid'.length)
-      return {
-        uid: attr.value,
-        type: cell.getAttribute(`object-type${suffix}`),
-        viaPropagatedCell,
-      }
-    })
-}
+
 function findCellByRefs(refs) {
   const wrapperEl = flowchartWrapper.value
   if (!wrapperEl || !refs?.length) {
@@ -543,7 +754,8 @@ async function toggleFootnoteLink(cell) {
   applyCellLoading()
 }
 function onFlowchartClick(event) {
-  if (!canEditStudy.value) {
+  // The row modes put their own controls into the cells
+  if (!canEditStudy.value || rowMode.value) {
     return
   }
   const cell = findObjectCell(event.target)
@@ -581,14 +793,18 @@ function markClickableCells() {
     return
   }
   wrapperEl.querySelectorAll('td, th').forEach((cell) => {
-    const hasRef = Array.from(cell.attributes).some((attr) =>
-      OBJECT_UID_ATTR_RE.test(attr.name)
-    )
     cell.classList.toggle(
       'clickable-object-cell',
-      supportsFootnotes.value && canEditStudy.value && hasRef
+      supportsFootnotes.value &&
+        canEditStudy.value &&
+        !rowMode.value &&
+        hasFootnoteRefs(cell)
     )
   })
+}
+// A custom row's own cell cannot be referenced by a footnote
+function hasFootnoteRefs(cell) {
+  return extractRefs(cell).some((ref) => ref.type !== CUSTOM_ROW_REF_TYPE)
 }
 function switchIsEnabled(layouts = []) {
   return canEditStudy.value && (!layouts || layouts.includes(props.layout))
@@ -614,6 +830,8 @@ function fetchFlowchart() {
     .getStudyProtocolFlowchartHtml(studiesGeneralStore.selectedStudy.uid, {
       layout: props.layout,
       include_uids: supportsFootnotes.value,
+      // In both modes, as the hidden rows are ordered with the others
+      include_hidden: Boolean(rowMode.value),
     })
     .then(async (resp) => {
       if (!isLatest()) {
@@ -627,6 +845,7 @@ function fetchFlowchart() {
       markClickableCells()
       applyFootnoteHighlight(highlightedFootnoteItems.value)
       applyCellLoading()
+      rowControls.decorate()
       return true
     })
     .finally(() => {
@@ -661,6 +880,122 @@ function refreshFlowchartKeepingSelection() {
     positionPanel(cell)
   })
   return flowchartRefresh
+}
+
+async function loadCustomRows() {
+  const resp = await study.getProtocolSoaCustomRows(
+    studiesGeneralStore.selectedStudy.uid
+  )
+  customRows.value = resp.data
+}
+
+/**
+ * The Protocol SoA layout and the table built from it, after any change to either, fetched at
+ * once: the controls are added again once the custom rows are in.
+ */
+async function reload() {
+  updateFlowchart()
+  await loadCustomRows()
+}
+
+/**
+ * One completed drag, saved immediately as the whole Protocol SoA row order. The detailed SoA's
+ * order is left alone.
+ */
+async function onMoveRow({ fromKey, toKey, position }) {
+  const uids = rowOrderAfterMove(
+    rowControls.rows.value,
+    fromKey,
+    toKey,
+    position
+  )
+  if (!uids) return
+  loading.value = true
+  try {
+    await study.saveProtocolSoaRowOrder(studiesGeneralStore.selectedStudy.uid, {
+      uids,
+    })
+  } finally {
+    updateFlowchart()
+  }
+}
+
+const UPDATE_SELECTION = {
+  StudySoAGroup: study.updateStudySoaGroup,
+  StudyActivityGroup: study.updateStudyActivityGroup,
+  StudyActivitySubGroup: study.updateStudyActivitySubGroup,
+  StudyActivity: study.updateStudyActivity,
+}
+
+/**
+ * One click on a row's eye icon sets the show_*_in_protocol_flowchart flag of its study selections,
+ * which shows or hides that row only. The crosses of a hidden activity move to the row above.
+ *
+ * A row merging several selections is shown while any of them is; each is set, those already
+ * set are left as they are by the API. The table is refetched once all are done, so it shows
+ * what was saved even if one fails, whose error the API layer reports.
+ */
+async function onToggleRowVisibility({ row }) {
+  const flag = visibilityFlagOf(row)
+  if (!flag) return
+  const studyUid = studiesGeneralStore.selectedStudy.uid
+  const update = UPDATE_SELECTION[flag.type]
+  loading.value = true
+  try {
+    await Promise.allSettled(
+      flag.uids.map((uid) =>
+        update.call(study, studyUid, uid, { [flag.field]: row.hide })
+      )
+    )
+  } finally {
+    updateFlowchart()
+  }
+}
+
+function openCustomRowForm(customRow = undefined) {
+  editedCustomRow.value = customRow
+  showCustomRowForm.value = true
+}
+
+function closeCustomRowForm() {
+  showCustomRowForm.value = false
+  editedCustomRow.value = undefined
+}
+
+async function saveCustomRow(formValues, stopWorking) {
+  const studyUid = studiesGeneralStore.selectedStudy.uid
+  try {
+    if (editedCustomRow.value) {
+      await study.updateProtocolSoaCustomRow(
+        studyUid,
+        editedCustomRow.value.uid,
+        formValues
+      )
+      notificationHub.add({ msg: t('CustomSoaRowForm.update_success') })
+    } else {
+      await study.createProtocolSoaCustomRow(studyUid, formValues)
+      notificationHub.add({ msg: t('CustomSoaRowForm.add_success') })
+    }
+    await reload()
+    closeCustomRowForm()
+  } finally {
+    stopWorking()
+  }
+}
+
+async function deleteCustomRow(customRow) {
+  if (!customRow) return
+  const confirmed = await confirm.value.open(
+    t('CustomSoaRowForm.confirm_delete', { name: customRow.name }),
+    { type: 'warning' }
+  )
+  if (!confirmed) return
+  await study.deleteProtocolSoaCustomRow(
+    studiesGeneralStore.selectedStudy.uid,
+    customRow.uid
+  )
+  await reload()
+  notificationHub.add({ msg: t('CustomSoaRowForm.delete_success') })
 }
 async function downloadDocx() {
   loading.value = true
@@ -722,6 +1057,11 @@ function stopLoading() {
   position: relative;
 }
 
+// Reordering shows the Protocol SoA as it is: the hidden rows are only fetched to move with the
+// rows they belong to, as the API orders them together
+.soa-reorder-mode #protocolFlowchart tbody tr.soa-row-hidden {
+  display: none;
+}
 #protocolFlowchart {
   padding-bottom: 1em;
 
@@ -859,6 +1199,8 @@ function stopLoading() {
       & .soaGroup {
         background-color: rgb(var(--v-theme-tableGray));
         font-weight: bold;
+        // SoA group terms are stored upper case; a custom row at this level is free text
+        text-transform: uppercase;
       }
 
       & .group {
@@ -868,6 +1210,65 @@ function stopLoading() {
 
       & .subGroup {
         background-color: rgb(var(--v-theme-tableGray));
+      }
+
+      // Rows hidden from the protocol, shown by the Show/hide rows mode. Explicit theme
+      // tokens rather than `opacity`, for two reasons:
+      //   - the eye toggle lives INSIDE this cell, and a child cannot paint above its parent's group
+      //     alpha, so opacity would permanently dim the one control the user has to click;
+      //   - nnBaseGray is #4D4D4D in the High contrast theme, so dimmed text stays legible there,
+      //     whereas a fixed alpha lowers exactly the contrast that theme exists to raise.
+      // The background it must beat is set by `#protocolFlowchart table tbody .group`. Colours only,
+      // so `table-layout: auto` does not re-measure the columns when the mode is toggled.
+      & tr.soa-row-hidden > * {
+        background-color: rgb(var(--v-theme-nnBaseLight));
+        color: rgb(var(--v-theme-nnBaseGray));
+      }
+
+      // The row controls added by useSoaHtmlRowControls
+      & .soa-row-control {
+        margin-right: 4px;
+        border: 0;
+        background: none;
+        padding: 0;
+        color: inherit;
+        font-size: 16px;
+        line-height: 1;
+      }
+
+      & .drag-handle {
+        cursor: grab;
+
+        &:active {
+          cursor: grabbing;
+        }
+      }
+
+      & .soa-hide-toggle {
+        cursor: pointer;
+
+        & .mdi-eye-outline {
+          color: rgb(var(--v-theme-success));
+        }
+      }
+
+      & .soa-custom-row-menu {
+        margin: 0 0 0 4px;
+        cursor: pointer;
+      }
+
+      & .soa-row-moving > * {
+        opacity: 0.5;
+      }
+
+      // An inset shadow on the cells: with `border-collapse: collapse` a <tr> does not paint its own
+      // border reliably.
+      & .soa-drop-before > * {
+        box-shadow: inset 0 3px 0 0 rgb(var(--v-theme-nnBaseBlue));
+      }
+
+      & .soa-drop-after > * {
+        box-shadow: inset 0 -3px 0 0 rgb(var(--v-theme-nnBaseBlue));
       }
 
       & .activity:first-child,

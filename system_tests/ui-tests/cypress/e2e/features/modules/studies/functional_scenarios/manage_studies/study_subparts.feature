@@ -1,4 +1,4 @@
-@REQ_ID:2866190
+@REQ_ID:novo-osb-urs-study-data-subparts
 Feature: Studies - Manage Study - Study Subparts
 
     Background: User must be logged in

@@ -16,11 +16,27 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from consumer_api.tests.utils import assert_response_status_code
+from clinical_mdr_api.models.biomedical_concepts.activity_item_class import (
+    ActivityInstanceClassRelInput,
+    NonStandardVariableInput,
+)
+from clinical_mdr_api.tests.integration.utils.api import inject_base_data
+from clinical_mdr_api.tests.integration.utils.utils import TestUtils
+from consumer_api.consumer_api import app
+from consumer_api.tests.utils import assert_response_status_code, set_db
 
 log = logging.getLogger(__name__)
 
 ENDPOINT = "/v1/library/activity-item-classes"
+
+# Mixed case, so the case-insensitive sort tests have something to sort.
+REGULAR_ITEM_CLASS_NAMES = (
+    "Item class alpha",
+    "item class Bravo",
+    "Item class charlie",
+    "ITEM CLASS delta",
+)
+NSV_CODES = ("ICTNSV1", "ICTNSV2", "ICTNSV3")
 
 EXPECTED_ITEM_FIELDS = {
     "uid",
@@ -66,10 +82,92 @@ def _get(api_client: TestClient, **params: Any):
 
 
 @pytest.fixture(scope="module")
+def test_data() -> dict[str, set[str]]:
+    """
+    Creates this module's own database with 4 regular and 3 Non-Standard
+    Variable activity item classes, all Final. Returns their uids by kind.
+    """
+    set_db("consumer-api-v1-activity-item-classes")
+    inject_base_data()
+
+    instance_class = TestUtils.create_activity_instance_class(
+        name="Item Classes Test Activity Instance Class"
+    )
+    assert instance_class.uid is not None
+    instance_class_rel = ActivityInstanceClassRelInput(
+        uid=instance_class.uid,
+        mandatory=True,
+        is_adam_param_specific_enabled=False,
+        is_additional_optional=False,
+        is_default_linked=False,
+    )
+
+    # `ActivityItemClassRepository._get_or_create_value` resolves every item
+    # class's role term in the "ROLE" codelist and its data type term in the
+    # "DATATYPE" codelist, so the terms are created directly in those.
+    role_codelist = TestUtils.create_ct_codelist(
+        name="Item Classes Test Role",
+        submission_value="ROLE",
+        extensible=True,
+        approve=True,
+    )
+    role_term = TestUtils.create_ct_term(
+        codelist_uid=role_codelist.codelist_uid,
+        sponsor_preferred_name="Item Classes Test Role Term",
+    )
+    data_type_codelist = TestUtils.create_ct_codelist(
+        name="Item Classes Test Data Type",
+        submission_value="DATATYPE",
+        extensible=True,
+        approve=True,
+    )
+    data_type_term = TestUtils.create_ct_term(
+        codelist_uid=data_type_codelist.codelist_uid,
+        sponsor_preferred_name="Item Classes Test Data Type Term",
+    )
+
+    def _create(order: int, name: str, nsv: NonStandardVariableInput | None) -> str:
+        return TestUtils.create_activity_item_class(
+            name=name,
+            order=order,
+            role_uid=role_term.term_uid,
+            data_type_uid=data_type_term.term_uid,
+            activity_instance_classes=[instance_class_rel],
+            non_standard_variable=nsv,
+        ).uid
+
+    regular = {
+        _create(order, name, None)
+        for order, name in enumerate(REGULAR_ITEM_CLASS_NAMES, start=1)
+    }
+    nsvs = {
+        _create(
+            order,
+            code,
+            NonStandardVariableInput(
+                code=code, is_multiple=False, length=8, is_cdisc_defined=False
+            ),
+        )
+        for order, code in enumerate(NSV_CODES, start=len(regular) + 1)
+    }
+    return {"regular": regular, "nsv": nsvs}
+
+
+@pytest.fixture(scope="module")
+def api_client(test_data) -> TestClient:
+    """Test client bound to the database that `test_data` created."""
+    return TestClient(app)
+
+
+@pytest.fixture(scope="module")
 def all_items(api_client: TestClient) -> list[dict[str, Any]]:
     """Fetch all activity item classes (both regular and NSV) once for the module."""
     body = _get(api_client, page_size=1000, page_number=1)
     return body.get("items", [])
+
+
+def _uids(items: list[dict[str, Any]]) -> set[str]:
+    return {item["uid"] for item in items}
 
 
 def test_response_shape(api_client: TestClient):
@@ -82,10 +180,11 @@ def test_response_shape(api_client: TestClient):
     assert ENDPOINT in body["next"]
 
 
-def test_item_fields_match_spec(all_items: list[dict[str, Any]]):
+def test_item_fields_match_spec(
+    all_items: list[dict[str, Any]], test_data: dict[str, set[str]]
+):
     """Each returned item exposes the documented set of top-level fields."""
-    if not all_items:
-        pytest.skip("No Activity Item Classes available in the test database.")
+    assert test_data["regular"] | test_data["nsv"] <= _uids(all_items)
 
     for item in all_items:
         assert set(item.keys()) == EXPECTED_ITEM_FIELDS, (
@@ -103,8 +202,8 @@ def test_non_standard_variable_present_only_for_nsvs(
     all_items: list[dict[str, Any]],
 ):
     """`non_standard_variable` is populated iff `is_nsv` is true."""
-    if not all_items:
-        pytest.skip("No Activity Item Classes available in the test database.")
+    assert any(item["is_nsv"] for item in all_items)
+    assert not all(item["is_nsv"] for item in all_items)
 
     for item in all_items:
         nsv = item["non_standard_variable"]
@@ -127,19 +226,20 @@ def test_non_standard_variable_present_only_for_nsvs(
 def test_pagination_obeys_page_size(api_client: TestClient):
     """page_size caps the number of returned items."""
     body = _get(api_client, page_size=2, page_number=1)
-    assert len(body["items"]) <= 2
+    assert len(body["items"]) == 2
 
 
 def test_pagination_pages_do_not_overlap(api_client: TestClient):
     """Two consecutive pages with identical sort do not share items."""
     page1 = _get(api_client, page_size=2, page_number=1)
     page2 = _get(api_client, page_size=2, page_number=2)
-    page1_uids = {item["uid"] for item in page1["items"]}
-    page2_uids = {item["uid"] for item in page2["items"]}
-    if page1_uids and page2_uids:
-        assert page1_uids.isdisjoint(
-            page2_uids
-        ), f"Pages 1 and 2 share items: {page1_uids & page2_uids}"
+    page1_uids = _uids(page1["items"])
+    page2_uids = _uids(page2["items"])
+    assert len(page1_uids) == 2
+    assert len(page2_uids) == 2
+    assert page1_uids.isdisjoint(
+        page2_uids
+    ), f"Pages 1 and 2 share items: {page1_uids & page2_uids}"
 
 
 def test_pagination_links_reflect_current_page(api_client: TestClient):
@@ -151,11 +251,13 @@ def test_pagination_links_reflect_current_page(api_client: TestClient):
     assert "page_size=5" in body["self"]
 
 
-def test_filter_is_nsv_true_returns_only_nsvs(api_client: TestClient):
+def test_filter_is_nsv_true_returns_only_nsvs(
+    api_client: TestClient, test_data: dict[str, set[str]]
+):
     """is_nsv=true returns only Non-Standard Variables."""
     body = _get(api_client, page_size=1000, page_number=1, is_nsv="true")
-    if not body["items"]:
-        pytest.skip("No Non-Standard Variables available in the test database.")
+    assert test_data["nsv"] <= _uids(body["items"])
+    assert test_data["regular"].isdisjoint(_uids(body["items"]))
 
     for item in body["items"]:
         assert (
@@ -166,11 +268,13 @@ def test_filter_is_nsv_true_returns_only_nsvs(api_client: TestClient):
         ), f"is_nsv=true returned item {item['uid']!r} with null non_standard_variable"
 
 
-def test_filter_is_nsv_false_returns_only_regular(api_client: TestClient):
+def test_filter_is_nsv_false_returns_only_regular(
+    api_client: TestClient, test_data: dict[str, set[str]]
+):
     """is_nsv=false returns only regular (non-NSV) Activity Item Classes."""
     body = _get(api_client, page_size=1000, page_number=1, is_nsv="false")
-    if not body["items"]:
-        pytest.skip("No regular Activity Item Classes available in the test database.")
+    assert test_data["regular"] <= _uids(body["items"])
+    assert test_data["nsv"].isdisjoint(_uids(body["items"]))
 
     for item in body["items"]:
         assert (
@@ -186,9 +290,6 @@ def test_filter_is_nsv_omitted_returns_union(
     api_client: TestClient, all_items: list[dict[str, Any]]
 ):
     """Omitting is_nsv returns the union of NSVs and regular item classes."""
-    if not all_items:
-        pytest.skip("No Activity Item Classes available in the test database.")
-
     nsv_only = _get(api_client, page_size=1000, page_number=1, is_nsv="true")["items"]
     regular_only = _get(api_client, page_size=1000, page_number=1, is_nsv="false")[
         "items"

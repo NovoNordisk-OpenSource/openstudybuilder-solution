@@ -55,6 +55,64 @@
               class="mt-4"
             />
             <CheckboxField
+              v-model="form.copy_study_design_population"
+              :label="
+                $t('StudyStructureCopyForm.design_populations', {
+                  count: studyStats.design_population_count,
+                })
+              "
+              :help="$t('StudyStructureCopyForm.design_populations_help')"
+              class="mt-4"
+            />
+            <CheckboxField
+              v-model="form.copy_study_subgroup_factor"
+              :label="
+                $t('StudyStructureCopyForm.subgroup_factors', {
+                  count: studyStats.subgroup_factor_count,
+                })
+              "
+              :help="$t('StudyStructureCopyForm.subgroup_factors_help')"
+              class="mt-4"
+              @update:model-value="
+                (value) => checkDependencies('subgroup_factor', value)
+              "
+            />
+            <CheckboxField
+              v-if="form.copy_study_subgroup_factor"
+              v-model="form.copy_study_subgroup_level"
+              :label="
+                $t('StudyStructureCopyForm.subgroup_levels', {
+                  count: studyStats.subgroup_level_count,
+                })
+              "
+              :help="$t('StudyStructureCopyForm.subgroup_levels_help')"
+              class="mt-4 ml-8"
+            />
+            <CheckboxField
+              v-model="form.copy_study_stratification_factor"
+              :label="
+                $t('StudyStructureCopyForm.stratification_factors', {
+                  count: studyStats.stratification_factor_count,
+                })
+              "
+              :help="$t('StudyStructureCopyForm.stratification_factors_help')"
+              class="mt-4"
+              @update:model-value="
+                (value) => checkDependencies('stratification_factor', value)
+              "
+            />
+            <CheckboxField
+              v-if="form.copy_study_stratification_factor"
+              v-model="form.copy_study_stratification_level"
+              :label="
+                $t('StudyStructureCopyForm.stratification_levels', {
+                  count: studyStats.stratification_level_count,
+                })
+              "
+              :help="$t('StudyStructureCopyForm.stratification_levels_help')"
+              class="mt-4 ml-8"
+            />
+            <CheckboxField
               v-model="form.copy_study_element"
               :label="
                 $t('StudyStructureCopyForm.elements', {
@@ -225,6 +283,16 @@ const checkDependencies = (element, value) => {
       if (!value) {
         form.value.copy_study_cohort = false
         form.value.copy_study_design_matrix = false
+      }
+      break
+    case 'subgroup_factor':
+      if (!value) {
+        form.value.copy_study_subgroup_level = false
+      }
+      break
+    case 'stratification_factor':
+      if (!value) {
+        form.value.copy_study_stratification_level = false
       }
       break
     case 'element':

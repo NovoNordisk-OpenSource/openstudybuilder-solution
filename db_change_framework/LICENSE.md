@@ -1,6 +1,6 @@
 ## NOTICE
 
-This is a copy of the license file for the "Clinical MDR" component. For the full, unedited license text, see LICENSE.md in the db folder of the source code.
+This license information is applicable to all files for the component DB Change Framework located in this folder (db_change_framework).
 
 ## License Terms (MIT)
 

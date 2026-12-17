@@ -1,5 +1,6 @@
 <template>
   <NNTable
+    ref="table"
     table-id="library-dictionary-terms-table"
     :headers="actualHeaders"
     item-value="term_uid"
@@ -7,6 +8,10 @@
     :items="items"
     :column-data-resource="columnDataResource"
     :codelist-uid="codelistUid"
+    advanced-search
+    :search-key="null"
+    :search-fields="[nameLabel]"
+    :table-schema="tableSchema"
     :export-config="{
       dataUrlParams: exportUrlParams,
       objectLabel: dictionaryName,
@@ -66,6 +71,7 @@
 
 <script>
 import dictionaries from '@/api/dictionaries'
+import { useTableSchema } from '@/composables/tableSchema'
 import ActionsMenu from '@/components/tools/ActionsMenu.vue'
 import DictionaryTermForm from '@/components/library/DictionaryTermForm.vue'
 import NNTable from '@/components/tools/NNTable.vue'
@@ -100,8 +106,13 @@ export default {
     },
   },
   setup() {
+    // Which fields can be searched and filtered is declared by the API
+    const { schema: tableSchema } = useTableSchema(() =>
+      dictionaries.getTermsTableSchema()
+    )
     return {
       ...useAccessGuard(),
+      tableSchema,
     }
   },
   data() {
@@ -188,6 +199,9 @@ export default {
     actualHeaders() {
       return this.headers ? this.headers : this.defaultHeaders
     },
+    nameLabel() {
+      return this.actualHeaders.find((header) => header.key === 'name').title
+    },
     exportUrlParams() {
       return { codelist_uid: this.codelistUid }
     },
@@ -200,6 +214,18 @@ export default {
         filtersUpdated
       )
       params.codelist_uid = this.codelistUid
+      const searchTerm = (
+        options?.search ??
+        this.$refs.table?.search ??
+        ''
+      ).trim()
+      if (searchTerm) {
+        params.search = searchTerm
+        params.search_mode = this.$refs.table?.searchMode
+        if (this.$refs.table?.searchFieldsParam) {
+          params.search_fields = this.$refs.table.searchFieldsParam
+        }
+      }
       if (params.codelist_uid !== null) {
         dictionaries.getTerms(params).then((resp) => {
           this.items = resp.data.items

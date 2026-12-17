@@ -269,7 +269,7 @@ def each_latest_study_soa_group_has_order_assigned(request, prepare_report_file)
 #         MATCH (study_activity:StudyActivity)-[:STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_SUBGROUP]->(study_activity_subgroup:StudyActivitySubGroup)
 #         WHERE NOT (study_activity)-[:BEFORE]-() AND NOT (study_activity_subgroup)-[:BEFORE]-() AND NOT(study_activity)--(:Delete)
 #         WITH DISTINCT study_activity_subgroup, study_activity
-#         WITH DISTINCT study_activity_subgroup,  apoc.coll.sort(collect(study_activity.order)) as orders
+#         WITH DISTINCT study_activity_subgroup,  coll.sort(collect(study_activity.order)) as orders
 #         WHERE orders <> range(1, size(orders))
 #         WITH study_activity_subgroup
 #         {build_root_summary_return_statement('study_activity_subgroup')}
@@ -300,7 +300,7 @@ def each_latest_study_soa_group_has_order_assigned(request, prepare_report_file)
 #         MATCH (study_activity)-[:STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_GROUP]->(study_activity_group:StudyActivityGroup)
 #         WHERE NOT (study_activity)-[:BEFORE]-() AND NOT (study_activity_subgroup)-[:BEFORE]-() AND NOT (study_activity_group)-[:BEFORE]-() AND NOT(study_activity)--(:Delete)
 #         WITH DISTINCT study_activity_group, study_activity_subgroup
-#         WITH DISTINCT study_activity_group,  apoc.coll.sort(collect(study_activity_subgroup.order)) as orders
+#         WITH DISTINCT study_activity_group,  coll.sort(collect(study_activity_subgroup.order)) as orders
 #         WHERE orders <> range(1, size(orders))
 #         WITH study_activity_group
 #         {build_root_summary_return_statement('study_activity_group')}
@@ -329,7 +329,7 @@ def each_latest_study_soa_group_has_order_assigned(request, prepare_report_file)
 #         MATCH (study_activity)-[:STUDY_ACTIVITY_HAS_STUDY_SOA_GROUP]->(study_soa_group:StudySoAGroup)
 #         WHERE NOT (study_activity)-[:BEFORE]-() AND NOT (study_activity_group)-[:BEFORE]-() AND NOT (study_soa_group)-[:BEFORE]-() AND NOT (study_activity)--(:Delete)
 #         WITH DISTINCT study_activity_group, study_soa_group
-#         WITH DISTINCT study_soa_group,  apoc.coll.sort(collect(study_activity_group.order)) as orders
+#         WITH DISTINCT study_soa_group,  coll.sort(collect(study_activity_group.order)) as orders
 #         WHERE orders <> range(1, size(orders))
 #         WITH study_soa_group
 #         {build_root_summary_return_statement('study_soa_group')}

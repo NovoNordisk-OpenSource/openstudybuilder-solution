@@ -8,6 +8,14 @@ Given('[API] Get all Study Elements within selected study', () => cy.getElements
 
 Given('[API] Delete all Study Elements within selected study', () => cy.deleteElements(getCurrStudyUid()))
 
+Then('User clicks copy icon for element with subtype name {string}', (value) => {
+    cy.contains('[data-cy="source-elements-table"] table tbody tr', value).find('[data-cy="Copy item"]').click()
+})
+
+Then('Selected element connect to subtype {string} is visible in the form table', (value) => {
+    cy.contains('[data-cy="selected-elements-table"] table tbody tr', value).should('be.visible')
+})
+
 When('User intercepts the study elements request', () => cy.intercept('/api/studies/*/study-elements?*').as('elements'))
 
 When('User waits for the study elements request', () => cy.wait('@elements'))

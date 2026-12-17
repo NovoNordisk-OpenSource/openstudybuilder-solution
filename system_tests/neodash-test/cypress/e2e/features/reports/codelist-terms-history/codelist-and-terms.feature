@@ -1,4 +1,4 @@
-@REQ_ID:1070674
+@REQ_ID:novo-osb-urs-status-versioning-library-elements
 @neodash_tests
 Feature: Codelist/Terms History - Codelist and Terms
 

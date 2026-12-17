@@ -1,7 +1,17 @@
+from dataclasses import replace
 from typing import Any
 
 from neomodel import db
 
+from clinical_mdr_api.domain_repositories._utils.helpers import (
+    acquire_write_lock_study_value,
+)
+from clinical_mdr_api.domains.study_selections.study_data_supplier import (
+    StudyDataSupplierInputVO,
+    StudyDataSupplierSaveVO,
+    StudyDataSupplierSelectionAR,
+    StudyDataSupplierVO,
+)
 from clinical_mdr_api.models.controlled_terminologies.ct_term import (
     SimpleCodelistTermModel,
 )
@@ -18,11 +28,9 @@ from clinical_mdr_api.services._utils import (
     service_level_generic_filtering,
     service_level_generic_header_filtering,
 )
-from clinical_mdr_api.utils import db_result_to_list
 from common.auth.user import user
 from common.config import settings
 from common.exceptions import BusinessLogicException, NotFoundException
-from common.utils import convert_to_datetime
 
 
 class StudyDataSupplierSelectionService:
@@ -31,6 +39,88 @@ class StudyDataSupplierSelectionService:
     def __init__(self):
         self._repos = MetaRepository()
         self.author = user().id()
+
+    @property
+    def _repository(self):
+        return self._repos.study_data_supplier_repository
+
+    def _find_type(
+        self, type_uid: str | None, at_specific_date_time=None
+    ) -> SimpleCodelistTermModel | None:
+        return SimpleCodelistTermModel.from_term_uid_and_codelist_submval(
+            type_uid,
+            settings.data_supplier_type_cl_submval,
+            find_codelist_term_by_uid_and_submission_value=self._repos.ct_codelist_name_repository.get_codelist_term_by_uid_and_submval,
+            at_specific_date_time=at_specific_date_time,
+        )
+
+    def _to_response(
+        self, selection: StudyDataSupplierVO
+    ) -> StudySelectionDataSupplier:
+        return StudySelectionDataSupplier(
+            study_uid=selection.study_uid,
+            study_version=selection.study_version,
+            study_data_supplier_uid=selection.study_data_supplier_uid,
+            study_data_supplier_order=selection.study_data_supplier_order,
+            study_data_supplier_type=self._find_type(
+                selection.study_data_supplier_type_uid,
+                selection.study_effective_date,
+            ),
+            data_supplier_uid=selection.data_supplier_uid,
+            name=selection.name,
+            description=selection.description,
+            order=selection.order,
+            api_base_url=selection.api_base_url,
+            ui_base_url=selection.ui_base_url,
+            blinded=selection.blinded,
+            start_date=selection.start_date,  # type: ignore[arg-type]
+            author_username=selection.author_username,
+            end_date=selection.end_date,
+            change_type=selection.change_type,
+        )
+
+    def _type_name(self, type_uid: str | None) -> str:
+        term = self._find_type(type_uid)
+        return term.term_name if term and term.term_name else "Unknown"
+
+    def _load_ar(self, study_uid: str) -> StudyDataSupplierSelectionAR:
+        return StudyDataSupplierSelectionAR.from_selections(
+            study_uid, self._repository.retrieve(study_uid)
+        )
+
+    def _ensure_data_supplier_exists(self, data_supplier_uid: str) -> None:
+        if not self._repos.data_supplier_repository.exists_by(
+            "uid", data_supplier_uid, True
+        ):
+            raise BusinessLogicException(
+                msg=f"DataSupplier with UID '{data_supplier_uid}' doesn't exist."
+            )
+
+    def _ensure_not_used_by_activity_instances(
+        self, study_uid: str, study_data_supplier_uid: str
+    ):
+        if self._repository.is_used_by_study_activity_instances(
+            study_uid, study_data_supplier_uid
+        ):
+            raise BusinessLogicException(
+                msg=f"Study Data Supplier with UID '{study_data_supplier_uid}' "
+                "is used by one or more Study Activity Instances and cannot be deleted."
+            )
+
+    @staticmethod
+    def _to_input_vo(
+        selection_input: StudySelectionDataSupplierInput,
+        study_data_supplier_type_uid: str | None = None,
+    ) -> StudyDataSupplierInputVO:
+        return StudyDataSupplierInputVO(
+            data_supplier_uid=selection_input.data_supplier_uid,
+            study_data_supplier_type_uid=(
+                study_data_supplier_type_uid
+                or selection_input.study_data_supplier_type_uid
+            ),
+            blinded=selection_input.blinded,
+            provided_fields=frozenset(selection_input.model_fields_set),
+        )
 
     @ensure_transaction(db)
     def get_all_selections(
@@ -44,31 +134,12 @@ class StudyDataSupplierSelectionService:
         total_count: bool = False,
         study_value_version: str | None = None,
     ):
-        db_rs = self._repos.study_data_supplier_repository.retrieve(
-            study_uid, study_value_version=study_value_version
-        )
-
-        items = []
-
-        for rs in db_result_to_list(db_rs):
-            change_type = ""
-            for action in rs["change_type"]:
-                if "StudyAction" not in action:
-                    change_type = action
-            rs["change_type"] = change_type
-            rs["start_date"] = convert_to_datetime(rs["start_date"])
-            rs["end_date"] = convert_to_datetime(rs["end_date"])
-            rs["study_data_supplier_type"] = (
-                SimpleCodelistTermModel.from_term_uid_and_codelist_submval(
-                    rs["study_data_supplier_type_uid"],
-                    settings.data_supplier_type_cl_submval,
-                    find_codelist_term_by_uid_and_submission_value=self._repos.ct_codelist_name_repository.get_codelist_term_by_uid_and_submval,
-                    at_specific_date_time=convert_to_datetime(
-                        rs["study_effective_date"]
-                    ),
-                )
+        items = [
+            self._to_response(selection)
+            for selection in self._repository.retrieve(
+                study_uid, study_value_version=study_value_version
             )
-            items.append(StudySelectionDataSupplier(**rs))
+        ]
 
         return service_level_generic_filtering(
             items=items,
@@ -82,67 +153,21 @@ class StudyDataSupplierSelectionService:
 
     @ensure_transaction(db)
     def get_selection(self, study_uid: str, study_data_supplier_uid: str):
-        db_rs = self._repos.study_data_supplier_repository.retrieve(
-            study_uid, study_data_supplier_uid
-        )
-
-        try:
-            rs = db_result_to_list(db_rs)[0]
-        except IndexError as exc:
-            raise NotFoundException(
-                "Study Data Supplier", study_data_supplier_uid
-            ) from exc
-
-        change_type = ""
-        for action in rs["change_type"]:
-            if "StudyAction" not in action:
-                change_type = action
-        rs["change_type"] = change_type
-        rs["start_date"] = convert_to_datetime(rs["start_date"])
-        rs["end_date"] = convert_to_datetime(rs["end_date"])
-        rs["study_data_supplier_type"] = (
-            SimpleCodelistTermModel.from_term_uid_and_codelist_submval(
-                rs["study_data_supplier_type_uid"],
-                settings.data_supplier_type_cl_submval,
-                find_codelist_term_by_uid_and_submission_value=self._repos.ct_codelist_name_repository.get_codelist_term_by_uid_and_submval,
-                at_specific_date_time=convert_to_datetime(rs["study_effective_date"]),
-            )
-        )
-
-        return StudySelectionDataSupplier(**rs)
+        selections = self._repository.retrieve(study_uid, study_data_supplier_uid)
+        if not selections:
+            raise NotFoundException("Study Data Supplier", study_data_supplier_uid)
+        return self._to_response(selections[0])
 
     @ensure_transaction(db)
     def get_audit_trail(
         self, study_uid: str, study_data_supplier_uid: str | None = None
     ):
-        db_rs = self._repos.study_data_supplier_repository.retrieve_audit_trail(
-            study_uid, study_data_supplier_uid
-        )
-
-        items = []
-
-        for rs in db_result_to_list(db_rs):
-            rs["study_uid"] = study_uid
-            change_type = ""
-            for action in rs["change_type"]:
-                if "StudyAction" not in action:
-                    change_type = action
-            rs["change_type"] = change_type
-            rs["start_date"] = convert_to_datetime(rs["start_date"])
-            rs["end_date"] = convert_to_datetime(rs["end_date"])
-            rs["study_data_supplier_type"] = (
-                SimpleCodelistTermModel.from_term_uid_and_codelist_submval(
-                    rs["study_data_supplier_type_uid"],
-                    settings.data_supplier_type_cl_submval,
-                    find_codelist_term_by_uid_and_submission_value=self._repos.ct_codelist_name_repository.get_codelist_term_by_uid_and_submval,
-                    at_specific_date_time=convert_to_datetime(
-                        rs["study_effective_date"]
-                    ),
-                )
+        return [
+            self._to_response(selection)
+            for selection in self._repository.retrieve_audit_trail(
+                study_uid, study_data_supplier_uid
             )
-            items.append(StudySelectionDataSupplier(**rs))
-
-        return items
+        ]
 
     @ensure_transaction(db)
     def get_distinct_values_for_header(
@@ -155,31 +180,12 @@ class StudyDataSupplierSelectionService:
         page_size: int = 10,
         study_value_version: str | None = None,
     ):
-        db_rs = self._repos.study_data_supplier_repository.retrieve(
-            study_uid, study_value_version=study_value_version
-        )
-
-        items = []
-
-        for rs in db_result_to_list(db_rs):
-            change_type = ""
-            for action in rs["change_type"]:
-                if "StudyAction" not in action:
-                    change_type = action
-            rs["change_type"] = change_type
-            rs["start_date"] = convert_to_datetime(rs["start_date"])
-            rs["end_date"] = convert_to_datetime(rs["end_date"])
-            rs["study_data_supplier_type"] = (
-                SimpleCodelistTermModel.from_term_uid_and_codelist_submval(
-                    rs["study_data_supplier_type_uid"],
-                    settings.data_supplier_type_cl_submval,
-                    find_codelist_term_by_uid_and_submission_value=self._repos.ct_codelist_name_repository.get_codelist_term_by_uid_and_submval,
-                    at_specific_date_time=convert_to_datetime(
-                        rs["study_effective_date"]
-                    ),
-                )
+        items = [
+            self._to_response(selection)
+            for selection in self._repository.retrieve(
+                study_uid, study_value_version=study_value_version
             )
-            items.append(StudySelectionDataSupplier(**rs))
+        ]
 
         return service_level_generic_header_filtering(
             items=items,
@@ -190,70 +196,116 @@ class StudyDataSupplierSelectionService:
             page_size=page_size,
         )
 
+    def _to_save_vo(
+        self,
+        study_uid: str,
+        input_vo: StudyDataSupplierInputVO,
+        order: int,
+        uid: str | None = None,
+    ) -> StudyDataSupplierSaveVO:
+        return StudyDataSupplierSaveVO(
+            study_uid=study_uid,
+            uid=uid,
+            order=order,
+            data_supplier_uid=input_vo.data_supplier_uid,
+            study_data_supplier_type_uid=input_vo.study_data_supplier_type_uid,
+            blinded=input_vo.blinded,
+            provided_fields=input_vo.provided_fields,
+        )
+
+    def _with_effective_type(
+        self, input_vo: StudyDataSupplierInputVO
+    ) -> StudyDataSupplierInputVO:
+        """A selection without a type is stored with the type of the library data supplier."""
+        if input_vo.study_data_supplier_type_uid is not None:
+            return input_vo
+        return replace(
+            input_vo,
+            study_data_supplier_type_uid=self._repository.get_default_type_uid(
+                input_vo.data_supplier_uid
+            ),
+        )
+
+    def _reload(self, study_uid: str, study_data_supplier_uid: str):
+        return self._to_response(
+            self._repository.retrieve(study_uid, study_data_supplier_uid)[0]
+        )
+
+    def _apply_order_changes(
+        self, study_uid: str, changes: list[tuple[StudyDataSupplierVO, int]]
+    ) -> None:
+        for selection, position in changes:
+            self._repository.save(
+                StudyDataSupplierSaveVO(
+                    study_uid=study_uid,
+                    uid=selection.study_data_supplier_uid,
+                    order=position,
+                    data_supplier_uid=selection.data_supplier_uid,
+                )
+            )
+
+    def _create(self, study_uid: str, input_vo: StudyDataSupplierInputVO, order: int):
+        return self._repository.save(self._to_save_vo(study_uid, input_vo, order))
+
+    def _update(
+        self,
+        study_uid: str,
+        selection: StudyDataSupplierVO,
+        input_vo: StudyDataSupplierInputVO,
+    ):
+        return self._repository.save(
+            self._to_save_vo(
+                study_uid,
+                input_vo,
+                selection.study_data_supplier_order or 1,
+                selection.study_data_supplier_uid,
+            ),
+            refresh=True,
+        )
+
+    def _delete(
+        self,
+        study_uid: str,
+        selections_ar: StudyDataSupplierSelectionAR,
+        study_data_supplier_uid: str,
+    ):
+        selection = selections_ar.get(study_data_supplier_uid)
+        NotFoundException.raise_if(
+            selection is None, "Study Data Supplier", study_data_supplier_uid
+        )
+        self._ensure_not_used_by_activity_instances(study_uid, study_data_supplier_uid)
+        self._repository.save(
+            StudyDataSupplierSaveVO(
+                study_uid=study_uid,
+                uid=study_data_supplier_uid,
+                order=selection.study_data_supplier_order or 1,
+                data_supplier_uid=selection.data_supplier_uid,
+            ),
+            delete_flag=True,
+        )
+        self._apply_order_changes(
+            study_uid, selections_ar.plan_after_delete(study_data_supplier_uid)
+        )
+
     @ensure_transaction(db)
     def make_selection(
         self,
         study_uid: str,
         selection_input: StudySelectionDataSupplierInput,
     ):
-        if not self._repos.data_supplier_repository.exists_by(
-            "uid", selection_input.data_supplier_uid, True
-        ):
-            raise BusinessLogicException(
-                msg=f"DataSupplier with UID '{selection_input.data_supplier_uid}' doesn't exist."
-            )
+        acquire_write_lock_study_value(study_uid)
+        self._ensure_data_supplier_exists(selection_input.data_supplier_uid)
 
-        # Check if this (data_supplier, type) combination is already associated with the study
-        existing_suppliers = self.get_all_selections(
-            study_uid=study_uid, page_size=1000
-        )
-        for supplier in existing_suppliers.items:
-            existing_type_uid = (
-                supplier.study_data_supplier_type.term_uid
-                if supplier.study_data_supplier_type
-                else None
-            )
-            if (
-                supplier.data_supplier_uid == selection_input.data_supplier_uid
-                and existing_type_uid == selection_input.study_data_supplier_type_uid
-            ):
-                type_name = (
-                    supplier.study_data_supplier_type.term_name
-                    if supplier.study_data_supplier_type
-                    else "Unknown"
-                )
-                raise BusinessLogicException(
-                    msg=f"Data Supplier with Name '{supplier.name}' and Type '{type_name}' already exists."
-                )
-
-        db_rs = self._repos.study_data_supplier_repository.create(
-            study_uid, selection_input
+        input_vo = self._with_effective_type(self._to_input_vo(selection_input))
+        selections_ar = self._load_ar(study_uid)
+        selections_ar.ensure_unique(
+            input_vo.data_supplier_uid,
+            input_vo.study_data_supplier_type_uid,
+            self._type_name,
         )
 
-        study_data_supplier_type_uid = (
-            selection_input.study_data_supplier_type_uid or db_rs[0][0][9]
-        )
-        self._repos.study_data_supplier_repository.connect_data_supplier_type(
-            study_uid, study_data_supplier_type_uid, db_rs[0][0][0]
-        )
-
-        rs = db_result_to_list(db_rs)[0]
-
-        change_type = ""
-        for action in rs["change_type"]:
-            if "StudyAction" not in action:
-                change_type = action
-        rs["change_type"] = change_type
-        rs["start_date"] = convert_to_datetime(rs["start_date"])
-        rs["study_data_supplier_type"] = (
-            SimpleCodelistTermModel.from_term_uid_and_codelist_submval(
-                study_data_supplier_type_uid,
-                settings.data_supplier_type_cl_submval,
-                find_codelist_term_by_uid_and_submission_value=self._repos.ct_codelist_name_repository.get_codelist_term_by_uid_and_submval,
-            )
-        )
-
-        return StudySelectionDataSupplier(**rs)
+        uid = self._create(study_uid, input_vo, selections_ar.next_order())
+        return self._reload(study_uid, uid)
 
     @ensure_transaction(db)
     def update_selection(
@@ -262,76 +314,38 @@ class StudyDataSupplierSelectionService:
         study_data_supplier_uid: str,
         selection_input: StudySelectionDataSupplierInput,
     ):
-        if not self._repos.data_supplier_repository.exists_by(
-            "uid", selection_input.data_supplier_uid, True
-        ):
-            raise BusinessLogicException(
-                msg=f"DataSupplier with UID '{selection_input.data_supplier_uid}' doesn't exist."
-            )
+        acquire_write_lock_study_value(study_uid)
+        self._ensure_data_supplier_exists(selection_input.data_supplier_uid)
 
-        # Check if this (data_supplier, type) combination is already associated with the study (excluding current)
-        existing_suppliers = self.get_all_selections(
-            study_uid=study_uid, page_size=1000
-        )
-        for supplier in existing_suppliers.items:
-            existing_type_uid = (
-                supplier.study_data_supplier_type.term_uid
-                if supplier.study_data_supplier_type
-                else None
-            )
-            if (
-                supplier.data_supplier_uid == selection_input.data_supplier_uid
-                and existing_type_uid == selection_input.study_data_supplier_type_uid
-                and supplier.study_data_supplier_uid != study_data_supplier_uid
-            ):
-                type_name = (
-                    supplier.study_data_supplier_type.term_name
-                    if supplier.study_data_supplier_type
-                    else "Unknown"
-                )
-                raise BusinessLogicException(
-                    msg=f"Data Supplier with Name '{supplier.name}' and Type '{type_name}' already exists."
-                )
-
-        db_rs = self._repos.study_data_supplier_repository.update(
-            study_uid, study_data_supplier_uid, selection_input
-        )
-
-        try:
-            rs = db_result_to_list(db_rs)[0]
-        except IndexError as exc:
+        selections_ar = self._load_ar(study_uid)
+        selection = selections_ar.get(study_data_supplier_uid)
+        if selection is None:
             raise NotFoundException(
                 msg=f"There is no selection between the Study Data Supplier with UID '{study_data_supplier_uid}' and the study."
-            ) from exc
-
-        self._repos.study_data_supplier_repository.connect_data_supplier_type(
-            study_uid,
-            selection_input.study_data_supplier_type_uid,
-            study_data_supplier_uid,
-        )
-
-        change_type = ""
-        for action in rs["change_type"]:
-            if "StudyAction" not in action:
-                change_type = action
-        rs["change_type"] = change_type
-        rs["start_date"] = convert_to_datetime(rs["start_date"])
-        rs["study_data_supplier_type"] = (
-            SimpleCodelistTermModel.from_term_uid_and_codelist_submval(
-                selection_input.study_data_supplier_type_uid,
-                settings.data_supplier_type_cl_submval,
-                find_codelist_term_by_uid_and_submission_value=self._repos.ct_codelist_name_repository.get_codelist_term_by_uid_and_submval,
-                at_specific_date_time=convert_to_datetime(rs["study_effective_date"]),
+            )
+        input_vo = self._with_effective_type(
+            self._to_input_vo(
+                selection_input,
+                selections_ar.resolve_type_uid(
+                    study_data_supplier_uid,
+                    selection_input.study_data_supplier_type_uid,
+                ),
             )
         )
+        selections_ar.ensure_unique(
+            input_vo.data_supplier_uid,
+            input_vo.study_data_supplier_type_uid,
+            self._type_name,
+            exclude_study_data_supplier_uid=study_data_supplier_uid,
+        )
 
-        return StudySelectionDataSupplier(**rs)
+        self._update(study_uid, selection, input_vo)
+        return self._reload(study_uid, study_data_supplier_uid)
 
     @ensure_transaction(db)
     def delete_selection(self, study_uid: str, study_data_supplier_uid: str):
-        return self._repos.study_data_supplier_repository.delete(
-            study_uid, study_data_supplier_uid
-        )
+        acquire_write_lock_study_value(study_uid)
+        self._delete(study_uid, self._load_ar(study_uid), study_data_supplier_uid)
 
     @ensure_transaction(db)
     def set_order(
@@ -340,32 +354,12 @@ class StudyDataSupplierSelectionService:
         study_data_supplier_uid: str,
         order: StudySelectionDataSupplierNewOrder,
     ):
-        db_rs = self._repos.study_data_supplier_repository.set_order(
-            study_uid, study_data_supplier_uid, order.new_order
+        acquire_write_lock_study_value(study_uid)
+        changes = self._load_ar(study_uid).plan_reorder(
+            study_data_supplier_uid, order.new_order
         )
-
-        try:
-            rs = db_result_to_list(db_rs)[0]
-        except IndexError as exc:
-            raise NotFoundException(
-                msg=f"There is no selection between the Study Data Supplier with UID '{study_data_supplier_uid}' and the study."
-            ) from exc
-
-        change_type = ""
-        for action in rs["change_type"]:
-            if "StudyAction" not in action:
-                change_type = action
-        rs["change_type"] = change_type
-        rs["start_date"] = convert_to_datetime(rs["start_date"])
-        rs["study_data_supplier_type"] = (
-            SimpleCodelistTermModel.from_term_uid_and_codelist_submval(
-                rs["study_data_supplier_type_uid"],
-                settings.data_supplier_type_cl_submval,
-                find_codelist_term_by_uid_and_submission_value=self._repos.ct_codelist_name_repository.get_codelist_term_by_uid_and_submval,
-            )
-        )
-
-        return StudySelectionDataSupplier(**rs)
+        self._apply_order_changes(study_uid, changes)
+        return self._reload(study_uid, study_data_supplier_uid)
 
     @ensure_transaction(db)
     def sync_selections(
@@ -382,84 +376,32 @@ class StudyDataSupplierSelectionService:
         combination appearing more than once. The same data supplier can appear multiple
         times with different types.
         """
-        # 1. Validate no duplicate (data_supplier_uid, type_uid) combinations in input
-        input_keys = [
-            (s.data_supplier_uid, s.study_data_supplier_type_uid)
+        for supplier in sync_input.suppliers:
+            self._ensure_data_supplier_exists(supplier.data_supplier_uid)
+
+        desired = [
+            self._with_effective_type(self._to_input_vo(s))
             for s in sync_input.suppliers
         ]
-        if len(input_keys) != len(set(input_keys)):
-            seen = set()
-            for key in input_keys:
-                if key in seen:
-                    raise BusinessLogicException(
-                        msg=f"Duplicate data supplier '{key[0]}' with type '{key[1]}' in request."
-                    )
-                seen.add(key)
+        StudyDataSupplierSelectionAR.ensure_no_duplicates(desired)
 
-        # 2. Validate all data suppliers exist - reject if any don't exist
-        for supplier_input in sync_input.suppliers:
-            if not self._repos.data_supplier_repository.exists_by(
-                "uid", supplier_input.data_supplier_uid, True
-            ):
-                raise BusinessLogicException(
-                    msg=f"DataSupplier with UID '{supplier_input.data_supplier_uid}' doesn't exist."
-                )
+        acquire_write_lock_study_value(study_uid)
+        plan = self._load_ar(study_uid).plan_sync(desired)
 
-        # 3. Get current state - key by (data_supplier_uid, type_uid)
-        existing = self.get_all_selections(study_uid=study_uid, page_size=1000)
-        existing_by_key = {
-            (
-                s.data_supplier_uid,
-                (
-                    s.study_data_supplier_type.term_uid
-                    if s.study_data_supplier_type
-                    else None
-                ),
-            ): s
-            for s in existing.items
-        }
+        selections_ar = self._load_ar(study_uid)
+        for selection in plan.to_delete:
+            self._delete(study_uid, selections_ar, selection.study_data_supplier_uid)
+            selections_ar = self._load_ar(study_uid)
 
-        # 4. Calculate diff based on (data_supplier_uid, type_uid) combinations
-        desired_keys = set(input_keys)
-        current_keys = set(existing_by_key.keys())
+        for supplier_input in plan.to_create:
+            self._create(study_uid, supplier_input, selections_ar.next_order())
+            selections_ar = self._load_ar(study_uid)
 
-        to_delete = current_keys - desired_keys
-        to_create = desired_keys - current_keys
+        for selection, supplier_input in plan.to_update:
+            current = selections_ar.get(selection.study_data_supplier_uid)
+            self._update(study_uid, current or selection, supplier_input)
 
-        # 5. Process deletes first
-        for key in to_delete:
-            study_ds = existing_by_key[key]
-            self._repos.study_data_supplier_repository.delete(
-                study_uid, study_ds.study_data_supplier_uid
-            )
-
-        # 6. Process creates and updates
-        for supplier_input in sync_input.suppliers:
-            key = (
-                supplier_input.data_supplier_uid,
-                supplier_input.study_data_supplier_type_uid,
-            )
-            if key in to_create:
-                db_rs = self._repos.study_data_supplier_repository.create(
-                    study_uid, supplier_input
-                )
-                study_data_supplier_type_uid = (
-                    supplier_input.study_data_supplier_type_uid or db_rs[0][0][9]
-                )
-                self._repos.study_data_supplier_repository.connect_data_supplier_type(
-                    study_uid, study_data_supplier_type_uid, db_rs[0][0][0]
-                )
-            elif key in existing_by_key:
-                existing = existing_by_key[key]
-                if existing.blinded != supplier_input.blinded:
-                    self._repos.study_data_supplier_repository.update(
-                        study_uid, existing.study_data_supplier_uid, supplier_input
-                    )
-                    self._repos.study_data_supplier_repository.connect_data_supplier_type(
-                        study_uid,
-                        supplier_input.study_data_supplier_type_uid,
-                        existing.study_data_supplier_uid,
-                    )
-
-        # 7. Return final state
-        return self.get_all_selections(study_uid=study_uid, page_size=1000).items
+        return [
+            self._to_response(selection)
+            for selection in self._repository.retrieve(study_uid)
+        ]

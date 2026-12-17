@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from typing import Annotated, Any, Self, overload
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 
 from clinical_mdr_api.descriptions.general import CHANGES_FIELD_DESC
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_codelist_name_repository import (
@@ -306,11 +306,21 @@ class OdmItemGroupPostInput(OdmPostInput):
     vendor_attributes: list[OdmVendorRelationPostInput] = Field(default_factory=list)
 
     _validate_string_represents_boolean = field_validator(
-        "repeating", "is_reference_data", mode="before"
+        "is_reference_data", mode="before"
     )(validate_string_represents_boolean)
     _translated_text_uniqueness_check = field_validator("translated_texts")(
         translated_text_uniqueness_check
     )
+
+    @field_validator("repeating", mode="before")
+    @classmethod
+    def _repeating_is_required(cls, value, info: ValidationInfo):
+        # The shared validator reads null as "false", which suits the optional
+        # fields but let null through for this required one.
+        if value is None:
+            raise ValueError("'repeating' is required and cannot be null.")
+        return validate_string_represents_boolean(value, info)
+
     _english_description_validator = field_validator("translated_texts")(
         has_english_description
     )

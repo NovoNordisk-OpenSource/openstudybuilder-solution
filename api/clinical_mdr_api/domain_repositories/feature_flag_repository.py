@@ -5,8 +5,8 @@ from typing import Any
 from neomodel import db
 
 from clinical_mdr_api.domain_repositories.models.feature_flag import FeatureFlagRoot
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.models.feature_flag import FeatureFlag, FeatureFlagInput
-from clinical_mdr_api.services.user_info import UserInfoService
 from common.exceptions import NotFoundException
 from common.utils import convert_to_datetime
 

@@ -1,3 +1,4 @@
+@REQ_ID:novo-osb-urs-consumer-api-study-specification
 Feature: All API endpoints can be called successfully
 
   Background:

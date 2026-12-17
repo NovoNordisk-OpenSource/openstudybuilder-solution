@@ -450,22 +450,6 @@ watch(
       if (val.medicinal_product) {
         form.value.medicinalProduct = val.medicinal_product
       }
-      if (val.dosage_form) {
-        form.value.dosage_form_uid = val.dosage_form.term_uid
-      }
-      if (val.route_of_administration) {
-        form.value.route_of_administration_uid =
-          val.route_of_administration.term_uid
-      }
-      if (val.dispensed_in) {
-        form.value.dispenser_uid = val.dispensed_in.term_uid
-      }
-      if (val.device) {
-        form.value.delivery_device_uid = val.device.term_uid
-      }
-      if (val.strength_value) {
-        form.value.strength_value_uid = val.strength_value.uid
-      }
     }
   },
   { immediate: true }
@@ -577,11 +561,6 @@ function getInitialForm() {
     compound_alias: null,
     medicinalProduct: null,
     type_of_treatment: null,
-    dosage_form_uid: null,
-    strength_value_uid: null,
-    route_of_administration_uid: null,
-    dispenser_uid: null,
-    delivery_device_uid: null,
     other_info: null,
   }
 }
@@ -635,17 +614,18 @@ function getPclassLabel(activeSubstance) {
 async function submit() {
   notificationHub.clearErrors()
 
-  const data = JSON.parse(JSON.stringify(form.value))
-  data.type_of_treatment_uid = data.type_of_treatment.term_uid
-  delete data.type_of_treatment
-  delete data.compound
-
-  if (data.medicinalProduct) {
-    data.medicinal_product_uid = data.medicinalProduct.uid
+  // Only uids go out; the selected objects stay in the form
+  const data = {
+    type_of_treatment_uid: form.value.type_of_treatment.term_uid,
+    other_info: form.value.other_info,
   }
 
-  if (data.compound_alias) {
-    data.compound_alias_uid = data.compound_alias.uid || null
+  if (form.value.medicinalProduct) {
+    data.medicinal_product_uid = form.value.medicinalProduct.uid
+  }
+
+  if (form.value.compound_alias) {
+    data.compound_alias_uid = form.value.compound_alias.uid || null
   } else {
     data.reason_for_missing_null_value_uid = studyConstants.TERM_NOT_APPLICABLE
   }

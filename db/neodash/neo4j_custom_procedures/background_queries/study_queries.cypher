@@ -37,8 +37,8 @@ with s, trialid
 match (sr:StudyRoot)-[r0:HAS_VERSION]->(s)
 optional match(s)<-[r:AFTER]-(sact:StudyAction)
 with distinct trialid,sr.uid as StudyRoot, collect(r0.status) as statuses ,collect(r0.version) as versions, sact.date as date order by StudyRoot, sact.date
-with trialid, split(apoc.temporal.format(date, 'iso_local_date_time'),'.')[0] as Date, case when 'LOCKED' in statuses then 'LOCKED' else 'DRAFT' END as Status,
-apoc.text.join(apoc.coll.toSet(versions),'') as Version 
+with trialid, format(localdatetime.truncate('second', date)) as Date, case when 'LOCKED' in statuses then 'LOCKED' else 'DRAFT' END as Status,
+string.join(coll.distinct(versions),'') as Version 
 return trialid as TrialID, Date, Version, Status",
 "match(p:Project)-[:HAS_FIELD]->(:StudyProjectField)<-[:HAS_PROJECT]-(s:StudyValue) 
 where p.project_number in $a
@@ -48,8 +48,8 @@ with s, trialid
 match (sr:StudyRoot)-[r0:HAS_VERSION]->(s)
 optional match(s)<-[r:AFTER]-(sact:StudyAction)
 with distinct trialid,sr.uid as StudyRoot, collect(r0.status) as statuses ,collect(r0.version) as versions, sact.date as date order by StudyRoot, sact.date
-with trialid, split(apoc.temporal.format(date, 'iso_local_date_time'),'.')[0] as Date, case when 'LOCKED' in statuses then 'LOCKED' else 'DRAFT' END as Status,
-apoc.text.join(apoc.coll.toSet(versions),'') as Version 
+with trialid, format(localdatetime.truncate('second', date)) as Date, case when 'LOCKED' in statuses then 'LOCKED' else 'DRAFT' END as Status,
+string.join(coll.distinct(versions),'') as Version 
 return trialid as TrialID, Date, Version, Status",{a:$neodash_project}) YIELD value 
 RETURN  value.TrialID as `Trial ID`,
 value.Date as Date,
@@ -67,29 +67,29 @@ RETURN DISTINCT `trialid` as value,  `trialid` as display ORDER BY size(toString
 MATCH (sr:StudyRoot)-[r0:HAS_VERSION]->(s:StudyValue)
 WITH r0, s.study_id_prefix+'-'+s.study_number as trialid
 WITH r0, trialid WHERE trialid=$neodash_studya and toLower(toString(r0.`start_date`)) CONTAINS toLower($input) 
-RETURN DISTINCT split(apoc.temporal.format(r0.`start_date`, "iso_local_date_time"),'.')[0] as value,   split(apoc.temporal.format(r0.`start_date`, "iso_local_date_time"),'.')[0] as display ORDER BY size(toString(value)) ASC LIMIT 10
+RETURN DISTINCT format(localdatetime.truncate('second', r0.`start_date`)) as value,   format(localdatetime.truncate('second', r0.`start_date`)) as display ORDER BY size(toString(value)) ASC LIMIT 10
 
 // select version for studyb - custom query for noedash_versiondate_studyb
 MATCH (sr:StudyRoot)-[r0:HAS_VERSION]->(s:StudyValue) 
 WITH r0, s.study_id_prefix+'-'+s.study_number as trialid
 WITH r0, trialid WHERE trialid=$neodash_studyb and not r0.start_date in [datetime($neodash_versiondate_studya)] 
 WITH r0, trialid WHERE toLower(toString(r0.`start_date`)) CONTAINS toLower($input) 
-RETURN DISTINCT split(apoc.temporal.format(r0.`start_date`, "iso_local_date_time"),'.')[0] as value,  split(apoc.temporal.format(r0.`start_date`, "iso_local_date_time"),'.')[0] as display ORDER BY size(toString(value)) ASC LIMIT 10
+RETURN DISTINCT format(localdatetime.truncate('second', r0.`start_date`)) as value,  format(localdatetime.truncate('second', r0.`start_date`)) as display ORDER BY size(toString(value)) ASC LIMIT 10
 
 
 //Study field comparison table
 match(sr:StudyRoot)-[r0:HAS_VERSION]->(s:StudyValue)
 with r0, s, s.study_id_prefix+'-'+s.study_number as trialid, 
-split(apoc.temporal.format(r0.start_date, "iso_local_date_time"),'.')[0] as start_date
+format(localdatetime.truncate('second', r0.start_date)) as start_date
 with start_date, s, trialid where trialid in[$neodash_studya, $neodash_studyb] 
 and datetime(start_date) in [datetime($neodash_versiondate_studya),datetime($neodash_versiondate_studyb)]
 match (s)-[r1]->(txt:StudyField) where txt.field_name is not null
 with distinct start_date, trialid, txt.field_name as field ,txt.value as value, CASE WHEN not $neodash_wrap_limit ='' THEN $neodash_wrap_limit ELSE 50 END as wrap_limit
 WITH CASE WHEN trialid=$neodash_studya and datetime(start_date)=datetime($neodash_versiondate_studya) THEN 'Base' ELSE 'Compare' END as study, field, value, 
 CASE WHEN wrap_limit=0 THEN wrap_limit ELSE 100-wrap_limit END as wrap_limit, 
-CASE when apoc.meta.cypher.type(value)='STRING' THEN apoc.text.indexesOf(value, ' ')  ELSE null END as space_pos1
+CASE when valueType(value) = 'STRING NOT NULL' THEN apoc.text.indexesOf(value, ' ')  ELSE null END as space_pos1
 WITH study,field, space_pos1, CASE wrap_limit WHEN '0' THEN [0] ELSE[x in space_pos1 | x/wrap_limit ] END as div, value
-WITH study,field, space_pos1, div, CASE WHEN size(div) >0 THEN apoc.coll.toSet(div) ELSE [-1] END as freq, value
+WITH study,field, space_pos1, div, CASE WHEN size(div) >0 THEN coll.distinct(div) ELSE [-1] END as freq, value
 WITH study,field,space_pos1, div, freq, value
 UNWIND freq as f
 WITH study,field,space_pos1, div, apoc.coll.runningTotal(collect(apoc.coll.occurrences(div,f))) as occ, value
@@ -99,7 +99,7 @@ WITH study,field,space_pos1,value, [
     with study,field, space_pos1, value, occ,[x in pair where x[1] is not null] as pair
 WITH study,field, space_pos1, value, pair, occ,[x in pair | CASE x[0] WHEN 0 THEN [0,space_pos1[x[1]]] ELSE CASE x[0] WHEN pair[size(pair)-1][0] THEN [space_pos1[x[0]],size(value)] ELSE [space_pos1[x[0]],space_pos1[x[1]]-space_pos1[x[0]]] END END ] as split_points
 WITH study,field, split_points, value, [x in split_points | CASE WHEN x[1] is not null THEN substring(value,x[0],x[1]) ELSE value END] as parts
-WITH study,field, CASE WHEN size(parts)>1 THEN apoc.text.join(parts,' \n') ELSE value END as value
+WITH study,field, CASE WHEN size(parts)>1 THEN string.join(parts,' \n') ELSE value END as value
 with field, apoc.map.fromPairs(collect([study,value])) as map
 with field as `Study Field`,map[toString('Base')] as `Base`, map['Compare'] as `Compare`
 WITH `Study Field`,`Base`, `Compare`,
@@ -111,12 +111,12 @@ match(s:StudyValue) where id(s) in[toInteger($neodash_studya),toInteger($neodash
 with s, s.study_id_prefix+'-'+s.study_number as trialid,  CASE when id(s)=toInteger($neodash_studya) then 'Base' ELSE 'Compare' END as study
 with s, trialid, study 
 match (s)-[r1]->(txt:StudyField) where txt.field_name is not null
-with distinct study, trialid, txt.field_name as field ,CASE WHEN apoc.meta.cypher.type(txt.value) contains 'LIST' THEN apoc.text.join(txt.value,' \n') ELSE toString(txt.value) END as value, 
+with distinct study, trialid, txt.field_name as field ,CASE WHEN valueType(txt.value) contains 'LIST' THEN string.join(txt.value,' \n') ELSE toString(txt.value) END as value, 
 CASE WHEN not $neodash_wrap_limit ='' THEN $neodash_wrap_limit ELSE 50 END as wrap_limit
 WITH study, field, value, apoc.text.indexesOf(value,' ') as space_pos1,
 CASE WHEN wrap_limit=0 THEN wrap_limit ELSE 100-wrap_limit END as wrap_limit
 WITH study,field, space_pos1, CASE wrap_limit WHEN '0' THEN [0] ELSE[x in space_pos1 | x/wrap_limit ] END as div, value
-WITH study,field, space_pos1, div, CASE WHEN size(div) >0 THEN apoc.coll.toSet(div) ELSE [-1] END as freq, value
+WITH study,field, space_pos1, div, CASE WHEN size(div) >0 THEN coll.distinct(div) ELSE [-1] END as freq, value
 WITH study,field,space_pos1, div, freq, value
 UNWIND freq as f
 WITH study,field,space_pos1, div, apoc.coll.runningTotal(collect(apoc.coll.occurrences(div,f))) as occ, value
@@ -130,7 +130,7 @@ WITH study,field, space_pos1, value, pair, occ,
   ELSE [space_pos1[x[0]],space_pos1[x[1]]-space_pos1[x[0]]] END END ] as split_points
 WITH study,field, split_points, value, [x in split_points | CASE WHEN x[1] is not null THEN substring(value,x[0],x[1]) 
 ELSE value END] as parts
-WITH study,field, CASE WHEN size(parts)>1 THEN apoc.text.join(parts,'\n') ELSE value END as value
+WITH study,field, CASE WHEN size(parts)>1 THEN string.join(parts,'\n') ELSE value END as value
 with field, apoc.map.fromPairs(collect([study,value])) as map
 with field as `Study Field`,map[toString('Base')] as `Base`, map['Compare'] as `Compare`
 WITH `Study Field`,`Base`, `Compare`,
@@ -143,7 +143,7 @@ return `Study Field`, `Base`, `Compare`, __Diff
 // current study selection
     //table
     match(sr:StudyRoot)-[r0:HAS_VERSION]->(s:StudyValue)
-    WITH s,r0, s.study_id_prefix+'-'+s.study_number as trialid, split(apoc.temporal.format(r0.start_date, "iso_local_date_time"),'.')[0] as start_date
+    WITH s,r0, s.study_id_prefix+'-'+s.study_number as trialid, format(localdatetime.truncate('second', r0.start_date)) as start_date
     WITH r0, start_date, trialid where trialid in[$neodash_studya, $neodash_studyb] 
     and datetime(start_date) in [datetime($neodash_versiondate_studya),datetime($neodash_versiondate_studyb)]
     with start_date,trialid, r0, CASE when trialid=$neodash_studya then 'Base ('+$neodash_studya+')' ELSE 'Compare ('+$neodash_studyb+')' END as Study
@@ -167,7 +167,7 @@ RETURN DISTINCT limit as value,  limit as display ORDER BY size(toString(value))
 //Endpint(by Objective)
 match(sr:StudyRoot)-[r0:HAS_VERSION]->(s:StudyValue)
 with r0, s, s.study_id_prefix+'-'+s.study_number as trialid, 
-split(apoc.temporal.format(r0.start_date, "iso_local_date_time"),'.')[0] as start_date
+format(localdatetime.truncate('second', r0.start_date)) as start_date
 with start_date, s, trialid where trialid in[$neodash_studya, $neodash_studyb] 
 and datetime(start_date) in [datetime($neodash_versiondate_studya),datetime($neodash_versiondate_studyb)]
 optional match (s)-[r3]->(endp:StudyEndpoint)-[r3_1]->(endp_val:EndpointValue)
@@ -180,19 +180,19 @@ obj_val.name_plain as Objective,
 endp_val.name_plain as Endpoint,
 CASE WHEN not $neodash_wrap_limit ='' THEN $neodash_wrap_limit ELSE 50 END as wrap_limit order by obj_val.name_plain,endp_val.name_plain
 with Number, study, Objective, Endpoint, CASE WHEN wrap_limit=0 THEN wrap_limit ELSE 100-wrap_limit END as wrap_limit, 
-CASE when apoc.meta.cypher.type(Objective)='STRING' THEN apoc.text.indexesOf(Objective, ' ')  ELSE null END as obj_space_pos1,
-CASE when apoc.meta.cypher.type(Endpoint)='STRING' THEN apoc.text.indexesOf(Endpoint, ' ')  ELSE null END as endp_space_pos1
+CASE when valueType(Objective) = 'STRING NOT NULL' THEN apoc.text.indexesOf(Objective, ' ')  ELSE null END as obj_space_pos1,
+CASE when valueType(Endpoint) = 'STRING NOT NULL' THEN apoc.text.indexesOf(Endpoint, ' ')  ELSE null END as endp_space_pos1
 with Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,
 CASE wrap_limit WHEN '0' THEN [0] ELSE[x in obj_space_pos1 | x/wrap_limit ] END as obj_div,
 CASE wrap_limit WHEN '0' THEN [0] ELSE[x in endp_space_pos1 | x/wrap_limit ] END as endp_div
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,obj_div,endp_div,
-CASE WHEN size(obj_div) >0 THEN apoc.coll.toSet(obj_div) ELSE [-1] END as obj_freq
+CASE WHEN size(obj_div) >0 THEN coll.distinct(obj_div) ELSE [-1] END as obj_freq
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,obj_div,endp_div, obj_freq
 UNWIND obj_freq as obj_f
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,endp_div,
 apoc.coll.runningTotal(collect(apoc.coll.occurrences(obj_div,obj_f))) as obj_occ
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1, endp_div, obj_occ,
-CASE WHEN size(endp_div) >0 THEN apoc.coll.toSet(endp_div) ELSE [-1] END as endp_freq
+CASE WHEN size(endp_div) >0 THEN coll.distinct(endp_div) ELSE [-1] END as endp_freq
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1, obj_occ, endp_div, endp_freq
 UNWIND endp_freq as endp_f
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,obj_occ,
@@ -220,8 +220,8 @@ WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,
 WITH Number, study, Objective, Endpoint,
 [x in obj_split_points | CASE WHEN x[1] is not null THEN substring(Objective,x[0],x[1]) ELSE Objective END] as obj_parts,
 [x in endp_split_points | CASE WHEN x[1] is not null THEN substring(Endpoint,x[0],x[1]) ELSE Endpoint END] as endp_parts 
-WITH Number, study, CASE WHEN size(obj_parts)>1 THEN apoc.text.join(obj_parts,' \n') ELSE Objective END as Objective,
-CASE WHEN size(endp_parts)>1 THEN apoc.text.join(endp_parts,' \n') ELSE Endpoint END as Endpoint
+WITH Number, study, CASE WHEN size(obj_parts)>1 THEN string.join(obj_parts,' \n') ELSE Objective END as Objective,
+CASE WHEN size(endp_parts)>1 THEN string.join(endp_parts,' \n') ELSE Endpoint END as Endpoint
 with Number, Objective, apoc.map.fromPairs(collect([study,Endpoint])) as map
 with Number , Objective,map['Base'] as `Base - Endpoint`, map['Compare'] as `Compare - Endpoint`,
 CASE WHEN map['Base'] = map['Compare'] THEN 'no' ELSE CASE WHEN map['Base'] is null and map['Compare'] is null THEN 'no' ELSE 'yes' END END as __Diff order by Number
@@ -239,19 +239,19 @@ obj_val.name_plain as Objective,
 endp_val.name_plain as Endpoint,
 CASE WHEN not $neodash_wrap_limit ='' THEN $neodash_wrap_limit ELSE 50 END as wrap_limit order by obj_val.name_plain,endp_val.name_plain
 with Number, study, Objective, Endpoint, CASE WHEN wrap_limit=0 THEN wrap_limit ELSE 100-wrap_limit END as wrap_limit, 
-CASE when apoc.meta.cypher.type(Objective)='STRING' THEN apoc.text.indexesOf(Objective, ' ')  ELSE null END as obj_space_pos1,
-CASE when apoc.meta.cypher.type(Endpoint)='STRING' THEN apoc.text.indexesOf(Endpoint, ' ')  ELSE null END as endp_space_pos1
+CASE when valueType(Objective) = 'STRING NOT NULL' THEN apoc.text.indexesOf(Objective, ' ')  ELSE null END as obj_space_pos1,
+CASE when valueType(Endpoint) = 'STRING NOT NULL' THEN apoc.text.indexesOf(Endpoint, ' ')  ELSE null END as endp_space_pos1
 with Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,
 CASE wrap_limit WHEN '0' THEN [0] ELSE[x in obj_space_pos1 | x/wrap_limit ] END as obj_div,
 CASE wrap_limit WHEN '0' THEN [0] ELSE[x in endp_space_pos1 | x/wrap_limit ] END as endp_div
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,obj_div,endp_div,
-CASE WHEN size(obj_div) >0 THEN apoc.coll.toSet(obj_div) ELSE [-1] END as obj_freq
+CASE WHEN size(obj_div) >0 THEN coll.distinct(obj_div) ELSE [-1] END as obj_freq
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,obj_div,endp_div, obj_freq
 UNWIND obj_freq as obj_f
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,endp_div,
 apoc.coll.runningTotal(collect(apoc.coll.occurrences(obj_div,obj_f))) as obj_occ
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1, endp_div, obj_occ,
-CASE WHEN size(endp_div) >0 THEN apoc.coll.toSet(endp_div) ELSE [-1] END as endp_freq
+CASE WHEN size(endp_div) >0 THEN coll.distinct(endp_div) ELSE [-1] END as endp_freq
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1, obj_occ, endp_div, endp_freq
 UNWIND endp_freq as endp_f
 WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,obj_occ,
@@ -279,8 +279,8 @@ WITH Number, study, Objective, Endpoint, obj_space_pos1, endp_space_pos1,
 WITH Number, study, Objective, Endpoint,
 [x in obj_split_points | CASE WHEN x[1] is not null THEN substring(Objective,x[0],x[1]) ELSE Objective END] as obj_parts,
 [x in endp_split_points | CASE WHEN x[1] is not null THEN substring(Endpoint,x[0],x[1]) ELSE Endpoint END] as endp_parts 
-WITH Number, study, CASE WHEN size(obj_parts)>1 THEN apoc.text.join(obj_parts,' \n') ELSE Objective END as Objective,
-CASE WHEN size(endp_parts)>1 THEN apoc.text.join(endp_parts,' \n') ELSE Endpoint END as Endpoint
+WITH Number, study, CASE WHEN size(obj_parts)>1 THEN string.join(obj_parts,' \n') ELSE Objective END as Objective,
+CASE WHEN size(endp_parts)>1 THEN string.join(endp_parts,' \n') ELSE Endpoint END as Endpoint
 with Number, Objective, apoc.map.fromPairs(collect([study,Endpoint])) as map
 with Number , Objective,map['Base'] as `Base - Endpoint`, map['Compare'] as `Compare - Endpoint`,
 CASE WHEN map['Base'] = map['Compare'] THEN 'no' ELSE CASE WHEN map['Base'] is null and map['Compare'] is null THEN 'no' ELSE 'yes' END END as __Diff order by Number
@@ -290,7 +290,7 @@ return Number, Objective, `Base - Endpoint`,`Compare - Endpoint`, __Diff
 // Objective by study
 match(sr:StudyRoot)-[r0:HAS_VERSION]->(s:StudyValue)
 with r0, s, s.study_id_prefix+'-'+s.study_number as trialid, 
-split(apoc.temporal.format(r0.start_date, "iso_local_date_time"),'.')[0] as start_date
+format(localdatetime.truncate('second', r0.start_date)) as start_date
 with start_date, s, trialid where trialid in[$neodash_studya, $neodash_studyb] 
 and datetime(start_date) in [datetime($neodash_versiondate_studya),datetime($neodash_versiondate_studyb)]
 optional match (s)-[r3]->(endp:StudyEndpoint)-[r3_1]->(endp_val:EndpointValue)
@@ -302,11 +302,11 @@ CASE WHEN trialid=$neodash_studya and datetime(start_date)=datetime($neodash_ver
 obj_val.name_plain as Objective, 
 CASE WHEN not $neodash_wrap_limit_2 ='' THEN $neodash_wrap_limit_2 ELSE 50 END as wrap_limit order by obj_val.name_plain,endp_val.name_plain
 with Number, study, Objective,CASE WHEN wrap_limit=0 THEN wrap_limit ELSE 100-wrap_limit END as wrap_limit, 
-CASE when apoc.meta.cypher.type(Objective)='STRING' THEN apoc.text.indexesOf(Objective, ' ')  ELSE null END as obj_space_pos1
+CASE when valueType(Objective) = 'STRING NOT NULL' THEN apoc.text.indexesOf(Objective, ' ')  ELSE null END as obj_space_pos1
 with Number, study, Objective, obj_space_pos1,
 CASE wrap_limit WHEN '0' THEN [0] ELSE[x in obj_space_pos1 | x/wrap_limit ] END as obj_div
 WITH Number, study, Objective,obj_space_pos1, obj_div,
-CASE WHEN size(obj_div) >0 THEN apoc.coll.toSet(obj_div) ELSE [-1] END as obj_freq
+CASE WHEN size(obj_div) >0 THEN coll.distinct(obj_div) ELSE [-1] END as obj_freq
 WITH Number, study, Objective, obj_space_pos1, obj_div,obj_freq
 UNWIND obj_freq as obj_f
 WITH Number, study, Objective, obj_space_pos1, 
@@ -325,7 +325,7 @@ WITH Number, study, Objective,  obj_space_pos1,
 WITH Number, study, Objective, 
 [x in obj_split_points | CASE WHEN x[1] is not null THEN substring(Objective,x[0],x[1]) ELSE Objective END] as obj_parts
 WITH Number, study, 
-CASE WHEN size(obj_parts)>1 THEN apoc.text.join(obj_parts,' \n') ELSE Objective END as Objective
+CASE WHEN size(obj_parts)>1 THEN string.join(obj_parts,' \n') ELSE Objective END as Objective
 with Number, apoc.map.fromPairs(collect([study,Objective])) as map
 with Number , map['Base'] as `Base - Objective`, map['Compare'] as `Compare - Objective`,
 CASE WHEN map['Base'] = map['Compare'] THEN 'no' ELSE CASE WHEN map['Base'] is null and map['Compare'] is null THEN 'no' ELSE 'yes' END END as __Diff order by Number
@@ -342,11 +342,11 @@ with study, obj, obj_val, endp, endp_val,
 obj_val.name_plain as Objective, 
 CASE WHEN not $neodash_wrap_limit_2 ='' THEN $neodash_wrap_limit_2 ELSE 50 END as wrap_limit order by obj_val.name_plain,endp_val.name_plain
 with Number, study, Objective,CASE WHEN wrap_limit=0 THEN wrap_limit ELSE 100-wrap_limit END as wrap_limit, 
-CASE when apoc.meta.cypher.type(Objective)='STRING' THEN apoc.text.indexesOf(Objective, ' ')  ELSE null END as obj_space_pos1
+CASE when valueType(Objective) = 'STRING NOT NULL' THEN apoc.text.indexesOf(Objective, ' ')  ELSE null END as obj_space_pos1
 with Number, study, Objective, obj_space_pos1,
 CASE wrap_limit WHEN '0' THEN [0] ELSE[x in obj_space_pos1 | x/wrap_limit ] END as obj_div
 WITH Number, study, Objective,obj_space_pos1, obj_div,
-CASE WHEN size(obj_div) >0 THEN apoc.coll.toSet(obj_div) ELSE [-1] END as obj_freq
+CASE WHEN size(obj_div) >0 THEN coll.distinct(obj_div) ELSE [-1] END as obj_freq
 WITH Number, study, Objective, obj_space_pos1, obj_div,obj_freq
 UNWIND obj_freq as obj_f
 WITH Number, study, Objective, obj_space_pos1, 
@@ -365,7 +365,7 @@ WITH Number, study, Objective,  obj_space_pos1,
 WITH Number, study, Objective, 
 [x in obj_split_points | CASE WHEN x[1] is not null THEN substring(Objective,x[0],x[1]) ELSE Objective END] as obj_parts
 WITH Number, study, 
-CASE WHEN size(obj_parts)>1 THEN apoc.text.join(obj_parts,' \n') ELSE Objective END as Objective
+CASE WHEN size(obj_parts)>1 THEN string.join(obj_parts,' \n') ELSE Objective END as Objective
 with Number, apoc.map.fromPairs(collect([study,Objective])) as map
 with Number , map['Base'] as `Base - Objective`, map['Compare'] as `Compare - Objective`,
 CASE WHEN map['Base'] = map['Compare'] THEN 'no' ELSE CASE WHEN map['Base'] is null and map['Compare'] is null THEN 'no' ELSE 'yes' END END as __Diff order by Number
@@ -375,7 +375,7 @@ return Number, `Base - Objective`,`Compare - Objective`, __Diff
 //tab with criteria
 match(sr:StudyRoot)-[r0:HAS_VERSION]->(s:StudyValue)
 with r0, s, s.study_id_prefix+'-'+s.study_number as trialid, 
-split(apoc.temporal.format(r0.start_date, "iso_local_date_time"),'.')[0] as start_date
+format(localdatetime.truncate('second', r0.start_date)) as start_date
 with start_date, s, trialid where trialid in[$neodash_studya, $neodash_studyb] 
 and datetime(start_date) in [datetime($neodash_versiondate_studya),datetime($neodash_versiondate_studyb)]
 optional match (s)-[r3]->(endp:StudyCriteria)-[r3_1]->(crit_val:CriteriaValue)
@@ -384,11 +384,11 @@ CASE WHEN trialid=$neodash_studya and datetime(start_date)=datetime($neodash_ver
 crit_val.name_plain as Criteria, 
 CASE WHEN not $neodash_wrap_limit_3 ='' THEN $neodash_wrap_limit_3 ELSE 50 END as wrap_limit order by crit_val.name_plain
 with study, Criteria,CASE WHEN wrap_limit=0 THEN wrap_limit ELSE 100-wrap_limit END as wrap_limit, 
-CASE when apoc.meta.cypher.type(Criteria)='STRING' THEN apoc.text.indexesOf(Criteria, ' ')  ELSE null END as crit_space_pos1
+CASE when valueType(Criteria) = 'STRING NOT NULL' THEN apoc.text.indexesOf(Criteria, ' ')  ELSE null END as crit_space_pos1
 with study, Criteria, crit_space_pos1,
 CASE wrap_limit WHEN '0' THEN [0] ELSE[x in crit_space_pos1 | x/wrap_limit ] END as crit_div
 WITH study, Criteria,crit_space_pos1, crit_div,
-CASE WHEN size(crit_div) >0 THEN apoc.coll.toSet(crit_div) ELSE [-1] END as crit_freq
+CASE WHEN size(crit_div) >0 THEN coll.distinct(crit_div) ELSE [-1] END as crit_freq
 WITH study, Criteria, crit_space_pos1, crit_div,crit_freq
 UNWIND crit_freq as crit_f
 WITH study, Criteria, crit_space_pos1, 
@@ -407,7 +407,7 @@ WITH study, Criteria,  crit_space_pos1,
 WITH study, Criteria, 
 [x in crit_split_points | CASE WHEN x[1] is not null THEN substring(Criteria,x[0],x[1]) ELSE Criteria END] as crit_parts
 WITH study, 
-CASE WHEN size(crit_parts)>1 THEN apoc.text.join(crit_parts,' \n') ELSE Criteria END as Criteria
+CASE WHEN size(crit_parts)>1 THEN string.join(crit_parts,' \n') ELSE Criteria END as Criteria
 with apoc.map.fromPairs(collect([study,Criteria])) as map
 with map['Base'] as `Base - Criteria`, map['Compare'] as `Compare - Criteria`,
 CASE WHEN map['Base'] = map['Compare'] THEN 'no' ELSE CASE WHEN map['Base'] is null and map['Compare'] is null THEN 'no' ELSE 'yes' END END as __Diff 
@@ -421,11 +421,11 @@ with study, crit_val,
 crit_val.name_plain as Criteria, 
 CASE WHEN not $neodash_wrap_limit_3 ='' THEN $neodash_wrap_limit_3 ELSE 50 END as wrap_limit order by crit_val.name_plain
 with study, Criteria,CASE WHEN wrap_limit=0 THEN wrap_limit ELSE 100-wrap_limit END as wrap_limit, 
-CASE when apoc.meta.cypher.type(Criteria)='STRING' THEN apoc.text.indexesOf(Criteria, ' ')  ELSE null END as crit_space_pos1
+CASE when valueType(Criteria) = 'STRING NOT NULL' THEN apoc.text.indexesOf(Criteria, ' ')  ELSE null END as crit_space_pos1
 with study, Criteria, crit_space_pos1,
 CASE wrap_limit WHEN '0' THEN [0] ELSE[x in crit_space_pos1 | x/wrap_limit ] END as crit_div
 WITH study, Criteria,crit_space_pos1, crit_div,
-CASE WHEN size(crit_div) >0 THEN apoc.coll.toSet(crit_div) ELSE [-1] END as crit_freq
+CASE WHEN size(crit_div) >0 THEN coll.distinct(crit_div) ELSE [-1] END as crit_freq
 WITH study, Criteria, crit_space_pos1, crit_div,crit_freq
 UNWIND crit_freq as crit_f
 WITH study, Criteria, crit_space_pos1, 
@@ -444,7 +444,7 @@ WITH study, Criteria,  crit_space_pos1,
 WITH study, Criteria, 
 [x in crit_split_points | CASE WHEN x[1] is not null THEN substring(Criteria,x[0],x[1]) ELSE Criteria END] as crit_parts
 WITH study, 
-CASE WHEN size(crit_parts)>1 THEN apoc.text.join(crit_parts,' \n') ELSE Criteria END as Criteria
+CASE WHEN size(crit_parts)>1 THEN string.join(crit_parts,' \n') ELSE Criteria END as Criteria
 with apoc.map.fromPairs(collect([study,Criteria])) as map
 with map['Base'] as `Base - Criteria`, map['Compare'] as `Compare - Criteria`,
 CASE WHEN map['Base'] = map['Compare'] THEN 'no' ELSE CASE WHEN map['Base'] is null and map['Compare'] is null THEN 'no' ELSE 'yes' END END as __Diff 
@@ -550,7 +550,7 @@ with study, x, [k in keys(vis) where not k='uid']  as vis_keys, properties(vis) 
 with study, `Visit Name`, `Visit Number`, substring(types,0, size(types)-5) as type, x, vis_keys, vis_props, range(0,size(vis_keys)-1,1) AS coll_size 
 with study, `Visit Name`, `Visit Number`, type, CASE when x.value is null then x.name ELSE x.value+' ('+x.name+')' END as value, vis_keys, vis_props, coll_size 
 with study, `Visit Name`, `Visit Number`, collect(apoc.map.fromPairs([[type,value]])) as map, [k in vis_keys | apoc.map.fromPairs([[apoc.text.capitalize(replace(k,'_',' ')),apoc.text.capitalize(toLower(replace(toString(vis_props[k]),'_',' ')))]])] as add_maps
-with study, `Visit Name`, `Visit Number`, apoc.map.mergeList(apoc.coll.flatten([map,add_maps])) as map
+with study, `Visit Name`, `Visit Number`, apoc.map.mergeList(coll.flatten([map,add_maps])) as map
 with study, `Visit Name`, `Visit Number`, map,  range(0,size(keys(map))-1,1) AS coll_size 
 UNWIND coll_size AS idx
 with study, `Visit Name`, `Visit Number`, keys(map)[idx] as type, map[keys(map)[idx]] as value
@@ -701,7 +701,7 @@ RETURN DISTINCT tr.uid AS term_uid, tav.code_submission_value AS code_submission
 ///color coding
 
 with 'Visit 3; Day: 84' as s1, 'Visit 4; Day: 84 bl bls' as s2
-with s1, s2, range(0,apoc.coll.max([size(s1),size(s2)]-1)) as r
+with s1, s2, range(0,coll.max([sz IN [size(s1),size(s2)] WHERE sz IS NOT NULL])-1) as r
 WITH s1, s2, [x in r | CASE WHEN substring(s1,x,1)=substring(s2,x,1) and substring(s1,x,1) is not null
 THEN '<p style="background-color:#e6ffec;color:#1F2328">'+substring(s1,x,1)+'</p>' 
 ELSE CASE WHEN substring(s1,x,1) is not null 
@@ -711,31 +711,31 @@ CASE WHEN substring(s1,x,1)=substring(s2,x,1) and substring(s2,x,1) is not null
 THEN '<p style="background-color:#ffebe9;color:#1F2328">'+substring(s2,x,1)+'</p>' 
     ELSE CASE WHEN substring(s2,x,1) is not null
 THEN '<p style="background-color:#ff818266;color:#1F2328">'+substring(s2,x,1)+'</p>' END END ] as s2_colour
-with apoc.text.join(s1_colour,'') as s1_c, apoc.text.join(s2_colour,'') as s2_c
+with string.join(s1_colour,'') as s1_c, string.join(s2_colour,'') as s2_c
 return +s1_c+'\n'+s2_c as diff
 
 ("<p style='color:green;'>Base: " + props[0].visit_number + "</p><p style='color:red;'>Comp: " + props[1].visit_number + "</p>")
 
-[x in range(0,apoc.coll.max([size(props[0].visit_number),size(props[1].visit_number)])-1) | CASE WHEN substring(props[0].visit_number,x,1)=substring(props[1].visit_number,x,1) and substring(props[0].visit_number,x,1) is not null
+[x in range(0,coll.max([sz IN [size(props[0].visit_number),size(props[1].visit_number)] WHERE sz IS NOT NULL])-1) | CASE WHEN substring(props[0].visit_number,x,1)=substring(props[1].visit_number,x,1) and substring(props[0].visit_number,x,1) is not null
 THEN '<p style="background-color:#e6ffec;color:#1F2328">'+substring(props[0].visit_number,x,1)+'</p>' 
 ELSE CASE WHEN substring(props[0].visit_number,x,1) is not null 
 THEN '<p style="background-color:#abf2bc;color:#1F2328">'+substring(props[0].visit_number,x,1)+'</p>' END END ] as p1,
-[x in range(0,apoc.coll.max([size(props[0].visit_number),size(props[1].visit_number)])-1) | 
+[x in range(0,coll.max([sz IN [size(props[0].visit_number),size(props[1].visit_number)] WHERE sz IS NOT NULL])-1) | 
 CASE WHEN substring(props[0].visit_number,x,1)=substring(props[1].visit_number,x,1) and substring(props[1].visit_number,x,1) is not null 
 THEN '<p style="background-color:#ffebe9;color:#1F2328">'+substring(props[1].visit_number,x,1)+'</p>' 
     ELSE CASE WHEN substring(props[1].visit_number,x,1) is not null
 THEN '<p style="background-color:#ff818266;color:#1F2328">'+substring(props[1].visit_number,x,1)+'</p>' END END ] as p2,
 
-[x in range(0,apoc.coll.max([size(props[0].visit_name),size(props[1].visit_name)])-1) | CASE WHEN substring(props[0].visit_name,x,1)=substring(props[1].visit_name,x,1) and substring(props[0].visit_name,x,1) is not null
+[x in range(0,coll.max([sz IN [size(props[0].visit_name),size(props[1].visit_name)] WHERE sz IS NOT NULL])-1) | CASE WHEN substring(props[0].visit_name,x,1)=substring(props[1].visit_name,x,1) and substring(props[0].visit_name,x,1) is not null
 THEN '<p style="background-color:#e6ffec;color:#1F2328">'+substring(props[0].visit_name,x,1)+'</p>' 
 ELSE CASE WHEN substring(props[0].visit_name,x,1) is not null 
 THEN '<p style="background-color:#abf2bc;color:#1F2328">'+substring(props[0].visit_name,x,1)+'</p>' END END ] as p3,
-[x in range(0,apoc.coll.max([size(props[0].visit_name),size(props[1].visit_name)])-1) | 
+[x in range(0,coll.max([sz IN [size(props[0].visit_name),size(props[1].visit_name)] WHERE sz IS NOT NULL])-1) | 
 CASE WHEN substring(props[0].visit_name,x,1)=substring(props[1].visit_name,x,1) and substring(props[1].visit_name,x,1) is not null 
 THEN '<p style="background-color:#ffebe9;color:#1F2328">'+substring(props[1].visit_name,x,1)+'</p>' 
     ELSE CASE WHEN substring(props[1].visit_name,x,1) is not null
 THEN '<p style="background-color:#ff818266;color:#1F2328">'+substring(props[1].visit_number,x,1)+'</p>' END END ] as p4,
-with apoc.text.join(p1,'')+'\n'+apoc.text.join(p2,'') as vis_num_diff, apoc.text.join(p3,'')+'\n'+apoc.text.join(p4,'') as vis_name_diff
+with string.join(p1,'')+'\n'+string.join(p2,'') as vis_num_diff, string.join(p3,'')+'\n'+string.join(p4,'') as vis_name_diff
 
 ///Timeline  - new color
 match(s:StudyValue) where id(s) in[toInteger($neodash_studya),toInteger($neodash_studyb)]
@@ -749,25 +749,25 @@ with distinct s, study, dur_days.value as duration,vis,
 CASE WHEN study='Base' THEN {duration:dur_days.value,visit_name:vis_name.name+'; Day: '+toString(toInteger(dur_days.value)), endDate:date($neodash_sstdtc)+Duration({days:(dur_days.value)}), startDate:date($neodash_sstdtc)+Duration({days:(dur_days.value)}), visit_number:toString(vis.visit_number),study_id:study} ELSE  {duration:dur_days.value,visit_name:vis_name.name+'; Day: '+toString(toInteger(dur_days.value)), endDate:date($neodash_sstdtc)+Duration({days:(dur_days.value)}), startDate:date($neodash_sstdtc)+Duration({days:(dur_days.value)}), visit_number:toString(vis.visit_number),study_id:study} END as prop order by duration, study
 with duration, collect(distinct prop) as props
 with props, duration,
-[x in range(0,apoc.coll.max([size(props[0].visit_number),size(props[1].visit_number)])-1) | CASE WHEN substring(props[0].visit_number,x,1)=substring(props[1].visit_number,x,1) and substring(props[0].visit_number,x,1) is not null
+[x in range(0,coll.max([sz IN [size(props[0].visit_number),size(props[1].visit_number)] WHERE sz IS NOT NULL])-1) | CASE WHEN substring(props[0].visit_number,x,1)=substring(props[1].visit_number,x,1) and substring(props[0].visit_number,x,1) is not null
 THEN '<p style="background-color:#e6ffec;color:#1F2328">'+substring(props[0].visit_number,x,1)+'</p>' 
 ELSE CASE WHEN substring(props[0].visit_number,x,1) is not null 
 THEN '<p style="background-color:#abf2bc;color:#1F2328">'+substring(props[0].visit_number,x,1)+'</p>' END END ] as p1,
-[x in range(0,apoc.coll.max([size(props[0].visit_number),size(props[1].visit_number)])-1) | 
+[x in range(0,coll.max([sz IN [size(props[0].visit_number),size(props[1].visit_number)] WHERE sz IS NOT NULL])-1) | 
 CASE WHEN substring(props[0].visit_number,x,1)=substring(props[1].visit_number,x,1) and substring(props[1].visit_number,x,1) is not null 
 THEN '<p style="background-color:#ffebe9;color:#1F2328">'+substring(props[1].visit_number,x,1)+'</p>' 
     ELSE CASE WHEN substring(props[1].visit_number,x,1) is not null
 THEN '<p style="background-color:#ff818266;color:#1F2328">'+substring(props[1].visit_number,x,1)+'</p>' END END] as p2,
-[x in range(0,apoc.coll.max([size(props[0].visit_name),size(props[1].visit_name)])-1) | CASE WHEN substring(props[0].visit_name,x,1)=substring(props[1].visit_name,x,1) and substring(props[0].visit_name,x,1) is not null
+[x in range(0,coll.max([sz IN [size(props[0].visit_name),size(props[1].visit_name)] WHERE sz IS NOT NULL])-1) | CASE WHEN substring(props[0].visit_name,x,1)=substring(props[1].visit_name,x,1) and substring(props[0].visit_name,x,1) is not null
 THEN '<p style="background-color:#e6ffec;color:#1F2328">'+substring(props[0].visit_name,x,1)+'</p>' 
 ELSE CASE WHEN substring(props[0].visit_name,x,1) is not null 
 THEN '<p style="background-color:#abf2bc;color:#1F2328">'+substring(props[0].visit_name,x,1)+'</p>' END END ] as p3,
-[x in range(0,apoc.coll.max([size(props[0].visit_name),size(props[1].visit_name)])-1) | 
+[x in range(0,coll.max([sz IN [size(props[0].visit_name),size(props[1].visit_name)] WHERE sz IS NOT NULL])-1) | 
 CASE WHEN substring(props[0].visit_name,x,1)=substring(props[1].visit_name,x,1) and substring(props[1].visit_name,x,1) is not null 
 THEN '<p style="background-color:#ffebe9;color:#1F2328">'+substring(props[1].visit_name,x,1)+'</p>' 
     ELSE CASE WHEN substring(props[1].visit_name,x,1) is not null
 THEN '<p style="background-color:#ff818266;color:#1F2328">'+substring(props[1].visit_number,x,1)+'</p>' END END ] as p4
-with duration, props, apoc.text.join(p1,'')+'\n'+apoc.text.join(p2,'') as vis_num_diff, apoc.text.join(p3,'')+'\n'+apoc.text.join(p4,'') as vis_name_diff
+with duration, props, string.join(p1,'')+'\n'+string.join(p2,'') as vis_num_diff, string.join(p3,'')+'\n'+string.join(p4,'') as vis_name_diff
 with duration, vis_num_diff, vis_name_diff, [x in range(0,size(props)-1,1) |
 CASE WHEN size(props)=2 and not props[0].visit_number = props[1].visit_number 
 THEN apoc.create.vNode(["Visit"],
@@ -829,7 +829,7 @@ call apoc.when(size(st)>0,
 UNWIND t as s 
 with s, CASE when id(s)=toInteger($studya) then 'Base' ELSE 'Compare' END as study
 optional match (s)-[:HAS_STUDY_VISIT]->(vis)
-WITH distinct s, apoc.coll.toSet(collect(vis.short_visit_label)) as vis, study
+WITH distinct s, coll.distinct(collect(vis.short_visit_label)) as vis, study
 call apoc.when(size(vis)=0,\"return $study as Study, 'FALSE' as HasVisit\",\"return $study as Study, 'TRUE' as HasVisit\",{study:study,vis:vis}) yield value 
 with apoc.map.fromPairs(collect([value.Study,value.HasVisit])) as visitmap
 with visitmap

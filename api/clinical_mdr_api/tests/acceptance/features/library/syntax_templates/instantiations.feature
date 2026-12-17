@@ -1,4 +1,4 @@
-@REQ_ID:1070684
+@REQ_ID:novo-osb-urs-syntax-templates
 Feature: Pre-Instantiations and Study Instantiations of template text from Syntax Templates in OpenStudyBuilder API
 
 # This feature describes rules for how template text is to be instantiated from syntax templates

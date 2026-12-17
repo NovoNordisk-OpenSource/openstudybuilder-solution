@@ -31,13 +31,13 @@ When('Column {string} is made visible', (name) => {
     cy.clickButton('columns-layout-button')
 })
 
-When('The study title form is filled with UTF-8 charset', () => {
+When('The study title form is filled with UTF-8 charset in the title and a short title', () => {
   cy.wait(500)
   cy.fillInput("study-title", '±≥≤~≠∞°−ü®©™αβγδμτλπφψ')
   cy.fillInput('short-study-title', 'Test')
 })
 
-Then('The UI is showing the UTF-8 charset correctly', () => {
+Then('The study title shows the UTF-8 charset correctly', () => {
   cy.get('[data-cy="study-title-field"]').eq(0).should('contain', '±≥≤~≠∞°−ü®©™αβγδμτλπφψ')
 })
 

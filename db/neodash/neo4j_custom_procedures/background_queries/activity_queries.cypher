@@ -161,7 +161,7 @@ with distinct p_act.name as ActivityName, p_aic as aic, p_asgrp as asgrp, p_aitm
         null END END as aiclass
         WITH  conceptId, ActivityName, aiclass, asgrp.name as asgrp,  domain,  ai.name as conceptChildNames,  ai.adam_param_code as conceptChildIds, aitmc1,unit_ct,ct2,role,dtype,
         collect(distinct(coalesce(ct2.code_submission_value,unit_ct.name))) as val_lst
-        WITH conceptId, ActivityName,conceptChildNames, conceptChildIds, aiclass, asgrp,domain,aitmc1,dtype.preferred_term as dtype,apoc.coll.flatten(collect(val_lst)) as val_list,toInteger(aitmc1.order) as var_order
+        WITH conceptId, ActivityName,conceptChildNames, conceptChildIds, aiclass, asgrp,domain,aitmc1,dtype.preferred_term as dtype,coll.flatten(collect(val_lst)) as val_list,toInteger(aitmc1.order) as var_order
         with conceptId, ActivityName,conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order
         call apoc.load.json('https://api-evsrest.nci.nih.gov/api/v1/concept/ncit/C82590?include=minimal%2CinverseAssociations') yield value
         with distinct conceptId, ActivityName, conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order,value['inverseAssociations'] as class_concepts
@@ -182,34 +182,34 @@ with distinct p_act.name as ActivityName, p_aic as aic, p_asgrp as asgrp, p_aitm
       `BEAT RATE`:"Unit of Beat Rate"} as unit_dimension_dict
       WITH conceptId, ActivityName, conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order,class_concepts,unit_dimension_dict,
         CASE WHEN aitmc1.name='standard_unit' THEN 'Standard Result Unit' ELSE 
-        CASE WHEN aitmc1.name='unit_dimension' THEN unit_dimension_dict[apoc.text.join(val_list,'')] ELSE
+        CASE WHEN aitmc1.name='unit_dimension' THEN unit_dimension_dict[string.join(val_list,'')] ELSE
         CASE WHEN aitmc1.name='test_name_code' THEN "Test Code" ELSE 
         CASE WHEN aitmc1.name contains 'category' THEN 'Category' ELSE
         CASE WHEN aitmc1.name='domain' THEN 'Submission Domain' ELSE
         CASE WHEN aitmc1.name='specimen' THEN 'Biospecimen Type' ELSE
-        apoc.text.join([c in class_concepts WHERE toUpper(c.relatedName)=toUpper(aitmc1.name) | c.relatedName],'') 
+        string.join([c in class_concepts WHERE toUpper(c.relatedName)=toUpper(aitmc1.name) | c.relatedName],'') 
         END END END END END END as aitmc1_term
-        WITH conceptId, ActivityName, conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order,apoc.text.replace(aitmc1_term," ","%20") as aitmc1_term
+        WITH conceptId, ActivityName, conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order,string.regexReplace(aitmc1_term," ","%20") as aitmc1_term
         call apoc.load.json("https://api-evsrest.nci.nih.gov/api/v1/concept/ncit/search?fromRecord=0&include=minimal&pageSize=10&term="+aitmc1_term+"&type=match&value=term") YIELD value
         WITH conceptId, ActivityName, conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order, value.concepts[0].code as item_concept_id,aitmc1_term
         WITH conceptId, ActivityName, conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order,item_concept_id,aitmc1_term
         call apoc.load.json("https://api-evsrest.nci.nih.gov/api/v1/concept/ncit/search?fromRecord=0&include=minimal&pageSize=10&term="+aitmc1_term+"&type=startsWith&value=term") YIELD value
-        WITH conceptId, ActivityName, conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order, item_concept_id, apoc.text.join([v in value.concepts | v.code],',') as alt_item_concept_id
+        WITH conceptId, ActivityName, conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order, item_concept_id, string.join([v in value.concepts | v.code],',') as alt_item_concept_id
         WITH conceptId, ActivityName, conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order,
         CASE WHEN item_concept_id is null and not alt_item_concept_id is null THEN alt_item_concept_id ELSE  item_concept_id END as item_concept_id
         WITH conceptId, ActivityName, conceptChildNames, conceptChildIds, aiclass, asgrp,domain,dtype,aitmc1,val_list,var_order,item_concept_id,
         CASE WHEN item_concept_id='' THEN '' ELSE 'https://ncithesaurus.nci.nih.gov/ncitbrowser/ConceptReport.jsp?dictionary=NCI_Thesaurus&ns=ncit&code='+item_concept_id END as href
-        WITH distinct conceptId,ActivityName, conceptChildNames , conceptChildIds, aiclass, asgrp,  domain, aitmc1.name as aitmc1Name, apoc.text.join(collect(distinct dtype),',') as dtypes,apoc.coll.flatten(collect(val_list)) as val_list ,var_order,href,item_concept_id
+        WITH distinct conceptId,ActivityName, conceptChildNames , conceptChildIds, aiclass, asgrp,  domain, aitmc1.name as aitmc1Name, string.join(collect(distinct dtype),',') as dtypes,coll.flatten(collect(val_list)) as val_list ,var_order,href,item_concept_id
        with distinct conceptId,ActivityName, conceptChildNames , conceptChildIds, aiclass, asgrp,domain,dtypes,aitmc1Name,val_list,var_order,href,item_concept_id
 with distinct collect(conceptId) as conceptId, ActivityName, conceptChildNames , conceptChildIds, aiclass, asgrp, collect(domain) as domain, collect(apoc.map.fromPairs([['dtypes',dtypes],['aitmc1Name',aitmc1Name],['val_list',val_list],['var_order',var_order],['href',href],['item_concept_id',item_concept_id]])) as var_map
 with conceptId, 
 ActivityName, 
-apoc.coll.toSet(collect(conceptChildNames)) as conceptChildNames, 
-apoc.coll.toSet(collect(conceptChildIds)) as conceptChildIds , 
-apoc.coll.toSet(collect(aiclass)) as aiclass, 
-apoc.coll.toSet(collect(asgrp)) as asgrp, 
-apoc.coll.toSet(domain) as domain,
-apoc.coll.toSet(apoc.coll.flatten(collect(var_map))) as var_maps
+coll.distinct(collect(conceptChildNames)) as conceptChildNames, 
+coll.distinct(collect(conceptChildIds)) as conceptChildIds , 
+coll.distinct(collect(aiclass)) as aiclass, 
+coll.distinct(collect(asgrp)) as asgrp, 
+coll.distinct(domain) as domain,
+coll.distinct(coll.flatten(collect(var_map))) as var_maps
 with conceptId, ActivityName, conceptChildNames,conceptChildIds,aiclass,asgrp, domain, var_maps
 UNWIND var_maps as var_map
 with conceptId, ActivityName, conceptChildNames,conceptChildIds,aiclass,asgrp,domain,
@@ -219,23 +219,23 @@ var_map['val_list'] as val_list,
 var_map['var_order'] as var_order,
 var_map['href'] as href,
 var_map['item_concept_id'] as item_concept_id
-WITH conceptId, ActivityName, conceptChildNames,conceptChildIds,aiclass,asgrp,domain,apoc.coll.toSet(collect(dtypes)) as dtypes,aitmc1Name,apoc.coll.toSet(collect(href)) as href,apoc.coll.toSet(collect(item_concept_id)) as item_concept_id, apoc.coll.toSet(apoc.coll.flatten(collect(val_list))) as val_list, var_order
+WITH conceptId, ActivityName, conceptChildNames,conceptChildIds,aiclass,asgrp,domain,coll.distinct(collect(dtypes)) as dtypes,aitmc1Name,coll.distinct(collect(href)) as href,coll.distinct(collect(item_concept_id)) as item_concept_id, coll.distinct(coll.flatten(collect(val_list))) as val_list, var_order
 WITH conceptId, ActivityName, conceptChildNames,conceptChildIds,aiclass,asgrp,domain,
 collect(apoc.map.fromPairs( [
-                            ['conceptId', apoc.text.join(item_concept_id,',')],
-                            ['href', apoc.text.join(href,',')],
+                            ['conceptId', string.join(item_concept_id,',')],
+                            ['href', string.join(href,',')],
                             ['shortName', aitmc1Name],
                             ['dataType',dtypes],
                             ['exampleSet',val_list]
                             ])) as vars 
 WITH conceptId, ActivityName,conceptChildNames,conceptChildIds,aiclass,asgrp,domain, vars where size(conceptId)<2
-with apoc.text.join(conceptId,',') as conceptId, 
+with string.join(conceptId,',') as conceptId, 
 ActivityName,
-apoc.text.join(conceptChildNames,',') as conceptChildNames,
-apoc.text.join(conceptChildIds,',') as conceptChildIds,
-apoc.text.join(aiclass,',') as aiclass, 
-apoc.text.join(asgrp,',') as asgrp,
-apoc.text.join(domain,',') as domain, 
+string.join(conceptChildNames,',') as conceptChildNames,
+string.join(conceptChildIds,',') as conceptChildIds,
+string.join(aiclass,',') as aiclass, 
+string.join(asgrp,',') as asgrp,
+string.join(domain,',') as domain, 
 vars
 WITH CASE when conceptId = "" THEN 'C17998' ELSE conceptId END as conceptId,ActivityName, conceptChildNames,conceptChildIds,aiclass, asgrp,domain,vars
 call apoc.load.json("https://api-evsrest.nci.nih.gov/api/v1/concept/ncit/"+conceptId+"?limit=100&include=minimal") YIELD value
@@ -247,7 +247,7 @@ WITH conceptId, ActivityName,conceptChildNames,conceptChildIds, aiclass,asgrp,do
 WITH conceptId, ActivityName,conceptChildNames,conceptChildIds, aiclass,asgrp,domain, vars,conceptName, parentConceptId, def[0]["definition"] as conceptDefinition
 WITH conceptId, ActivityName,conceptChildNames,conceptChildIds, aiclass,asgrp,domain, vars,conceptName, parentConceptId,conceptDefinition
 call apoc.load.json("https://api-evsrest.nci.nih.gov/api/v1/concept/ncit/"+conceptId+"?include=synonyms") YIELD value 
-WITH conceptId, ActivityName,conceptChildNames,conceptChildIds, aiclass,asgrp,domain, vars,conceptName,parentConceptId,conceptDefinition,value, apoc.coll.toSet([sym IN value.synonyms where sym.source="CDISC" and sym.termType="PT"| sym.name]) as conceptSynonyms
+WITH conceptId, ActivityName,conceptChildNames,conceptChildIds, aiclass,asgrp,domain, vars,conceptName,parentConceptId,conceptDefinition,value, coll.distinct([sym IN value.synonyms where sym.source="CDISC" and sym.termType="PT"| sym.name]) as conceptSynonyms
 WITH conceptId, ActivityName,conceptChildNames,conceptChildIds, aiclass,asgrp,domain, apoc.coll.sortMaps(vars, '^var_order') as vars,conceptName,parentConceptId,conceptDefinition,conceptSynonyms
 WITH conceptId, ActivityName,conceptChildNames,conceptChildIds, aiclass,asgrp,domain, vars,conceptName,parentConceptId,conceptDefinition,conceptSynonyms,
 apoc.map.fromPairs([ 
@@ -312,7 +312,7 @@ apoc.map.fromPairs([
   END END as val_list
   WITH p_aitmc1,p_dmigv, p_ds, p_varcl,dsv,var,p_role_val,p_dtype_val,clr,p_cl_cdisc,p_cl_sponsor,collect(distinct val_list) as terms
   WITH p_aitmc1,p_dmigv, p_ds,p_varcl,dsv,var,p_role_val,p_dtype_val,clr, p_cl_cdisc,p_cl_sponsor,terms,
-  CASE WHEN var.role='Topic' THEN apoc.text.join([p_ds.uid,dsv.uid],'.') END as source,
+  CASE WHEN var.role='Topic' THEN string.join([p_ds.uid,dsv.uid],'.') END as source,
       CASE WHEN clr is not NULL THEN
 apoc.map.fromPairs([['conceptId',clr.uid],
                    ['href','https://ncithesaurus.nci.nih.gov/ncitbrowser/ConceptReport.jsp?dictionary=NCI_Thesaurus&ns=ncit&code='+clr.uid],                  ['submissionValue',coalesce(p_cl_cdisc.submission_value,toUpper(p_cl_sponsor.name))]
@@ -400,7 +400,7 @@ END
 CASE WHEN var.role='Topic' THEN assignedTerms['conceptId'] END as biomedicalConceptId,
 CASE WHEN var.role='Topic' THEN assignedTerms['value'] END as datasetSpecializationId,
 CASE WHEN var.role='Topic' THEN [ v in terms | v['shortName']][0] END as shortName  
-WITH apoc.coll.toSet(collect(shortName))[0] as shortName,p_dmigv, p_ds,apoc.coll.toSet(collect(source))[0] as source,apoc.coll.toSet(collect(biomedicalConceptId))[0] as biomedicalConceptId, apoc.coll.toSet(collect(datasetSpecializationId))[0] as datasetSpecializationId , collect(distinct dataElement) as vars
+WITH coll.distinct(collect(shortName))[0] as shortName,p_dmigv, p_ds,coll.distinct(collect(source))[0] as source,coll.distinct(collect(biomedicalConceptId))[0] as biomedicalConceptId, coll.distinct(collect(datasetSpecializationId))[0] as datasetSpecializationId , collect(distinct dataElement) as vars
 WITH shortName,p_dmigv, p_ds,source,datasetSpecializationId,biomedicalConceptId,vars, 
 apoc.map.fromPairs([ 
                     ['packageType','sdtm'],

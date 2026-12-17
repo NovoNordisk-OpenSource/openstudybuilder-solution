@@ -68,6 +68,8 @@ class DictionaryCodelistGenericService:
             dictionary_type = DictionaryType.UNII
         elif library == "ucum":
             dictionary_type = DictionaryType.UCUM
+        elif library == "meddra":
+            dictionary_type = DictionaryType.MEDDRA
         else:
             raise BusinessLogicException(
                 msg=f"The following Dictionary Type '{library}' is not supported."
@@ -77,7 +79,7 @@ class DictionaryCodelistGenericService:
     @db.transaction
     def get_all_dictionary_codelists(
         self,
-        library: str,
+        library: str | None,
         sort_by: dict[str, bool] | None = None,
         page_number: int = 1,
         page_size: int = 0,
@@ -87,7 +89,7 @@ class DictionaryCodelistGenericService:
     ) -> GenericFilteringReturn[DictionaryCodelist]:
         self.enforce_library(library)
 
-        dictionary_type = self.get_dictionary_type(library=library)
+        dictionary_type = self.get_dictionary_type(library=library) if library else None
 
         item_ars, total = self.repository.find_all(
             library_name=dictionary_type,
@@ -107,7 +109,7 @@ class DictionaryCodelistGenericService:
 
     def get_distinct_values_for_header(
         self,
-        library: str,
+        library: str | None,
         field_name: str,
         search_string: str = "",
         filter_by: dict[str, dict[str, Any]] | None = None,
@@ -125,7 +127,7 @@ class DictionaryCodelistGenericService:
                 msg=f"Invalid field name specified in the filter dictionary : {field_name}"
             )
 
-        dictionary_type = self.get_dictionary_type(library=library)
+        dictionary_type = self.get_dictionary_type(library=library) if library else None
 
         return self.repository.get_distinct_headers(
             library=dictionary_type,

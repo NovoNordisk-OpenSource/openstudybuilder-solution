@@ -1,4 +1,4 @@
-@REQ_ID:933379
+@REQ_ID:novo-osb-urs-study-properties
 Feature: Studies - Define Study - Study Properties - Study Type
 
     Background: User is logged in and study has been selected

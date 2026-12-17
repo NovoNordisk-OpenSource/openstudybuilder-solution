@@ -63,6 +63,25 @@ class CompactCTTerm(BaseModel):
     ] = None
 
 
+class CompactActivityItemCTTerm(CompactCTTerm):
+    from_sdtmig_version: Annotated[
+        str | None,
+        Field(
+            description="First SDTMIG version this mapping applies to. "
+            "If null, the mapping applies to every version before the next mapping starts.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    to_sdtmig_version: Annotated[
+        str | None,
+        Field(
+            description="SDTMIG version at which this mapping stops applying (exclusive), "
+            "i.e. the from_sdtmig_version of the next mapping. If null, the mapping is still current.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+
 class CompactCodelist(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -118,7 +137,7 @@ class ActivityItem(BaseModel):
 
     activity_item_class: Annotated[CompactActivityItemClassForActivityItem, Field()]
     ct_codelist: Annotated[CompactCodelist | None, Field()] = None
-    ct_terms: list[CompactCTTerm] = Field(default_factory=list)
+    ct_terms: list[CompactActivityItemCTTerm] = Field(default_factory=list)
     unit_definitions: list[CompactUnitDefinition] = Field(default_factory=list)
     is_adam_param_specific: Annotated[bool, Field()]
     is_activity_instance_id_specific: Annotated[bool | None, Field()] = None
@@ -129,6 +148,16 @@ class ActivityItemCreateInput(PostInputModel):
     class CTTermsInput(PostInputModel):
         term_uid: Annotated[str, Field(min_length=1)]
         codelist_uid: Annotated[str, Field(min_length=1)]
+        from_sdtmig_version: Annotated[
+            str | None,
+            Field(
+                pattern=r"^\d+(\.\d+)*$",
+                description="First SDTMIG version (e.g. '3.4') this term mapping applies to. "
+                "Terms already mapped on the ActivityItem are closed (to_sdtmig_version) "
+                "at the closest later from_sdtmig_version. "
+                "Existing versioned mappings must be sent back with their from_sdtmig_version.",
+            ),
+        ] = None
 
     activity_item_class_uid: Annotated[str, Field(min_length=1)]
     ct_codelist_uid: Annotated[str | None, Field()] = None
@@ -149,7 +178,8 @@ class ActivityItemCreateInput(PostInputModel):
                 raise ValueError(
                     "An ActivityItem with 'is_activity_instance_id_specific' set to true must not have a ct_codelist_uid."
                 )
-            if len(self.ct_terms) > 1:
+            from_versions = [term.from_sdtmig_version for term in self.ct_terms]
+            if len(set(from_versions)) < len(from_versions):
                 raise ValueError(
                     "An ActivityItem with 'is_activity_instance_id_specific' set to true must not have more than one ct_term."
                 )

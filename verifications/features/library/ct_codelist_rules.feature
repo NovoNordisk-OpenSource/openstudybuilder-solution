@@ -1,4 +1,4 @@
-@REQ_ID:1370753 @REQ_ID:1070674 @REQ_ID:1070680 @REQ_ID:1070676 @REQ_ID:1070679
+@REQ_ID:novo-osb-urs-preservation-traceability-gxp-process @REQ_ID:novo-osb-urs-status-versioning-library-elements @REQ_ID:novo-osb-urs-sponsor-code-list @REQ_ID:novo-osb-urs-import-cdisc-ct @REQ_ID:novo-osb-urs-sponsor-ct-for-cdisc-ct
 Feature: CT Codelist rules
 
 Rule: As a database user,

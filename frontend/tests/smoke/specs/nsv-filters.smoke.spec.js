@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../helpers/test.js'
 import { setupConsoleSpy } from '../helpers/consoleSpy.js'
 import { seedDemoAuth } from '../helpers/seedAuth.js'
 
@@ -195,7 +195,7 @@ test('smoke: NSV table NCI Concept filter requests is_nsv=true', async ({
   spy.assertClean()
 })
 
-test('smoke: ActivityItemClass table NCI Concept filter requests is_nsv=false', async ({
+test('smoke: ActivityItemClass table Status filter requests is_nsv=false', async ({
   page,
 }) => {
   const spy = setupConsoleSpy(page)
@@ -206,11 +206,11 @@ test('smoke: ActivityItemClass table NCI Concept filter requests is_nsv=false', 
   await expect(table).toBeVisible({ timeout: 15_000 })
 
   await page.locator('[data-cy="filters-button"]').click()
-  const nciFilter = page
+  const statusFilter = page
     .locator('[data-cy="filter-field"]')
-    .filter({ hasText: 'NCI Code' })
-  await expect(nciFilter).toBeVisible({ timeout: 10_000 })
-  await nciFilter.click()
+    .filter({ hasText: 'Status' })
+  await expect(statusFilter).toBeVisible({ timeout: 10_000 })
+  await statusFilter.click()
 
   await page.evaluate(() => {
     window.__demoLastRead = null

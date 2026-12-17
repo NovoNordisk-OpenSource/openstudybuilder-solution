@@ -3,11 +3,18 @@ from fastapi.testclient import TestClient
 from neomodel import db
 
 from clinical_mdr_api.main import app
+from clinical_mdr_api.models.dictionaries.dictionary_term import (
+    DictionaryTermSubstanceEditInput,
+)
+from clinical_mdr_api.services.dictionaries.dictionary_term_substance_service import (
+    DictionaryTermSubstanceService,
+)
 from clinical_mdr_api.tests.integration.utils.api import drop_db, inject_and_clear_db
 from clinical_mdr_api.tests.integration.utils.data_library import (
     STARTUP_DICTIONARY_CODELISTS_CYPHER,
     STARTUP_DICTIONARY_TERMS_CYPHER,
 )
+from clinical_mdr_api.tests.integration.utils.utils import TestUtils
 from clinical_mdr_api.tests.utils.checks import assert_response_status_code
 
 
@@ -233,3 +240,41 @@ def test_get_substance_term_after_update(api_client):
     assert res["author_username"] == "unknown-user@example.com"
     assert res["possible_actions"] == ["approve", "delete", "edit"]
     assert res["pclass"] is None
+
+
+def test_pclass_only_edits_persist_and_reuse_matching_history(api_client):
+    pclasses = [
+        TestUtils.create_dictionary_term(
+            codelist_uid="codelist_pclass_uid",
+            library_name="MED-RT",
+            name=f"PCLASS persistence {suffix}",
+        )
+        for suffix in ("A", "B")
+    ]
+    substance = TestUtils.create_dictionary_term_substance(
+        codelist_uid="codelist_unii_uid",
+        name="PCLASS persistence substance",
+        abbreviation="KEEP",
+        definition="Preserve reference metadata",
+    )
+    service = DictionaryTermSubstanceService()
+
+    for pclass in (pclasses[0], pclasses[1], pclasses[0]):
+        service.create_new_version(substance.term_uid)
+        edited = service.edit_draft(
+            substance.term_uid,
+            DictionaryTermSubstanceEditInput(
+                pclass_uid=pclass.term_uid,
+                change_description="Update PCLASS only",
+            ),
+        )
+        assert edited.pclass.term_uid == pclass.term_uid
+        service.approve(substance.term_uid)
+
+        response = api_client.get(f"/dictionaries/substances/{substance.term_uid}")
+        assert_response_status_code(response, 200)
+        persisted = response.json()
+        assert persisted["pclass"]["term_uid"] == pclass.term_uid
+        assert persisted["status"] == "Final"
+        for field in ("name", "dictionary_id", "abbreviation", "definition"):
+            assert persisted[field] == getattr(substance, field)

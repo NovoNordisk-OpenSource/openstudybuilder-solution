@@ -170,7 +170,7 @@ class StudySoAGroupRepository(StudySelectionActivityBaseRepository[StudySoAGroup
                         all_sa.show_soa_group_in_protocol_flowchart AS show_soa_group_in_protocol_flowchart,
                         fgr.uid AS soa_group_term_uid,
                         soa_group_term_name.name AS soa_group_term_name,
-                        apoc.coll.toSet([(all_sa)<-[:STUDY_ACTIVITY_HAS_STUDY_SOA_GROUP]-(:StudyActivity)-[:STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_GROUP]->(study_activity_group:StudyActivityGroup) 
+                        coll.distinct([(all_sa)<-[:STUDY_ACTIVITY_HAS_STUDY_SOA_GROUP]-(:StudyActivity)-[:STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_GROUP]->(study_activity_group:StudyActivityGroup) 
                             | study_activity_group.uid]) as study_activity_group_uids,
                         sa.order AS order,
                         asa.date AS start_date,

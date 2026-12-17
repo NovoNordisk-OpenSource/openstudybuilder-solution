@@ -13,9 +13,10 @@ from clinical_mdr_api.models.concepts.activities.activity_sub_group import (
     ActivitySubGroupEditInput,
     ActivitySubGroupOverview,
 )
+from clinical_mdr_api.models.table_schema import SearchMode, TableSchema
 from clinical_mdr_api.models.utils import CustomPage
 from clinical_mdr_api.repositories._utils import FilterOperator
-from clinical_mdr_api.routers import _generic_descriptions, decorators
+from clinical_mdr_api.routers import _generic_descriptions, _search_params, decorators
 from clinical_mdr_api.routers.responses import YAMLResponse
 from clinical_mdr_api.services.concepts.activities.activity_sub_group_service import (
     ActivitySubGroupService,
@@ -61,6 +62,9 @@ def get_activity_subgroups(
     filters: _generic_descriptions.FILTERS_QUERY = None,
     operator: _generic_descriptions.FILTER_OPERATOR_QUERY = settings.default_filter_operator,
     total_count: _generic_descriptions.TOTAL_COUNT_QUERY = False,
+    search: _search_params.SEARCH_QUERY = None,
+    search_fields: _search_params.SEARCH_FIELDS_QUERY = None,
+    search_mode: _search_params.SEARCH_MODE_QUERY = SearchMode.CONTAINS,
 ) -> CustomPage[ActivitySubGroup]:
     activity_subgroup_service = ActivitySubGroupService()
     results = activity_subgroup_service.get_all_concepts(
@@ -71,6 +75,9 @@ def get_activity_subgroups(
         total_count=total_count,
         filter_by=filters,
         filter_operator=FilterOperator.from_str(operator),
+        search=search,
+        search_fields=search_fields,
+        search_mode=search_mode,
     )
     return CustomPage(
         items=results.items, total=results.total, page=page_number, size=page_size
@@ -121,6 +128,23 @@ def get_activity_subgroups_versions(
     return CustomPage(
         items=results.items, total=results.total, page=page_number, size=page_size
     )
+
+
+@router.get(
+    "/activity-sub-groups/table-schema",
+    dependencies=[security, rbac.LIBRARY_READ],
+    summary="Returns how the activity subgroups listing can be searched and filtered.",
+    description="Lists every field of the activity subgroups returned by the listing, "
+    "with the way it can be searched (by default, only when selected, or not) and filtered "
+    "(pick among few values, range, or not). There is no full-text or semantic search on this listing. "
+    "Clients use it to build their search and filter controls instead of hardcoding the fields.",
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+    },
+)
+def get_activity_subgroups_table_schema() -> TableSchema:
+    return ActivitySubGroupService.get_table_schema()
 
 
 @router.get(

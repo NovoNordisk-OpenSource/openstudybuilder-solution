@@ -12,13 +12,10 @@ export default {
   getTerms(params) {
     return repository.get(`${resource}/terms`, { params })
   },
+  getTermsTableSchema() {
+    return repository.get(`${resource}/terms/table-schema`)
+  },
   getCodelistTerms(codelistUid, params) {
     return repository.get(`${resource}/${codelistUid}/terms`, { params })
-  },
-  search(params) {
-    return repository.get(`${resource}/full-text-search`, { params })
-  },
-  searchByTerm(params) {
-    return repository.get(`${resource}/full-text-search-by-term`, { params })
   },
 }

@@ -27,9 +27,16 @@
         />
       </v-card-title>
       <v-divider />
+      <v-tabs v-if="showSourceTabs" v-model="source" bg-color="white">
+        <v-tab value="main">{{ $t('BackgroundJobs.source_main') }}</v-tab>
+        <v-tab value="import">
+          {{ $t('BackgroundJobs.source_standards_import') }}
+        </v-tab>
+      </v-tabs>
       <v-card-text>
         <NNTable
-          table-id="background-jobs-table"
+          :key="source"
+          :table-id="`background-jobs-table-${source}`"
           :headers="headers"
           :items="jobs"
           :items-length="total"
@@ -136,7 +143,11 @@
             </v-col>
             <v-col cols="12">
               <div class="text-label-large text-disabled mb-1">
-                {{ $t('BackgroundJobs.log') }}
+                {{
+                  source === 'import'
+                    ? $t('BackgroundJobs.response')
+                    : $t('BackgroundJobs.log')
+                }}
               </div>
               <v-card
                 variant="outlined"
@@ -157,9 +168,13 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import jobsApi from '@/api/jobs'
+import importJobsApi from '@/api/standardsImport/jobs'
+import { useAccessGuard } from '@/composables/accessGuard'
+import roles from '@/constants/roles'
+import { useFeatureFlagsStore } from '@/stores/feature-flags'
 import NNTable from '@/components/tools/NNTable.vue'
 
 const props = defineProps({
@@ -170,6 +185,15 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue'])
 const { t } = useI18n()
+const { checkPermission } = useAccessGuard()
+const featureFlagsStore = useFeatureFlagsStore()
+
+const source = ref('main')
+const showSourceTabs = computed(
+  () =>
+    featureFlagsStore.getFeatureFlag('standards_import') &&
+    checkPermission(roles.LIBRARY_IMPORT)
+)
 
 const jobs = ref([])
 const total = ref(0)
@@ -187,6 +211,59 @@ const headers = computed(() => [
   { title: t('BackgroundJobs.ended_at'), key: 'ended_at' },
 ])
 
+watch(source, () => {
+  jobs.value = []
+  total.value = 0
+})
+
+function normalizeImportJob(job) {
+  const kind = t(`BackgroundJobs.import_kind.${job.kind}`)
+  return {
+    uid: job.uid,
+    job_name: job.effective_date ? `${kind} (${job.effective_date})` : kind,
+    status: job.status,
+    author_id: job.author_id,
+    started_at: job.started_at,
+    ended_at: job.finished_at,
+    log: [job.error, job.stats && JSON.stringify(job.stats, null, 2)]
+      .filter(Boolean)
+      .join('\n'),
+  }
+}
+
+// The Standards Import API returns every job at once, so paging and sorting
+// happen here rather than on the server.
+async function fetchImportJobs({ page, pageSize, sortBy }) {
+  const response = await importJobsApi.getJobs()
+  const all = response.data.map(normalizeImportJob)
+  const [sort] = sortBy
+  if (sort) {
+    const direction = sort.order === 'asc' ? 1 : -1
+    all.sort((a, b) => {
+      const left = a[sort.key] ?? ''
+      const right = b[sort.key] ?? ''
+      return left === right ? 0 : (left > right ? 1 : -1) * direction
+    })
+  }
+  return {
+    items: all.slice((page - 1) * pageSize, page * pageSize),
+    total: all.length,
+  }
+}
+
+async function fetchMainJobs({ page, pageSize, sortBy }) {
+  const params = {
+    page_number: page,
+    page_size: pageSize,
+  }
+  const [sort] = sortBy
+  if (sort) {
+    params.sort_by = JSON.stringify({ [sort.key]: sort.order === 'asc' })
+  }
+  const response = await jobsApi.getJobs(params)
+  return { items: response.data.items, total: response.data.total }
+}
+
 async function fetchJobs(...args) {
   const [, options = {}] = args
   tableOptions.value = options
@@ -195,19 +272,17 @@ async function fetchJobs(...args) {
     return
   }
 
+  const requestedSource = source.value
   loading.value = true
   try {
-    const params = {
-      page_number: page,
-      page_size: pageSize,
+    const result = await (
+      requestedSource === 'import' ? fetchImportJobs : fetchMainJobs
+    )({ page, pageSize, sortBy })
+    if (requestedSource !== source.value) {
+      return
     }
-    const [sort] = sortBy
-    if (sort) {
-      params.sort_by = JSON.stringify({ [sort.key]: sort.order === 'asc' })
-    }
-    const response = await jobsApi.getJobs(params)
-    jobs.value = response.data.items
-    total.value = response.data.total
+    jobs.value = result.items
+    total.value = result.total
   } finally {
     loading.value = false
   }
@@ -222,15 +297,20 @@ async function openJobDetails(jobUid) {
   detailsLoading.value = true
   jobDetails.value = null
   try {
-    const response = await jobsApi.getJob(jobUid)
-    jobDetails.value = response.data
+    if (source.value === 'import') {
+      const response = await importJobsApi.getJob(jobUid)
+      jobDetails.value = normalizeImportJob(response.data)
+    } else {
+      const response = await jobsApi.getJob(jobUid)
+      jobDetails.value = response.data
+    }
   } finally {
     detailsLoading.value = false
   }
 }
 
 function statusColor(status) {
-  if (status === 'COMPLETED') {
+  if (status === 'COMPLETED' || status === 'SUCCEEDED') {
     return 'success'
   }
   if (status === 'FAILED') {

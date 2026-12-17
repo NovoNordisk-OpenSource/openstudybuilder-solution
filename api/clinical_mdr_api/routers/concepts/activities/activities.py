@@ -10,6 +10,7 @@ from clinical_mdr_api.models.concepts.activities.activity import (
     ActivityCreateInput,
     ActivityEditInput,
     ActivityFromRequestInput,
+    ActivityListItem,
     ActivityOverview,
     ActivityRequestRejectInput,
     ActivityVersionDetailGrouping,
@@ -18,9 +19,10 @@ from clinical_mdr_api.models.concepts.activities.activity import (
 from clinical_mdr_api.models.concepts.activities.activity_instance import (
     ActivityInstanceDetail,
 )
+from clinical_mdr_api.models.table_schema import SearchMode, TableSchema
 from clinical_mdr_api.models.utils import CustomPage, GenericFilteringReturn
 from clinical_mdr_api.repositories._utils import FilterOperator
-from clinical_mdr_api.routers import _generic_descriptions, decorators
+from clinical_mdr_api.routers import _generic_descriptions, _search_params, decorators
 from clinical_mdr_api.routers.responses import YAMLResponse
 from clinical_mdr_api.services.concepts.activities.activity_service import (
     ActivityService,
@@ -136,7 +138,10 @@ def get_activities(
     filters: _generic_descriptions.FILTERS_QUERY = None,
     operator: _generic_descriptions.FILTER_OPERATOR_QUERY = settings.default_filter_operator,
     total_count: _generic_descriptions.TOTAL_COUNT_QUERY = False,
-) -> CustomPage[Activity]:
+    search: _search_params.SEARCH_QUERY = None,
+    search_fields: _search_params.SEARCH_FIELDS_QUERY = None,
+    search_mode: _search_params.SEARCH_MODE_QUERY = SearchMode.CONTAINS,
+) -> CustomPage[ActivityListItem]:
     activity_service = ActivityService()
     results = activity_service.get_all_concepts(
         library=library_name,
@@ -146,6 +151,9 @@ def get_activities(
         total_count=total_count,
         filter_by=filters,
         filter_operator=FilterOperator.from_str(operator),
+        search=search,
+        search_fields=search_fields,
+        search_mode=search_mode,
         activity_subgroup_uid=activity_subgroup_uid,
         activity_group_uid=activity_group_uid,
         activity_names=activity_names,
@@ -258,6 +266,23 @@ def get_activities_versions(
     return CustomPage(
         items=results.items, total=results.total, page=page_number, size=page_size
     )
+
+
+@router.get(
+    "/activities/table-schema",
+    dependencies=[security, rbac.LIBRARY_READ],
+    summary="Returns how the activities listing can be searched and filtered.",
+    description="Lists every field of the activities returned by the listing, "
+    "with the way it can be searched (by default, only when selected, or not) and filtered "
+    "(pick among few values, range, or not). The name can also be searched with the full-text search mode, tolerant to typos. "
+    "Clients use it to build their search and filter controls instead of hardcoding the fields.",
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+    },
+)
+def get_activities_table_schema() -> TableSchema:
+    return ActivityService.get_table_schema()
 
 
 @router.get(

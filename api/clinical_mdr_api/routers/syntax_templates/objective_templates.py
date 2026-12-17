@@ -459,6 +459,7 @@ Once the objective template has been approved, only the surrounding text (exclud
             "model": ErrorResponse,
             "description": "Not Found - The objective template with the specified 'objective_template_uid' could not be found.",
         },
+        409: _generic_descriptions.ERROR_409,
     },
 )
 def edit(
@@ -756,6 +757,7 @@ def get_parameters(
             "model": ErrorResponse,
             "description": "Not Found - The objective template with the specified 'objective_template_uid' could not be found.",
         },
+        409: _generic_descriptions.ERROR_409,
     },
 )
 def create_pre_instance(

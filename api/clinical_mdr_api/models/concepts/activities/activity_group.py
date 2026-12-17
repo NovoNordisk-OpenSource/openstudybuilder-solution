@@ -1,21 +1,108 @@
+from datetime import datetime
 from typing import Annotated, Self
 
 from pydantic import BaseModel, Field
 
 from clinical_mdr_api.descriptions.general import CHANGES_FIELD_DESC
 from clinical_mdr_api.domains.concepts.activities.activity_group import ActivityGroupAR
+from clinical_mdr_api.models import _generic_descriptions
 from clinical_mdr_api.models.concepts.activities.activity import ActivityBase
 from clinical_mdr_api.models.concepts.concept import ExtendedConceptPostInput
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import (
+    FilterKind,
+    SearchRole,
+    table_field,
+)
 from clinical_mdr_api.models.utils import EditInputModel
 
 
 class ActivityGroup(ActivityBase):
+    name: Annotated[
+        str | None,
+        Field(
+            description="The name or the actual value. E.g. 'Systolic Blood Pressure', 'Body Temperature', 'Metformin', ...",
+            json_schema_extra=table_field(
+                search=SearchRole.DEFAULT, source="has_latest_value.name"
+            ),
+        ),
+    ] = None
+    name_sentence_case: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.name_sentence_case",
+                nullable=True,
+            )
+        ),
+    ] = None
+    definition: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.definition",
+                nullable=True,
+            )
+        ),
+    ] = None
+    abbreviation: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.abbreviation",
+                nullable=True,
+            )
+        ),
+    ] = None
+    library_name: Annotated[
+        str,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET, source="has_library.name"
+            )
+        ),
+    ]
+    status: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET,
+                source={"path": "latest_version|status", "injected": True},
+                nullable=True,
+            )
+        ),
+    ] = None
+    version: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET,
+                source={"path": "latest_version|version", "injected": True},
+                nullable=True,
+            )
+        ),
+    ] = None
+    start_date: Annotated[
+        datetime | None,
+        Field(
+            description=_generic_descriptions.START_DATE,
+            json_schema_extra=table_field(
+                filter=FilterKind.RANGE,
+                source={"path": "latest_version|start_date", "injected": True},
+                nullable=True,
+            ),
+        ),
+    ] = None
     nci_concept_id: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+        str | None,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, nullable=True)),
     ] = None
     nci_concept_name: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+        str | None,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, nullable=True)),
     ] = None
 
     @classmethod

@@ -17,6 +17,8 @@ from clinical_mdr_api.domain_repositories.models.dictionary import (
     DictionaryCodelistRoot,
     DictionaryTermRoot,
     DictionaryTermValue,
+    MeddraTermRoot,
+    MeddraTermValue,
     MEDRTTermRoot,
     MEDRTTermValue,
     SnomedTermRoot,
@@ -36,12 +38,13 @@ from clinical_mdr_api.domains.dictionaries.dictionary_term import (
     DictionaryTermAR,
     DictionaryTermVO,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemMetadataVO,
     LibraryItemStatus,
     LibraryVO,
 )
-from clinical_mdr_api.models.dictionaries.dictionary_codelist import DictionaryCodelist
+from clinical_mdr_api.models.dictionaries.dictionary_term import DictionaryTerm
 from clinical_mdr_api.repositories._utils import (
     CypherQueryBuilder,
     FilterDict,
@@ -50,7 +53,6 @@ from clinical_mdr_api.repositories._utils import (
     sb_clear_cache,
     validate_filters_and_add_search_string,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
 from common.exceptions import ValidationException
 from common.utils import convert_to_datetime
 
@@ -65,12 +67,14 @@ class DictionaryTermGenericRepository(
         "med-rt": MEDRTTermRoot,
         "unii": UNIITermRoot,
         "ucum": UCUMTermRoot,
+        "meddra": MeddraTermRoot,
     }
     specific_value_class_mapping: ClassVar[dict[str, type[DictionaryTermValue]]] = {
         "snomed": SnomedTermValue,
         "med-rt": MEDRTTermValue,
         "unii": UNIITermValue,
         "ucum": UCUMTermValue,
+        "meddra": MeddraTermValue,
     }
 
     def generate_uid(self) -> str:
@@ -211,6 +215,9 @@ class DictionaryTermGenericRepository(
         page_number: int = 1,
         page_size: int = 0,
         total_count: bool = False,
+        search_term: str | None = None,
+        search_fields: list[str] | None = None,
+        search_whole_words: bool = False,
         **_kwargs,
     ) -> tuple[list[DictionaryTermAR], int]:
         """
@@ -227,6 +234,11 @@ class DictionaryTermGenericRepository(
         :param filter_by:
         :param filter_operator:
         :param total_count:
+        :param search_term: If provided, only the terms containing it in one of the search_fields are fetched.
+            It applies in addition to the filters, whatever the filter operator
+        :param search_fields: Keys of the fields (as in the response, e.g. `name`) to look for search_term in.
+            They must have been validated against the table schema
+        :param search_whole_words: If True, search_term must be found as whole words, not inside a word
         :return GenericFilteringReturn[_AggregateRootType]:
         """
         match_clause = self.generic_match_clause()
@@ -241,7 +253,10 @@ class DictionaryTermGenericRepository(
             filter_by=FilterDict.model_validate({"elements": filter_by}),
             filter_operator=filter_operator,
             total_count=total_count,
-            return_model=DictionaryCodelist,
+            return_model=DictionaryTerm,
+            search_term=search_term,
+            search_properties=search_fields or [],
+            search_whole_words=search_whole_words,
         )
 
         query.parameters.update({"codelist_uid": codelist_uid})
@@ -406,7 +421,8 @@ class DictionaryTermGenericRepository(
                 definition=ar.dictionary_term_vo.definition,
             )
             for itm in items:
-                return itm
+                if not self._has_data_changed(ar, itm):
+                    return itm
             latest_draft = root.latest_draft.get_or_none()
             if latest_draft and not self._has_data_changed(ar, latest_draft):
                 return latest_draft

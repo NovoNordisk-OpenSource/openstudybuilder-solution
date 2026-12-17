@@ -51,6 +51,12 @@ from clinical_mdr_api.models.study_selections.study import (
     UnlockInput,
 )
 from clinical_mdr_api.models.study_selections.study_pharma_cm import StudyPharmaCM
+from clinical_mdr_api.models.study_selections.study_protocol_soa_layout import (
+    StudyProtocolSoaCustomRow,
+    StudyProtocolSoaCustomRowEditInput,
+    StudyProtocolSoaCustomRowInput,
+    StudyProtocolSoaRowOrder,
+)
 from clinical_mdr_api.models.utils import CustomPage, EditInputModel
 from clinical_mdr_api.repositories._utils import FilterOperator
 from clinical_mdr_api.routers import _generic_descriptions, decorators
@@ -64,6 +70,9 @@ from clinical_mdr_api.services.studies.study import (
     validate_if_study_is_not_locked,
 )
 from clinical_mdr_api.services.studies.study_pharma_cm import StudyPharmaCMService
+from clinical_mdr_api.services.studies.study_protocol_soa_layout import (
+    StudyProtocolSoaLayoutService,
+)
 from common.auth import rbac
 from common.auth.dependencies import security
 from common.config import settings
@@ -1785,6 +1794,120 @@ def remove_soa_splits(
     study_service = StudyService()
     study_service.remove_study_soa_splits(
         study_uid=study_uid,
+    )
+
+
+_CUSTOM_ROW_NOT_FOUND_RESPONSES: dict[int | str, dict[str, Any]] = {
+    403: _generic_descriptions.ERROR_403,
+    404: {
+        "model": ErrorResponse,
+        "description": "Not Found - study or custom row with the specified uid doesn't exist",
+    },
+}
+
+
+@router.get(
+    "/{study_uid}/protocol-soa-row-order",
+    dependencies=[security, rbac.STUDY_READ],
+    summary="Get the order of the rows of the Protocol SoA",
+    status_code=200,
+    responses=_CUSTOM_ROW_NOT_FOUND_RESPONSES,
+)
+def get_protocol_soa_row_order(
+    study_uid: Annotated[str, StudyUID],
+    study_value_version: Annotated[
+        str | None, _generic_descriptions.STUDY_VALUE_VERSION_QUERY
+    ] = None,
+) -> StudyProtocolSoaRowOrder:
+    return StudyProtocolSoaLayoutService().get_row_order(
+        study_uid=study_uid, study_value_version=study_value_version
+    )
+
+
+@router.put(
+    "/{study_uid}/protocol-soa-row-order",
+    dependencies=[security, rbac.STUDY_WRITE],
+    summary="Replace the order of the rows of the Protocol SoA",
+    status_code=200,
+    responses=_CUSTOM_ROW_NOT_FOUND_RESPONSES,
+)
+def put_protocol_soa_row_order(
+    study_uid: Annotated[str, StudyUID],
+    row_order: Annotated[StudyProtocolSoaRowOrder, Body(description="Row order")],
+) -> StudyProtocolSoaRowOrder:
+    return StudyProtocolSoaLayoutService().put_row_order(
+        study_uid=study_uid, row_order=row_order
+    )
+
+
+@router.get(
+    "/{study_uid}/protocol-soa-custom-rows",
+    dependencies=[security, rbac.STUDY_READ],
+    summary="List the custom rows of the Protocol SoA",
+    status_code=200,
+    responses=_CUSTOM_ROW_NOT_FOUND_RESPONSES,
+)
+def get_protocol_soa_custom_rows(
+    study_uid: Annotated[str, StudyUID],
+    study_value_version: Annotated[
+        str | None, _generic_descriptions.STUDY_VALUE_VERSION_QUERY
+    ] = None,
+) -> list[StudyProtocolSoaCustomRow]:
+    return StudyProtocolSoaLayoutService().get_custom_rows(
+        study_uid=study_uid, study_value_version=study_value_version
+    )
+
+
+@router.post(
+    "/{study_uid}/protocol-soa-custom-rows",
+    dependencies=[security, rbac.STUDY_WRITE],
+    summary="Add a custom row to the Protocol SoA",
+    status_code=201,
+    responses=_CUSTOM_ROW_NOT_FOUND_RESPONSES,
+)
+def post_protocol_soa_custom_row(
+    study_uid: Annotated[str, StudyUID],
+    custom_row: Annotated[
+        StudyProtocolSoaCustomRowInput, Body(description="Custom row")
+    ],
+) -> StudyProtocolSoaCustomRow:
+    return StudyProtocolSoaLayoutService().create_custom_row(
+        study_uid=study_uid, custom_row_input=custom_row
+    )
+
+
+@router.patch(
+    "/{study_uid}/protocol-soa-custom-rows/{custom_row_uid}",
+    dependencies=[security, rbac.STUDY_WRITE],
+    summary="Edit or move a custom row of the Protocol SoA",
+    status_code=200,
+    responses=_CUSTOM_ROW_NOT_FOUND_RESPONSES,
+)
+def patch_protocol_soa_custom_row(
+    study_uid: Annotated[str, StudyUID],
+    custom_row_uid: Annotated[str, Path(description="Uid of the custom row")],
+    custom_row: Annotated[
+        StudyProtocolSoaCustomRowEditInput, Body(description="Custom row changes")
+    ],
+) -> StudyProtocolSoaCustomRow:
+    return StudyProtocolSoaLayoutService().edit_custom_row(
+        study_uid=study_uid, custom_row_uid=custom_row_uid, custom_row_input=custom_row
+    )
+
+
+@router.delete(
+    "/{study_uid}/protocol-soa-custom-rows/{custom_row_uid}",
+    dependencies=[security, rbac.STUDY_WRITE],
+    summary="Delete a custom row of the Protocol SoA",
+    status_code=204,
+    responses=_CUSTOM_ROW_NOT_FOUND_RESPONSES,
+)
+def delete_protocol_soa_custom_row(
+    study_uid: Annotated[str, StudyUID],
+    custom_row_uid: Annotated[str, Path(description="Uid of the custom row")],
+) -> None:
+    StudyProtocolSoaLayoutService().delete_custom_row(
+        study_uid=study_uid, custom_row_uid=custom_row_uid
     )
 
 

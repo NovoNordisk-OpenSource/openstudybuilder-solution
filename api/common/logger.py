@@ -144,6 +144,9 @@ async def log_exception(request: Request, exception: MDRApiBaseException | Excep
             curl_cmd += f" -H '{header}: {value}'"
 
         if body := await request.body():
-            curl_cmd += f" -d '{body.decode('utf-8')}'"
+            # Uploads can be binary. A strict decode raised here, inside an
+            # exception handler, so the ValueError handler took over and read
+            # the consumed body again, and the client hung until its timeout.
+            curl_cmd += f" -d '{body.decode('utf-8', errors='replace')}'"
 
         log.debug("Reproduce with: %s", curl_cmd)

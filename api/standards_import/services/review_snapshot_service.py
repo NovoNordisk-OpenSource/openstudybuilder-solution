@@ -141,13 +141,15 @@ def snapshot_holds(stamp: dict[str, Any] | None, mdr_head: str | None) -> bool:
     `mdr_head` is None while MDR holds no package at all, which is a head like any
     other: a snapshot taken against an empty MDR holds until something is imported.
     A snapshot taken before it carried a release summary does not hold either, so the
-    dashboard never finds the rows without the figures that go with them.
+    dashboard never finds the rows without the figures that go with them. Nor does one
+    of an older `SNAPSHOT_VERSION`: its rows lack columns the lists now read.
     """
 
     return (
         stamp is not None
         and stamp.get("snapshot_at") is not None
         and bool(stamp.get("has_summary"))
+        and stamp.get("version") == review_snapshot_repository.SNAPSHOT_VERSION
         and stamp.get("mdr_head") == mdr_head
     )
 
@@ -273,12 +275,19 @@ def build_codelist_rows(
         tally = Counter(term_status.get(t, "UNCHANGED") for t in term_ids)
         added = added_by_codelist[codelist_id]
         ended = ended_by_codelist[codelist_id]
+        # A NEW codelist brings every attribute, which says nothing about what changed.
+        impacted = (
+            [change.field for change in attribute_changes(row)]
+            if codelist_status[codelist_id] == "UPDATED"
+            else []
+        )
         rows.append(
             {
                 "codelist_id": codelist_id,
                 "name": row["attributes"].get("name"),
                 "submission_value": row["attributes"].get("submission_value"),
                 "change_status": codelist_status[codelist_id],
+                "impacted": impacted,
                 "term_new": tally["NEW"],
                 "term_updated": tally["UPDATED"],
                 "term_unchanged": tally["UNCHANGED"],
@@ -324,8 +333,11 @@ def build_term_rows(
     term_status = bucket_status(delta["terms"])
 
     term_to_codelists: dict[str, set[str]] = defaultdict(set)
+    term_to_values: dict[str, set[str]] = defaultdict(set)
     for m in memberships:
         term_to_codelists[m["term_id"]].add(m["codelist_id"])
+        if m["submission_value"]:
+            term_to_values[m["term_id"]].add(m["submission_value"])
 
     added_by_term = memberships_by_term(delta["memberships_added"])
     ended_by_term = memberships_by_term(delta["memberships_ended"])
@@ -365,6 +377,13 @@ def build_term_rows(
                 "change_status": change_status.value,
                 "impacted": [prop.value for prop in impacted],
                 "changes": [change.model_dump(mode="json") for change in changes],
+                # A membership on both sides is one whose submission value moved, not
+                # one that opened or closed.
+                "memberships_added": len(added.keys() - ended.keys()),
+                "memberships_ended": len(ended.keys() - added.keys()),
+                "submission_values": submission_values_of(
+                    term_to_values.get(term_id, set()), ended
+                ),
                 "codelist_count": len(holding),
                 "covering_codelist_ids": sorted(holding | ended.keys()),
             }
@@ -381,6 +400,11 @@ def build_term_rows(
                 "change_status": TermChangeStatus.DELETED.value,
                 "impacted": [ImpactedProperty.MEMBERSHIP.value],
                 "changes": [],
+                "memberships_added": 0,
+                "memberships_ended": len(ended_by_term[term_id]),
+                "submission_values": submission_values_of(
+                    set(), ended_by_term[term_id]
+                ),
                 "codelist_count": 0,
                 "covering_codelist_ids": sorted(ended_by_term[term_id]),
             }
@@ -393,6 +417,14 @@ def deleted_term_ids(delta: dict[str, Any]) -> list[str]:
 
     ended = {m["term_uid"] for m in delta["memberships_ended"]}
     return sorted(ended - {row["concept_id"] for row in delta["terms"]["all"]})
+
+
+def submission_values_of(current: set[str], ended: dict[str, str | None]) -> list[str]:
+    """Every submission value a term has in a codelist of this release, or had in one the
+    release takes it out of — what a reviewer knows it by, and so what a search matches.
+    """
+
+    return sorted(current | {value for value in ended.values() if value})
 
 
 def memberships_by_term(

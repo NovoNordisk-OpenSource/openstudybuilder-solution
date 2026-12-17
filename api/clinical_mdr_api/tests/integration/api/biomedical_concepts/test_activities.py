@@ -440,6 +440,7 @@ def test_data():
             name_sentence_case="name multiple 2",
             topic_code="topic code multiple 2",
             is_required_for_activity=True,
+            is_derived=True,
             activities=[activity_with_multiple_groupings.uid],
             activity_subgroups=[different_activity_subgroup.uid],
             activity_groups=[different_activity_group.uid],
@@ -592,6 +593,37 @@ def test_get_activity(api_client):
     assert res["version"] == "1.0"
     assert res["status"] == "Final"
     assert res["possible_actions"] == ["inactivate", "new_version"]
+
+
+def test_activity_instances_carry_is_derived(api_client):
+    """
+    SCENARIO: telling collected from derived instances of an Activity
+    GIVEN: an Activity linked to a collected and a derived Activity Instance
+    WHEN: listing Activities, and getting that Activity by uid
+    THEN: each linked instance carries its is_derived flag.
+    """
+    expected = {"name multiple 1": False, "name multiple 2": True}
+
+    response = api_client.get(
+        "/concepts/activities/activities", params={"page_size": 0}
+    )
+    items = parse_json_response(response, assert_status=200)["items"]
+    listed = next(
+        item for item in items if item["uid"] == activity_with_multiple_groupings.uid
+    )
+    assert {
+        instance["name"]: instance["is_derived"]
+        for instance in listed["activity_instances"]
+    } == expected
+
+    response = api_client.get(
+        f"/concepts/activities/activities/{activity_with_multiple_groupings.uid}"
+    )
+    res = parse_json_response(response, assert_status=200)
+    assert {
+        instance["name"]: instance["is_derived"]
+        for instance in res["activity_instances"]
+    } == expected
 
 
 @pytest.mark.parametrize("page_size", [0, 1000, 100, 33, None, 14, 7])

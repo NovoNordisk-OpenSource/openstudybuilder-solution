@@ -193,7 +193,7 @@ curl -s localhost:8010/type-descriptions | jq '.inconsistency_type.values.SPONSO
 **Splitting the queue into "CDISC" and "sponsor impact" without fetching anything.**
 `raised_by` on `GET /resolution-strategies` names which step raises each kind — that is a
 fixed property of the kind, not of any one finding, so a frontend can partition its UI
-into "settle these before you can even assess" and "sponsor impact findings" from this
+into "CDISC conflicts" and "sponsor impact findings" from this
 one static call:
 
 ```bash
@@ -379,7 +379,11 @@ the codelists and terms **your organisation** added.
 curl -s -X POST localhost:8010/effective-dates/2025-09-26/sponsor-impact | jq
 ```
 
-Same shape as analysis: `202` with a job, release status `ASSESSING` while it runs.
+Same shape as analysis: `202` with a job, release status `ASSESSING` while it runs. You
+rarely need to call it: every analysis starts one on its own once it finishes, whatever
+it left open. Concepts with a CDISC conflict still open (or decided and not yet applied by
+a re-analysis) are skipped and listed under `skipped_codelists`, `skipped_terms` and
+`skipped_memberships`.
 
 ```bash
 JOB=<uid>
@@ -477,7 +481,8 @@ be `true`.
 
 > **If you re-analyse after assessing, you have to assess again.** Analysis rebuilds the
 > settled values the assessment compared against, so the import refuses an assessment
-> older than the last analysis and says so.
+> older than the last analysis and says so. Re-analysing starts that assessment for you,
+> and covers what an earlier, partial one skipped.
 
 ### Giving the semantic check something to find
 
@@ -804,7 +809,8 @@ back afterwards, or every release will raise them from now on.
 | `DROP_TERM_FROM_CODELIST` with no term named anywhere | `400`, neither finding nor rule says which term |
 | Import without assessing sponsor impact | `400`, "Sponsor impact has not been assessed" |
 | Assess, then re-analyse, then import | `400`, the assessment predates the analysis |
-| Assess while an analysis item is still `OPEN` | `400`, the name to compare has not been chosen yet |
+| Assess while an analysis item is still `OPEN` | accepted; the concepts it is about are listed as skipped, and the import refuses the release until they are settled and re-analysed |
+| Resolve a sponsor impact finding while an assessment is running | `400`, it is rebuilding those findings; a CDISC conflict can be resolved meanwhile |
 | Assess an already `IMPORTED` release | `400`, it is past the point where a decision could apply |
 | `PICK_VALUE` on a sponsor impact finding | `400`, there is nowhere to write a value |
 | `GET .../sponsor-impact` before assessing | `404`, which is not the same as "nothing found" |
@@ -840,7 +846,7 @@ back afterwards, or every release will raise them from now on.
 | `POST .../analysis` or `.../sponsor-impact` on a release with no job running | `202` with a job; `GET /jobs/{uid}` follows it |
 | `GET .../analysis` or `.../sponsor-impact` before one has ever run | `404`, not the same as "found nothing" |
 | `POST /packages/discover` a second time while the first is still running | `400`, "A discovery run is already in progress" |
-| `POST /packages/discover` with `STANDARDS_IMPORT_CDISC_API_BASE_URL` unset | `400` immediately — no job is created |
+| `POST /packages/discover` with `STANDARDS_IMPORT_CDISC_API_BASE_URL` set to empty | `400` immediately — no job is created |
 | `POST /packages/discover` with no body, or an empty `api_key` | `422` — the key is required on every call |
 | `POST /packages/discover` with a key CDISC rejects | `202`, then the job ends `FAILED` with CDISC's `401`/`403` in `error`; the key appears nowhere in the job or the logs |
 | Kill the process mid-analysis (or mid-assessment, mid-import, mid-discovery), then restart | startup fails the abandoned job and reverts its release; a release with no live worker is never left stuck |

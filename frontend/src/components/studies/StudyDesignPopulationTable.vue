@@ -57,6 +57,35 @@
             </td>
             <td>{{ item.group_id }}</td>
             <td>{{ item.name }}</td>
+            <td>{{ populationTypeLabel(item.population_type) }}</td>
+            <td>
+              <ul v-if="linkedCohorts(item).length" class="criteria-list">
+                <li v-for="cohort in linkedCohorts(item)" :key="cohort.uid">
+                  <router-link
+                    :to="{
+                      name: 'StudyCohortOverview',
+                      params: {
+                        study_id: studiesGeneralStore.selectedStudy.uid,
+                        id: cohort.uid,
+                      },
+                    }"
+                  >
+                    {{ cohort.name }}
+                  </router-link>
+                </li>
+              </ul>
+              <span
+                v-if="!linkedCohorts(item).length"
+                class="text-disabled text-caption"
+                >—</span
+              >
+            </td>
+            <td>
+              <template v-if="item.activity_instance?.name ?? ''">
+                {{ item.activity_instance?.name ?? '' }}
+              </template>
+              <span v-else class="text-disabled text-caption">—</span>
+            </td>
             <td>{{ item.definition }}</td>
             <td>{{ item.notes }}</td>
             <td>
@@ -109,7 +138,42 @@
         </tbody>
       </template>
       <template #[`item.actions`]="{ item }">
-        <ActionsMenu :actions="actions" :item="item" />
+        <ActionsMenu
+          :actions="actions"
+          :item="item"
+          :badge="activityInstanceBadge(item, t)"
+        />
+      </template>
+      <template #[`item.population_type`]="{ item }">
+        {{ populationTypeLabel(item.population_type) }}
+      </template>
+      <template #[`item.study_cohorts`]="{ item }">
+        <ul v-if="linkedCohorts(item).length" class="criteria-list">
+          <li v-for="cohort in linkedCohorts(item)" :key="cohort.uid">
+            <router-link
+              :to="{
+                name: 'StudyCohortOverview',
+                params: {
+                  study_id: studiesGeneralStore.selectedStudy.uid,
+                  id: cohort.uid,
+                },
+              }"
+            >
+              {{ cohort.name }}
+            </router-link>
+          </li>
+        </ul>
+        <span
+          v-if="!linkedCohorts(item).length"
+          class="text-disabled text-caption"
+          >—</span
+        >
+      </template>
+      <template #[`item.activity_instance.name`]="{ item }">
+        <template v-if="item.activity_instance?.name ?? ''">
+          {{ item.activity_instance?.name ?? '' }}
+        </template>
+        <span v-else class="text-disabled text-caption">—</span>
       </template>
       <template #[`item.inclusion_criteria`]="{ item }">
         <ul
@@ -170,6 +234,7 @@
     <StudyDesignPopulationForm
       :open="showForm"
       :sdp="selectedItem"
+      :has-linked-criteria="hasLinkedCriteria(selectedItem)"
       @close="closeForm"
       @saved="onPopulationSaved"
     />
@@ -177,6 +242,7 @@
     <StudyDesignPopulationCriteriaForm
       :open="showCriteriaForm"
       :population="savedPopulation"
+      :just-created="criteriaJustCreated"
       @close="closeCriteriaForm"
       @saved="table.filterTable()"
     />
@@ -206,6 +272,7 @@ import { computed, inject, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDragAndDrop } from '@formkit/drag-and-drop/vue'
 import ActionsMenu from '@/components/tools/ActionsMenu.vue'
+import { activityInstanceBadge } from '@/utils/activityInstanceBadge'
 import ConfirmDialog from '@/components/tools/ConfirmDialog.vue'
 import HistoryTable from '@/components/tools/HistoryTable.vue'
 import NNTable from '@/components/tools/NNTable.vue'
@@ -213,6 +280,8 @@ import StudyDesignPopulationCriteriaForm from './StudyDesignPopulationCriteriaFo
 import StudyDesignPopulationForm from './StudyDesignPopulationForm.vue'
 import filteringParameters from '@/utils/filteringParameters'
 import study from '@/api/study'
+import branchingTypes from '@/constants/studyBranchingTypes'
+import { cohortWithValue } from '@/utils/studyCohorts'
 import { useAccessGuard } from '@/composables/accessGuard'
 import { useStudiesGeneralStore } from '@/stores/studies-general'
 
@@ -238,15 +307,36 @@ const selectedItem = ref(null)
 const showForm = ref(false)
 const showCriteriaForm = ref(false)
 const savedPopulation = ref(null)
+const criteriaJustCreated = ref(false)
 const showHistory = ref(false)
 const historyItems = ref([])
-const allCriteria = ref([])
 const sortMode = ref(false)
 
+function populationTypeLabel(value) {
+  return value ? t(`StudyDesignPopulationForm.population_types.${value}`) : ''
+}
+
+function linkedCohorts(item) {
+  return item.study_cohorts ?? []
+}
 const headers = [
   { title: '', key: 'actions', width: '1%' },
   { title: t('StudyDesignPopulationTable.group_id'), key: 'group_id' },
   { title: t('StudyDesignPopulationTable.name'), key: 'name' },
+  {
+    title: t('StudyDesignPopulationTable.population_type'),
+    key: 'population_type',
+  },
+  {
+    title: t('StudyDesignPopulationTable.study_cohorts'),
+    key: 'study_cohorts',
+    sortable: false,
+  },
+  {
+    title: t('StudyDesignPopulationTable.data_collection_activity_instances'),
+    key: 'activity_instance.name',
+    sortable: false,
+  },
   { title: t('StudyDesignPopulationTable.definition'), key: 'definition' },
   { title: t('StudyDesignPopulationTable.notes'), key: 'notes' },
   {
@@ -270,16 +360,32 @@ const historyHeaders = [
   { title: t('_global.uid'), key: 'uid' },
   { title: t('StudyDesignPopulationTable.group_id'), key: 'group_id' },
   { title: t('StudyDesignPopulationTable.name'), key: 'name' },
+  {
+    title: t('StudyDesignPopulationTable.population_type'),
+    key: 'population_type',
+  },
   { title: t('StudyDesignPopulationTable.definition'), key: 'definition' },
   { title: t('StudyDesignPopulationTable.notes'), key: 'notes' },
 ]
 
 const actions = [
   {
+    label: t('_global.update_activity_instance_version'),
+    icon: 'mdi-bell-outline',
+    iconColor: 'error',
+    condition: (item) =>
+      !studiesGeneralStore.selectedStudyVersion &&
+      item.is_activity_instance_updated,
+    click: updateActivityInstanceVersion,
+    accessRole: roles.STUDY_WRITE,
+  },
+  {
     label: t('_global.edit'),
     icon: 'mdi-pencil-outline',
     iconColor: 'primary',
-    condition: () => !studiesGeneralStore.selectedStudyVersion,
+    disabled: (item) =>
+      !!studiesGeneralStore.selectedStudyVersion ||
+      item.is_activity_instance_updated,
     click: editItem,
     accessRole: roles.STUDY_WRITE,
   },
@@ -287,7 +393,9 @@ const actions = [
     label: t('StudyDesignPopulationTable.link_criteria'),
     icon: 'mdi-link-variant',
     iconColor: 'primary',
-    condition: () => !studiesGeneralStore.selectedStudyVersion,
+    condition: (item) =>
+      !studiesGeneralStore.selectedStudyVersion &&
+      item.population_type === branchingTypes.GENERAL,
     click: linkCriteria,
     accessRole: roles.STUDY_WRITE,
   },
@@ -322,14 +430,10 @@ const historyTitle = computed(() =>
 const CRITERIA_LABEL_MAX_LENGTH = 50
 
 const criteriaByPopulation = computed(() => {
-  const map = {}
-  for (const c of allCriteria.value) {
-    const popUids = [...new Set(c.study_design_population_uids ?? [])]
-    if (!popUids.length) continue
-    const typeName = c.criteria_type?.term_name?.toLowerCase() ?? ''
-    const label = `${c.order}. ${c.criteria ? c.criteria.name_plain : (c.template?.name_plain ?? '')}`
+  const toEntry = (c) => {
+    const label = `${c.order}. ${c.name_plain ?? ''}`
     const truncated = label.length > CRITERIA_LABEL_MAX_LENGTH
-    const entry = {
+    return {
       uid: c.study_criteria_uid,
       label,
       truncated,
@@ -337,13 +441,12 @@ const criteriaByPopulation = computed(() => {
         ? `${label.slice(0, CRITERIA_LABEL_MAX_LENGTH).trimEnd()}…`
         : label,
     }
-    for (const popUid of popUids) {
-      if (!map[popUid]) map[popUid] = { inclusion: [], exclusion: [] }
-      if (typeName.includes('inclusion')) {
-        map[popUid].inclusion.push(entry)
-      } else if (typeName.includes('exclusion')) {
-        map[popUid].exclusion.push(entry)
-      }
+  }
+  const map = {}
+  for (const item of items.value) {
+    map[item.uid] = {
+      inclusion: (item.inclusion_criteria ?? []).map(toEntry),
+      exclusion: (item.exclusion_criteria ?? []).map(toEntry),
     }
   }
   return map
@@ -361,14 +464,6 @@ function fetchItems(filters, options, filtersUpdated) {
       items.value = resp.data.items
       total.value = resp.data.total
     })
-  study.getStudyCriteria(studiesGeneralStore.selectedStudy.uid).then((resp) => {
-    const seen = new Set()
-    allCriteria.value = (resp.data.items ?? []).filter((c) => {
-      if (seen.has(c.study_criteria_uid)) return false
-      seen.add(c.study_criteria_uid)
-      return true
-    })
-  })
 }
 
 async function fetchAllHistory() {
@@ -376,6 +471,11 @@ async function fetchAllHistory() {
     studiesGeneralStore.selectedStudy.uid
   )
   return resp.data
+}
+
+function hasLinkedCriteria(item) {
+  const linked = item ? criteriaByPopulation.value[item.uid] : null
+  return !!(linked?.inclusion.length || linked?.exclusion.length)
 }
 
 function openCreate() {
@@ -388,20 +488,59 @@ function editItem(item) {
   showForm.value = true
 }
 
+// Re-submitting the linked instance pins the population to its latest version
+async function updateActivityInstanceVersion(item) {
+  const studyUid = studiesGeneralStore.selectedStudy.uid
+  if (linkedCohorts(item).length) {
+    const conflicts = (
+      await study.getStudyDesignPopulationDataResponseValueConflicts(
+        studyUid,
+        item.uid,
+        item.activity_instance.uid
+      )
+    ).data
+    const msg = t(
+      'StudyDesignPopulationForm.confirm_clear_data_response_values',
+      { cohorts: conflicts.map(cohortWithValue).join(', ') }
+    )
+    if (
+      conflicts.length &&
+      !(await confirm.value.open(msg, { type: 'warning' }))
+    )
+      return
+  }
+  await study.updateStudyDesignPopulation(
+    studiesGeneralStore.selectedStudy.uid,
+    item.uid,
+    { activity_instance_uid: item.activity_instance.uid }
+  )
+  notificationHub.add({ msg: t('_global.activity_instance_version_updated') })
+  table.value.filterTable()
+}
+
 function closeForm() {
   showForm.value = false
 }
 
 // The population and its criteria assignments are saved via two
 // independent API calls: once the population form closes on a successful
-// save, automatically open the criteria dialog for the saved population.
+// save of a newly created population, automatically open the criteria dialog.
+// Edits do not open it (criteria can still be linked from the row actions).
 function onPopulationSaved(population) {
   table.value.filterTable()
+  if (
+    selectedItem.value ||
+    population.population_type !== branchingTypes.GENERAL
+  ) {
+    return
+  }
   savedPopulation.value = population
+  criteriaJustCreated.value = true
   showCriteriaForm.value = true
 }
 
 function linkCriteria(item) {
+  criteriaJustCreated.value = false
   savedPopulation.value = item
   showCriteriaForm.value = true
 }
@@ -413,9 +552,15 @@ function closeCriteriaForm() {
 
 async function deleteItem(item) {
   const options = { type: 'warning' }
-  const msg = t('StudyDesignPopulationTable.confirm_delete', {
+  let msg = t('StudyDesignPopulationTable.confirm_delete', {
     name: item.name || item.uid,
   })
+  const cohorts = linkedCohorts(item)
+  if (cohorts.length) {
+    msg += ` ${t('StudyDesignPopulationTable.confirm_delete_cohorts', {
+      cohorts: cohorts.map((cohort) => cohort.name).join(', '),
+    })}`
+  }
   if (!(await confirm.value.open(msg, options))) return
   study
     .deleteStudyDesignPopulation(

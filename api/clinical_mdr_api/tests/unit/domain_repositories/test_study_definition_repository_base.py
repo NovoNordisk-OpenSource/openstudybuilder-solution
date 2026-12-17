@@ -1,7 +1,7 @@
 import copy
 import random
 import unittest
-from collections.abc import Callable, Sequence, Set
+from collections.abc import Callable, Collection, Sequence, Set
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -297,6 +297,20 @@ class StudyDefinitionRepositoryFake(StudyDefinitionRepository):
         study_uid: str,
     ) -> None:
         return
+
+    @staticmethod
+    def get_protocol_soa_layout(
+        study_uid: str,
+        field_names: Collection[str],
+        study_value_version: str | None = None,
+        for_update: bool = False,
+    ) -> dict[str, str]:
+        return {}
+
+    def save_protocol_soa_layout(
+        self, study_uid: str, field_name: str, value: str
+    ) -> None:
+        raise NotImplementedError("save_protocol_soa_layout")
 
     @staticmethod
     def get_study_id(

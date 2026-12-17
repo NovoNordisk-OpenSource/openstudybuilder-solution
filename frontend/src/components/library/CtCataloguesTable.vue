@@ -19,7 +19,6 @@
         <CodelistTable
           :catalogue="catalogue.name"
           column-data-resource="ct/codelists"
-          advanced-search
           @open-codelist-terms="openCodelistTerms"
         />
       </v-window-item>

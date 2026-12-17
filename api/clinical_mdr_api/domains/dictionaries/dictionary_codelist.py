@@ -22,6 +22,7 @@ class DictionaryType(Enum):
     MED_RT = "MED-RT"
     UNII = "UNII"
     UCUM = "UCUM"
+    MEDDRA = "MedDRA"
 
 
 @dataclass(frozen=True)

@@ -124,7 +124,7 @@ def index_any_property(request, prepare_report_file):
         WITH labels(n) AS labels
         UNWIND labels as label
         WITH distinct label as label
-        UNWIND apoc.coll.flatten({labels_or_types}, true) as labelsOrTypes_unwind
+        UNWIND coll.flatten({labels_or_types}, 2) as labelsOrTypes_unwind
         WITH label, COLLECT(distinct labelsOrTypes_unwind) as labels_or_types
         WHERE not label in labels_or_types
             and not label contains 'Counter'
@@ -173,7 +173,7 @@ def index_uid_property(request, prepare_report_file):
         WITH DISTINCT label as label
         ORDER BY label
 
-        UNWIND apoc.coll.flatten({labels_or_types}, true) as labelWithUidIndex
+        UNWIND coll.flatten({labels_or_types}, 2) as labelWithUidIndex
         
         // Find labels without uid index   
         WITH label, collect (distinct labelWithUidIndex) as labelsWithUidIndex         
@@ -239,7 +239,7 @@ def index_root_node_uid_unique(request, prepare_report_file):
         with root_label
         ORDER BY root_label
 
-        UNWIND apoc.coll.flatten({labels_or_types}, true) as labelWithUniqueUidIndex
+        UNWIND coll.flatten({labels_or_types}, 2) as labelWithUniqueUidIndex
         
         // Find root nodes labels without UNIQUE uid index
         WITH root_label, COLLECT(distinct labelWithUniqueUidIndex) as labelsWithUniqueUidIndex

@@ -259,6 +259,7 @@ import CrfApprovalSummaryConfirmDialog from '@/components/library/crfs/CrfApprov
 import CrfNewVersionSummaryConfirmDialog from '@/components/library/crfs/CrfNewVersionSummaryConfirmDialog.vue'
 import { useAccessGuard } from '@/composables/accessGuard'
 import { useEditableLibraries } from '@/composables/editableLibraries'
+import _omit from 'lodash/omit'
 
 defineOptions({ name: 'CrfItemGroupForm' })
 
@@ -324,7 +325,6 @@ function createEmptyForm() {
   return {
     oid: 'G.',
     repeating: 'No',
-    isReferenceData: 'No',
     aliases: [],
     translated_texts: [],
     sdtm_domains: [],
@@ -644,10 +644,12 @@ async function submit() {
     form.value.sdtm_domain_uids = form.value.sdtm_domains.map(
       (el) => el.term_uid
     )
+    // The selected domain terms stay in the form; only their uids go out
+    const payload = _omit(form.value, ['sdtm_domains'])
 
     if (isEdit()) {
       await crfs
-        .updateItemGroup(form.value, props.selectedGroup.uid)
+        .updateItemGroup(payload, props.selectedGroup.uid)
         .then(async (resp) => {
           notificationHub.add({
             msg: t('CRFItemGroups.group_updated'),
@@ -656,7 +658,7 @@ async function submit() {
           close()
         })
     } else {
-      await crfs.createItemGroup(form.value).then(async (resp) => {
+      await crfs.createItemGroup(payload).then(async (resp) => {
         notificationHub.add({
           msg: t('CRFItemGroups.group_created'),
         })

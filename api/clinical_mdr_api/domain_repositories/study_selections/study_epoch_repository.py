@@ -552,7 +552,7 @@ class StudyEpochRepository:
             CTCodelistAttributesRepository().get_or_create_selected_term(
                 epoch_subtype,
                 codelist_submission_value=settings.study_epoch_subtype_cl_submval,
-                catalogue_name=settings.sdtm_ct_catalogue_name,
+                catalogue_name=settings.osb_ct_catalogue_name,
                 allow_removed_terms=allow_removed_terms,
             )
         )
@@ -564,7 +564,7 @@ class StudyEpochRepository:
             CTCodelistAttributesRepository().get_or_create_selected_term(
                 epoch_type,
                 codelist_submission_value=settings.study_epoch_type_cl_submval,
-                catalogue_name=settings.sdtm_ct_catalogue_name,
+                catalogue_name=settings.osb_ct_catalogue_name,
                 allow_removed_terms=allow_removed_terms,
             )
         )

@@ -17,6 +17,24 @@ export function releaseStatusColor(status) {
   }
 }
 
+// Whether a release looks ready to import from the list alone: analysed, sponsor impact
+// assessed since (and completely), nothing left open. It cannot be the same as the
+// `can_import` of the release dashboard, which also compares against the MDR database
+// and so is too costly to work out for every row; this is the cheap subset, and the
+// release page still makes the final check.
+export function releaseReadyForImport(release) {
+  if (!['ANALYZED', 'READY'].includes(release?.status)) {
+    return false
+  }
+  if (release.open_inconsistency_count || release.assessment_skipped_count) {
+    return false
+  }
+  if (!release.analyzed_at || !release.assessed_at) {
+    return false
+  }
+  return new Date(release.assessed_at) >= new Date(release.analyzed_at)
+}
+
 // An InconsistencyType from the standards_import API as a reader would write it:
 // CONFLICTING_VALUES -> "Conflicting values". The enum value itself stays what the
 // API filters and documents by, so this is for display only.
@@ -195,11 +213,11 @@ export function attributeLabelKey(field) {
 // than the last assessment puts it back at the analysis step — unless it left
 // nothing open (ANALYZED), which is the analysis step done and the assessment next.
 //
-// `pendingDecisions` counts the CDISC conflict decisions made since the last
-// analysis. Settling the last open conflict already turns BLOCKED into ANALYZED, but
-// those decisions only reach the staged values with the next analysis, so until then
-// the release is still at the analysis step. Callers without the findings to hand
-// leave it at 0.
+// The assessment no longer waits for the analysis to be clean, so a release can have a
+// current assessment and still have CDISC conflicts to settle. Those keep it at the
+// analysis step: `openConflicts` counts the ones still open and `pendingDecisions` the
+// decisions made since the last analysis, which only reach the staged values with the
+// next one. Callers without the findings to hand leave both at 0.
 //
 // `canImport` is the API's own verdict (`can_import` of the release dashboard): nothing
 // left blocks the import, so the release is waiting on its approval - the importing
@@ -208,7 +226,7 @@ export function attributeLabelKey(field) {
 // Returns the suffix of a `StandardsImport.stage_*` i18n key, or null.
 export function releaseStage(
   release,
-  { pendingDecisions = 0, canImport = false } = {}
+  { pendingDecisions = 0, openConflicts = 0, canImport = false } = {}
 ) {
   switch (release?.status) {
     case 'FILES_STAGED':
@@ -222,13 +240,14 @@ export function releaseStage(
       if (canImport) {
         return 'importing'
       }
+      if (openConflicts || pendingDecisions) {
+        return 'analysis'
+      }
       const { analyzed_at: analyzedAt, assessed_at: assessedAt } = release
       if (assessedAt && new Date(assessedAt) > new Date(analyzedAt)) {
         return 'assessment'
       }
-      return release.status === 'ANALYZED' && !pendingDecisions
-        ? 'assessment'
-        : 'analysis'
+      return release.status === 'ANALYZED' ? 'assessment' : 'analysis'
     }
     case 'IMPORTING':
     case 'READY':

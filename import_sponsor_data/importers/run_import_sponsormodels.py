@@ -77,6 +77,7 @@ class FieldMapper:
                 self.parser.parse_bool(v)
             ),
             PropertyType.INTEGER: self.parser.parse_int,
+            PropertyType.DATE: lambda v: v or None,  # Date text as is
             PropertyType.LIST_SPACE_SEPARATED: lambda v: v.split(" ") if v else None,
             PropertyType.LIST_COMMA_SEPARATED: lambda v: (
                 [k.strip() for k in v.split(",")] if v else None
@@ -89,6 +90,7 @@ class FieldMapper:
         row: list[str],
         property_definitions: list[PropertyDefinition],
         include_dynamic_fields: bool = True,
+        ignored_columns: set[str] | None = None,
     ) -> dict[str, Any]:
         """
         Map a CSV row to API body based on property definitions.
@@ -98,6 +100,7 @@ class FieldMapper:
             row: CSV row values
             property_definitions: List of property definitions
             include_dynamic_fields: Whether to include fields not in definitions - Defaults to True
+            ignored_columns: CSV headers the schema lists as ignored; never copied
 
         Returns:
             Dictionary ready to send to API
@@ -150,6 +153,8 @@ class FieldMapper:
         # Add dynamic fields (not in definitions)
         if include_dynamic_fields:
             for header in headers:
+                if header in (ignored_columns or ()):
+                    continue
                 if header not in processed_csv_fields:
                     value = row[headers.index(header)]
                     # Sanitize field name: lowercase, replace spaces with underscores
@@ -214,7 +219,7 @@ class SponsorModels(BaseImporter):
             return None
         try:
             return int(cell)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             return None
 
     def parse_instance_class_name(self, name: str) -> str:
@@ -528,6 +533,9 @@ class SponsorModels(BaseImporter):
         property_definitions = self.schema.get_property_definitions(
             "dataset", self._schema_version, self._library_name
         )
+        ignored_columns = self.schema.get_ignored_columns(
+            "dataset", self._schema_version, self._library_name
+        )
 
         # Auto-increment enrich_build_order when the CSV has no 'enrich_build_order' column
         # Replace with sponsor-specific name if necessary
@@ -544,6 +552,7 @@ class SponsorModels(BaseImporter):
                 row=row,
                 property_definitions=property_definitions,
                 include_dynamic_fields=True,  # Include any extra CSV columns
+                ignored_columns=ignored_columns,
             )
 
             # Auto-assign enrich_build_order when the CSV has no 'enrich_build_order' column
@@ -668,6 +677,9 @@ class SponsorModels(BaseImporter):
         property_definitions = self.schema.get_property_definitions(
             "dataset_variable", self._schema_version, self._library_name
         )
+        ignored_columns = self.schema.get_ignored_columns(
+            "dataset_variable", self._schema_version, self._library_name
+        )
 
         # Per-dataset order counter: used when the CSV has no order column
         # Replace with sponsor-specific name if necessary
@@ -689,6 +701,7 @@ class SponsorModels(BaseImporter):
                 row=row,
                 property_definitions=property_definitions,
                 include_dynamic_fields=True,  # Include any extra CSV columns
+                ignored_columns=ignored_columns,
             )
 
             # Auto-assign order when the CSV has no Order column: 1-based counter per DataSet

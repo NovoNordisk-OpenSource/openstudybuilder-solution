@@ -28,7 +28,7 @@ router = APIRouter()
 
 DictionaryCodelistUID = Path(description="The unique id of the DictionaryCodelist")
 DictionaryCodelistLibrary = Query(
-    description="The Library from which the dictionaries codelists should be retrieved",
+    description="The Library from which the dictionaries codelists should be retrieved. If omitted, codelists of all dictionary libraries are returned.",
 )
 TermUID = Path(description="The unique id of the Codelist Term")
 
@@ -80,7 +80,7 @@ Possible errors:
 )
 def get_codelists(
     request: Request,  # request is actually required by the allow_exports decorator
-    library_name: Annotated[str, DictionaryCodelistLibrary],
+    library_name: Annotated[str | None, DictionaryCodelistLibrary] = None,
     sort_by: _generic_descriptions.SORT_BY_QUERY = None,
     page_number: _generic_descriptions.PAGE_NUMBER_QUERY = settings.default_page_number,
     page_size: _generic_descriptions.PAGE_SIZE_QUERY = settings.default_page_size,

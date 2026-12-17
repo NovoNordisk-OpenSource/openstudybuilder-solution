@@ -1,4 +1,4 @@
-@REQ_ID:1370753
+@REQ_ID:novo-osb-nfr-individual-user-identity-profile-traceability
 Feature: User identification
 
   @impact:data_schema

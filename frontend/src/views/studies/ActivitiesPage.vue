@@ -83,7 +83,7 @@ const helpItems = [
   'StudyActivity.study_footnotes',
   'StudyActivity.hidden_activity_footnotes',
   'StudyActivity.protocol_soa',
-  'StudyActivity.instructions',
+  'StudyActivity.export_soa',
 ]
 const showSoaSettings = ref(false)
 const updateActivitiesTable = ref(0)

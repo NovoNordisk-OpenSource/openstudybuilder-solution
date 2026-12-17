@@ -5,6 +5,24 @@ const { getShortUniqueId } = require("../../support/helper_functions");
 
 let crfItemName, crfItemOid
 
+When('User provides CRF Item annotations and reporting sas name', () => cy.get('[data-cy="item-sas-name"] input').type(Date.now()))
+
+When('User provides CRF Item annotations and reporting origin as {string}', (value) => cy.selectVSelect('item-origin', value))
+
+When('User sets CRF item as comment', () => cy.get('[data-cy="item-is-comment"] input').check())
+
+When('User sets CRF item as not a comment', () => cy.get('[data-cy="item-is-comment"] input').uncheck())
+
+When('The CRF Item datatype is disabled', () => cy.get('[data-cy="item-data-type"] input[disabled]').should('be.visible'))
+
+When('The CRF Item annotations and reporting sas name is disabled', () => cy.get('[data-cy="item-sas-name"] input[disabled]').should('be.visible'))
+
+When('The CRF Item annotations and reporting sds name is disabled', () => cy.get('[data-cy="item-sds-name"] input[disabled]').should('be.visible'))
+
+When('The CRF Item annotations and reporting origin is disabled', () => cy.get('[data-cy="item-origin"] input[disabled]').should('be.visible'))
+
+When('The CRF Item annotations and reporting comment is disabled', () => cy.get('[data-cy="item-comment"] input[disabled]').should('be.visible'))
+
 When('User goes to {string} step of crf item creation', (name) => cy.contains('.v-stepper-item', name).click())
 
 When('The CRF Item datatype is set as {string}', (type) => cy.selectVSelect('item-data-type', type))

@@ -1,17 +1,25 @@
 import dataclasses
 import functools
-import inspect
 import json
 from collections.abc import Callable, Hashable, Mapping, MutableMapping, Set
 from dataclasses import dataclass
 from enum import Enum
 from time import time
-from typing import Any, Self, TypeVar
+from typing import Any, Self
 
-from neomodel.sync_.database import Database
 from neomodel.sync_.transaction import TransactionProxy
 from pydantic import BaseModel
 
+# Re-exported: these live in the repository layer so that repositories can use them
+# without importing the service layer. Services keep importing them from here.
+from clinical_mdr_api.domain_repositories._utils.transactions import (  # noqa: F401
+    ensure_transaction,
+)
+from clinical_mdr_api.domain_repositories._utils.version_diffs import (  # noqa: F401
+    calculate_diffs,
+    get_otv,
+    object_diff,
+)
 from clinical_mdr_api.domain_repositories.libraries.library_repository import (
     LibraryRepository,
 )
@@ -109,45 +117,6 @@ def get_input_or_new_value(
         initials = output_field[::2].upper()
 
     return f"{prefix}{initials}{sep}{int(time())}"
-
-
-def object_diff(objt1, objt2=None) -> list[str]:
-    """
-    Calculate difference table between pydantic objects and return only those fields in the payload that have changed
-    """
-    if objt2 is None:
-        return []
-
-    return [name for name in objt1 if objt1[name] != objt2[name]]
-
-
-def get_otv(version_object_class, object1, object2=None):
-    """
-    Creates object of the version_object_class extending object object1
-    with the differences with object object2
-    """
-
-    changes = object_diff(object1, object2) if object2 is not None else []
-    return version_object_class(changes=changes, **object1)
-
-
-def calculate_diffs(result_list, version_object_class):
-    """
-    Calculates differences in a list of results and push the comparison results
-    to a version_object_class object.
-    Returns list of version_class_objects
-    """
-
-    if len(result_list) == 0:
-        return []
-    otv = get_otv(version_object_class, result_list[-1])
-    return_list = [otv]
-    for i in reversed(range(len(result_list) - 1)):
-        item = result_list[i]
-        otv = get_otv(version_object_class, item, result_list[i + 1])
-        return_list.append(otv)
-
-    return list(reversed(return_list))
 
 
 def fill_missing_values_in_base_model_from_reference_base_model(
@@ -1221,31 +1190,3 @@ class AggregatedTransactionProxy(TransactionProxy):
         raise NotImplementedError(
             f"{self.__class__.__name__} must not be used as a decorator."
         )
-
-
-_Func = TypeVar("_Func", bound=Callable[..., Any])
-
-
-def ensure_transaction(db: Database) -> Callable[[_Func], _Func]:
-    """decorator to manage transaction `with TransactionProxy(db)` only if not already in db a transaction"""
-
-    def decorate(func: _Func) -> _Func:
-        if inspect.iscoroutinefunction(func):
-            raise TypeError(
-                f"@ensure_transaction cannot be used with async function '{func.__name__}'"
-            )
-
-        @functools.wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            if db._active_transaction is None:
-                # No active transaction, wrap call into TransactionProxy to start and manage a transaction
-                with TransactionProxy(db):
-                    return func(*args, **kwargs)
-
-            else:
-                # Active transaction detected, just call func without managing a transaction
-                return func(*args, **kwargs)
-
-        return wrapper
-
-    return decorate

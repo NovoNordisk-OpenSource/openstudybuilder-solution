@@ -2,9 +2,11 @@
 
 from typing import Annotated
 
-from fastapi import Body
+from fastapi import Body, Query
 
+from clinical_mdr_api.models.controlled_terminologies.ct_term import SimpleTermModel
 from clinical_mdr_api.models.study_selections.study_design_population import (
+    StudyCohortDataResponseValueConflict,
     StudyDesignPopulation,
     StudyDesignPopulationInput,
     StudyDesignPopulationPatchInput,
@@ -207,6 +209,80 @@ def get_study_design_population(
     )
 
 
+@router.get(
+    "/studies/{study_uid}/study-design-populations/{study_design_population_uid}/data-response-values",
+    dependencies=[security, rbac.STUDY_READ],
+    summary="Return the terms selectable as Data Response Value by a Study Cohort.",
+    description="""
+State before:
+ - Study and study design population must exist.
+
+Business logic:
+ - Returns the terms of the activity items of the study activity instance linked to the study design population, restricted to the valid codelists for items of the activity item class.
+ - Returns an empty list when the study design population has no study activity instance.
+
+State after:
+ - No change.
+
+Possible errors:
+ - Invalid study-uid or study-design-population-uid.
+""",
+    response_model_exclude_unset=True,
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+        404: _generic_descriptions.ERROR_404,
+    },
+)
+def get_study_design_population_data_response_values(
+    study_uid: Annotated[str, utils.studyUID],
+    study_design_population_uid: Annotated[str, utils.study_design_population_uid],
+) -> list[SimpleTermModel]:
+    return StudyDesignPopulationService().get_data_response_values(
+        study_uid=study_uid, population_uid=study_design_population_uid
+    )
+
+
+@router.get(
+    "/studies/{study_uid}/study-design-populations/{study_design_population_uid}/data-response-value-conflicts",
+    dependencies=[security, rbac.STUDY_READ],
+    summary="Return the study cohorts that would lose their Data Response Value if the activity instance of the study design population changed.",
+    description="""
+State before:
+ - Study and study design population must exist.
+
+Business logic:
+ - Returns the linked study cohorts whose Data Response Value is not one of the terms of the given activity instance.
+ - Omitting activity_instance_uid checks the removal of the activity instance.
+
+State after:
+ - No change.
+
+Possible errors:
+ - Invalid study-uid or study-design-population-uid.
+""",
+    response_model_exclude_unset=True,
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+        404: _generic_descriptions.ERROR_404,
+    },
+)
+def get_study_design_population_data_response_value_conflicts(
+    study_uid: Annotated[str, utils.studyUID],
+    study_design_population_uid: Annotated[str, utils.study_design_population_uid],
+    activity_instance_uid: Annotated[
+        str | None,
+        Query(description="UID of the new activity instance, if any."),
+    ] = None,
+) -> list[StudyCohortDataResponseValueConflict]:
+    return StudyDesignPopulationService().get_data_response_value_conflicts(
+        study_uid=study_uid,
+        population_uid=study_design_population_uid,
+        activity_instance_uid=activity_instance_uid,
+    )
+
+
 @router.post(
     "/studies/{study_uid}/study-design-populations",
     dependencies=[security, rbac.STUDY_WRITE],
@@ -259,6 +335,9 @@ State before:
 
 Business logic:
  - Updates the specified study design population with new property values.
+ - Changing the study activity instance clears the Data Response Value of linked study cohorts
+   that it no longer offers, but only when clear_data_response_values is true.
+   Otherwise the request fails with 400.
 
 State after:
  - Study design population is updated.
@@ -283,12 +362,20 @@ def patch_study_design_population(
         StudyDesignPopulationPatchInput,
         Body(description="Properties of the study design population to update."),
     ],
+    clear_data_response_values: Annotated[
+        bool,
+        Query(
+            description="Confirm that changing the study activity instance clears "
+            "the Data Response Value of linked study cohorts that it no longer offers."
+        ),
+    ] = False,
 ) -> StudyDesignPopulation:
     service = StudyDesignPopulationService()
     return service.update(
         study_uid=study_uid,
         population_uid=study_design_population_uid,
         population_input=population_input,
+        clear_data_response_values=clear_data_response_values,
     )
 
 

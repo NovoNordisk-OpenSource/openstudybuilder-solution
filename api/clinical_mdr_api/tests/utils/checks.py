@@ -1,7 +1,7 @@
 from collections.abc import Iterable
 from typing import Any
 
-import httpx
+import httpx2
 
 JSON_CONTENT_TYPE = "application/json"
 DOCX_CONTENT_TYPE = (
@@ -11,7 +11,7 @@ PLAIN_TEXT_CONTENT_TYPE = "text/plain"
 MARKDOWN_TEXT_CONTENT_TYPE = "text/markdown"
 
 
-def assert_response_status_code(response: httpx.Response, status: int | Iterable[int]):
+def assert_response_status_code(response: httpx2.Response, status: int | Iterable[int]):
     """Assert request.Response status code"""
 
     __tracebackhide__ = True
@@ -27,7 +27,7 @@ def assert_response_status_code(response: httpx.Response, status: int | Iterable
 
 
 def assert_response_content_type(
-    response: httpx.Response, content_type: str | None = JSON_CONTENT_TYPE
+    response: httpx2.Response, content_type: str | None = JSON_CONTENT_TYPE
 ):
     """Assert request.Response content type is (application/json by default)"""
 
@@ -43,17 +43,17 @@ def assert_response_content_type(
     )
 
 
-def assert_json_response(response: httpx.Response):
+def assert_json_response(response: httpx2.Response):
     assert_response_content_type(response=response, content_type=JSON_CONTENT_TYPE)
 
 
 def parse_json_response(
-    response: httpx.Response, *, assert_status: int | Iterable[int] | None = None
+    response: httpx2.Response, *, assert_status: int | Iterable[int] | None = None
 ) -> Any:
     """
     Decode response body as JSON, checking Content-Type header, and optionally checking HTTP status code
 
-    :param response: httpx.Response to parse
+    :param response: httpx2.Response to parse
     :param assert_status: Optional HTTP status code or iterable of codes to assert before parsing
     :return: Decoded JSON content of the response
     """

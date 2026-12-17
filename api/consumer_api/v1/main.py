@@ -13,6 +13,7 @@ from common.auth.dependencies import security
 from common.config import settings
 from common.exceptions import ValidationException
 from common.models.error import ErrorResponse
+from common.models.iso_dates import ISO_8601_DATETIME
 from common.utils import BaseTimelineAR
 from consumer_api.shared.common import PAGE_NUMBER_QUERY, PAGE_SIZE_QUERY
 from consumer_api.shared.responses import (
@@ -171,7 +172,7 @@ def get_study_metadata(
         str | None,
         Query(
             alias="datetime",
-            description="If specified, study data with latest released version before this datetime is returned. "
+            description="If specified, study data with the latest version released at or before this datetime is returned. "
             "Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_value_version to use the latest released study value.",
         ),
     ] = None,
@@ -192,6 +193,91 @@ def get_study_metadata(
         subpart_acronym=subpart_acronym,
         study_value_version=study_value_version,
         datetime_value=datetime_value,
+    )
+
+
+# GET endpoint to retrieve a study's SDTM Trial Summary (TS) rows in papillons shape
+@router.get(
+    "/papillons/trial-summary",
+    tags=["[V1] Papillons"],
+    dependencies=[security, rbac.STUDY_READ],
+    status_code=200,
+    responses={
+        400: {"model": ErrorResponse, "description": "Bad Request"},
+        404: {
+            "model": ErrorResponse,
+            "description": "Not Found - Unknown study, or the requested study version is not released.",
+        },
+    },
+)
+def get_papillons_trial_summary(
+    request: Request,
+    study_uid: Annotated[str, Query(description="UID of the study requested")],
+    study_value_version: Annotated[
+        str | None,
+        Query(
+            description="Released study value version, e.g. 1, 2.1. If specified, TS rows of that version are returned. "
+            "Omit together with datetime to use the latest released study value."
+        ),
+    ] = None,
+    datetime_value: Annotated[
+        str | None,
+        Query(
+            alias="datetime",
+            description="If specified, TS rows of the latest version released at or before this datetime are returned. "
+            "Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_value_version to use the latest released study value.",
+        ),
+    ] = None,
+    page_size: Annotated[int, PAGE_SIZE_QUERY] = settings.page_size_100,
+    page_number: Annotated[
+        int, PAGE_NUMBER_QUERY
+    ] = settings.default_page_number_consumer_api,
+) -> PaginatedResponseWithStudyVersion[models.PapillonsTrialSummaryRow]:
+    """
+    Returns the SDTM Trial Summary (TS) rows of a released study version.
+
+    The rows are the same as in the main API's `GET /listings/studies/{study_uid}/sdtm/ts`
+    for that version, plus `TSSEQ` numbered 1, 2, ... within each `TSPARMCD`.
+    A parameter with a null flavor has `TSVALNF` set and `TSVAL`, `TSVALCD`, `TSVCDREF` empty.
+
+    If both ``study_value_version`` and ``datetime`` are omitted, the latest
+    released study value is used. The two selectors must not be provided together.
+    A study without a released version returns an empty list and a null `study_version`.
+    """
+    ValidationException.raise_if(
+        study_value_version is not None and datetime_value is not None,
+        msg="Please specify either version or datetime, not both.",
+    )
+    normalized_datetime = None
+    if datetime_value is not None:
+        try:
+            normalized_datetime = datetime.fromisoformat(datetime_value).isoformat()
+        except ValueError as e:
+            raise ValidationException(
+                msg=f"Invalid datetime '{datetime_value}'. Expected format: YYYY-MM-DDThh:mm:ssZ."
+            ) from e
+    study_version = DB.get_released_study_version_by_uid(
+        study_uid=study_uid,
+        study_value_version=study_value_version,
+        datetime_value=normalized_datetime,
+    )
+    items_all = (
+        DB.get_trial_summary_rows(
+            study_uid=study_uid, study_value_version=study_version["version_number"]
+        )
+        if study_version
+        else []
+    )
+    items = items_all[(page_number - 1) * page_size : page_number * page_size]
+    return PaginatedResponseWithStudyVersion.from_input(
+        request=request,
+        study_version=study_version,
+        sort_by="TSPARMCD",
+        sort_order="ASC",
+        page_size=page_size,
+        page_number=page_number,
+        items=items,
+        query_param_names=["study_uid", "study_value_version", "datetime"],
     )
 
 
@@ -563,6 +649,18 @@ def get_study_operational_soa(
 
 # GET endpoint to retrieve a library of activities
 @router.get(
+    "/papillons/activities",
+    tags=["[V1] Papillons"],
+    dependencies=[security, rbac.LIBRARY_READ],
+    status_code=200,
+    responses={
+        404: {
+            "model": ErrorResponse,
+            "description": "Item not found",
+        },
+    },
+)
+@router.get(
     "/library/activities",
     tags=["[V1] Library"],
     dependencies=[security, rbac.LIBRARY_READ],
@@ -617,6 +715,18 @@ def get_library_activities(
 
 
 # GET endpoint to retrieve a library of activity instances
+@router.get(
+    "/papillons/activity-instances",
+    tags=["[V1] Papillons"],
+    dependencies=[security, rbac.LIBRARY_READ],
+    status_code=200,
+    responses={
+        404: {
+            "model": ErrorResponse,
+            "description": "Item not found",
+        },
+    },
+)
 @router.get(
     "/library/activity-instances",
     tags=["[V1] Library"],
@@ -679,6 +789,18 @@ def get_library_activity_instances(
 
 
 # GET endpoint to retrieve a library of activity item classes (regular and NSVs)
+@router.get(
+    "/papillons/activity-item-classes",
+    tags=["[V1] Papillons"],
+    dependencies=[security, rbac.LIBRARY_READ],
+    status_code=200,
+    responses={
+        404: {
+            "model": ErrorResponse,
+            "description": "Item not found",
+        },
+    },
+)
 @router.get(
     "/library/activity-item-classes",
     tags=["[V1] Library"],
@@ -792,7 +914,7 @@ def get_papillons_soa(
         str | None,
         Query(
             alias="datetime",
-            description="If specified, study data with latest released version of specified datetime is returned. "
+            description="If specified, study data with the latest version released at or before this datetime is returned. "
             "Format: YYYY-MM-DDThh:mm:ssZ. Omit together with study_version_number to use the latest released study value.",
         ),
     ] = None,
@@ -1029,12 +1151,14 @@ def get_papillons_topic_cd_def(
 def get_studies_audit_trail(
     from_ts: Annotated[
         datetime,
+        ISO_8601_DATETIME,
         Query(
             description="Start timestamp in ISO format with timezone, e.g. 2024-01-01T00:00:00Z"
         ),
     ] = datetime.fromisoformat("2024-01-01T00:00:00Z"),
     to_ts: Annotated[
         datetime,
+        ISO_8601_DATETIME,
         Query(
             description="End timestamp in ISO format with timezone, e.g. 2024-01-05T00:00:00Z"
         ),
@@ -1229,6 +1353,12 @@ def get_projects(
 
 # GET endpoint to retrieve a list of codelists
 @router.get(
+    "/papillons/ct/codelists",
+    tags=["[V1] Papillons"],
+    dependencies=[security, rbac.LIBRARY_READ],
+    status_code=200,
+)
+@router.get(
     "/library/ct/codelists",
     tags=["[V1] Library"],
     dependencies=[security, rbac.LIBRARY_READ],
@@ -1267,6 +1397,18 @@ def get_codelists(
 
 
 # GET endpoint /library/ct/codelist-terms that returns list of codelist terms, optionally filtered by codelist submission value and/or codelist UID
+@router.get(
+    "/papillons/ct/codelist-terms",
+    tags=["[V1] Papillons"],
+    dependencies=[security, rbac.LIBRARY_READ],
+    status_code=200,
+    responses={
+        404: {
+            "model": ErrorResponse,
+            "description": "Item not found",
+        },
+    },
+)
 @router.get(
     "/library/ct/codelist-terms",
     tags=["[V1] Library"],
@@ -1385,4 +1527,110 @@ def get_unit_definitions(
             for unit_definition in unit_definitions
         ],
         query_param_names=["subset", "status"],
+    )
+
+
+# GET endpoint to retrieve a list of CT catalogues
+@router.get(
+    "/papillons/ct/catalogues",
+    tags=["[V1] Papillons"],
+    dependencies=[security, rbac.LIBRARY_READ],
+    status_code=200,
+)
+def get_papillons_ct_catalogues(
+    request: Request,
+    page_size: Annotated[int, PAGE_SIZE_QUERY] = settings.page_size_100,
+    page_number: Annotated[
+        int, PAGE_NUMBER_QUERY
+    ] = settings.default_page_number_consumer_api,
+    library_name: Annotated[
+        str | None,
+        Query(
+            description="Filter by the name of the Library that contains the CT catalogue, for example 'CDISC'"
+        ),
+    ] = None,
+) -> PaginatedResponse[models.CTCatalogue]:
+    """
+    Returns a paginated list of CT catalogues, sorted by ascending name.
+
+    CT catalogues can be filtered by `library_name`. An unknown library returns an empty page.
+    """
+    ct_catalogues = DB.get_ct_catalogues(
+        page_size=page_size,
+        page_number=page_number,
+        library_name=library_name,
+    )
+
+    return PaginatedResponse.from_input(
+        request=request,
+        sort_by=None,
+        sort_order=None,
+        page_size=page_size,
+        page_number=page_number,
+        items=[
+            models.CTCatalogue.from_input(ct_catalogue)
+            for ct_catalogue in ct_catalogues
+        ],
+        query_param_names=["library_name"],
+    )
+
+
+# GET endpoint to retrieve a list of CT packages
+@router.get(
+    "/papillons/ct/packages",
+    tags=["[V1] Papillons"],
+    dependencies=[security, rbac.LIBRARY_READ],
+    status_code=200,
+)
+def get_papillons_ct_packages(
+    request: Request,
+    sort_by: Annotated[models.SortByCTPackage, Query()] = models.SortByCTPackage.NAME,
+    sort_order: models.SortOrder = models.SortOrder.ASC,
+    page_size: Annotated[int, PAGE_SIZE_QUERY] = settings.page_size_100,
+    page_number: Annotated[
+        int, PAGE_NUMBER_QUERY
+    ] = settings.default_page_number_consumer_api,
+    catalogue_name: Annotated[
+        str | None,
+        Query(description="Filter by CT catalogue name, for example 'SDTM CT'"),
+    ] = None,
+    standards_only: Annotated[
+        bool,
+        Query(
+            description="When `true` (default), only standard CT packages are returned: those that extend no package"
+        ),
+    ] = True,
+    sponsor_only: Annotated[
+        bool,
+        Query(
+            description="When `true`, only sponsor CT packages are returned: those that extend a standard package. Overrides `standards_only`"
+        ),
+    ] = False,
+) -> PaginatedResponse[models.CTPackage]:
+    """
+    Returns a paginated list of CT packages, sorted by the specified sort field and order.
+
+    CT packages can be filtered by:
+      - **catalogue_name**: CT catalogue name; an unknown catalogue returns an empty page
+      - **standards_only**: `true` (default) returns only standard packages, `false` returns standard and sponsor packages
+      - **sponsor_only**: `true` returns only sponsor packages
+    """
+    ct_packages = DB.get_ct_packages(
+        sort_by=sort_by,
+        sort_order=sort_order,
+        page_size=page_size,
+        page_number=page_number,
+        catalogue_name=catalogue_name,
+        standards_only=standards_only,
+        sponsor_only=sponsor_only,
+    )
+
+    return PaginatedResponse.from_input(
+        request=request,
+        sort_by=sort_by.value,
+        sort_order=sort_order.value,
+        page_size=page_size,
+        page_number=page_number,
+        items=[models.CTPackage.from_input(ct_package) for ct_package in ct_packages],
+        query_param_names=["catalogue_name", "standards_only", "sponsor_only"],
     )

@@ -1,4 +1,4 @@
-@REQ_ID:1070679
+@REQ_ID:novo-osb-urs-sponsor-ct-for-cdisc-ct
 Feature: Library - Code Lists - Sponsor - Show Terms
     AAs a user, I want to verify that the Terms page can be displayed correctly and filter functionality works as expected.
 

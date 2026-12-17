@@ -449,7 +449,7 @@ class StudySelectionElementRepository:
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     study_element_subtype,
                     codelist_submission_value=settings.study_element_subtype_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             study_element_selection_node.element_subtype.connect(selected_term_node)

@@ -205,6 +205,24 @@ def test_a_described_match_names_the_sponsor_term_it_is_about():
     assert described.startswith("EXACT:CTTerm_000042:")
 
 
+def test_a_non_exact_match_shows_the_sponsor_value_it_collided_with():
+    found = matches_for(
+        [sponsor("CTTerm_1", "ADIPOSE_TISSUE_VOLUME")], name="Adipose Tissue Volume"
+    )
+
+    described = describe_match(found[0])
+    assert described.startswith("NORMALIZED:CTTerm_1:")
+    assert (
+        "'Adipose Tissue Volume' (sponsor value: 'ADIPOSE_TISSUE_VOLUME')" in described
+    )
+
+
+def test_an_exact_match_does_not_repeat_the_value():
+    found = matches_for([sponsor("CTTerm_1", "Severe")], name="Severe")
+
+    assert "sponsor value" not in describe_match(found[0])
+
+
 def test_a_sponsor_value_full_of_colons_still_reads_back():
     """Only the first two separators are structural; the rest of the line is prose, and
     a sponsor is free to have punctuated their term however they liked."""

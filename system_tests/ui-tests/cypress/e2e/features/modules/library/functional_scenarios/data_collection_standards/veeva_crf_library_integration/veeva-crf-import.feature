@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-data-collection-standards
 Feature: Library - Concepts - CRFs from Veeva EDC
 
   As a user, I want to verify that the CRFs Library exported from Veeva EDC Libary are correctly displayed

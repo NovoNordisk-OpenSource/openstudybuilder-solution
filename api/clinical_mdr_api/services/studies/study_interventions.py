@@ -1,5 +1,6 @@
 """Study Protocol Interventions service"""
 
+import io
 import logging
 from collections.abc import Mapping
 from typing import Any
@@ -73,9 +74,9 @@ class StudyInterventionsService:
         table = self.get_table(study_uid)
         return table_to_html(table)
 
-    def get_docx(self, study_uid: str):
+    def get_docx(self, study_uid: str) -> io.BytesIO:
         table = self.get_table(study_uid)
-        return table_to_docx(table, DOCX_STYLES)
+        return table_to_docx(table, DOCX_STYLES).get_document_stream()
 
     @staticmethod
     def mk_table(

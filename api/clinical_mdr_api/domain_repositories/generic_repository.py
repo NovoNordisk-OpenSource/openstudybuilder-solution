@@ -325,14 +325,16 @@ def _manage_versioning_with_relations(
             CALL (before, after) {
                 MATCH (before)-[r]->(target)
                 WHERE NOT (type(r) IN $_exclude_relationships OR any(label IN labels(target) WHERE label IN $_exclude_labels))
-                CALL apoc.create.relationship(after, type(r), properties(r), target) YIELD rel
-                RETURN count(rel) AS num_rels_out
+                CREATE (after)-[new_rel:$(type(r))]->(target)
+                SET new_rel = properties(r)
+                RETURN count(new_rel) AS num_rels_out
             }
             CALL (before, after) {
                 MATCH (before)<-[r]-(source)
                 WHERE NOT (type(r) IN $_exclude_relationships OR any(label IN labels(source) WHERE label IN $_exclude_labels))
-                CALL apoc.create.relationship(source, type(r), properties(r), after) YIELD rel
-                RETURN count(rel) AS num_rels_in
+                CREATE (source)-[new_rel:$(type(r))]->(after)
+                SET new_rel = properties(r)
+                RETURN count(new_rel) AS num_rels_in
             }
         """).strip())
         params["_exclude_relationships"] = tuple(_exclude_relationships)

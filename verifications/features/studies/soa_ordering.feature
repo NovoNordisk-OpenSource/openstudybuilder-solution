@@ -1,4 +1,4 @@
-@REQ_ID:1370753 @REQ_ID:2755132
+@REQ_ID:novo-osb-urs-preservation-traceability-gxp-process @REQ_ID:novo-osb-urs-study-activity-soa
 Feature: SoA ordering
     @impact:business_rules
     Scenario: Each latest active version of StudyActivity must have order number assigned

@@ -1,5 +1,8 @@
+import copy
 import datetime
 from collections import OrderedDict
+
+import pytest
 
 from clinical_mdr_api.models.controlled_terminologies.ct_term import (
     SimpleCodelistTermModel,
@@ -2363,3 +2366,22 @@ def test_get_svg_document():
     assert "markerWidth" in doc, '"markerWidth" found, missing arrowhead markers?'
 
     assert doc == SVG_DOCUMENT
+
+
+PARAGRAPH_SEPARATOR = chr(0x2029)
+
+
+@pytest.mark.parametrize(
+    "line_break", ["\n", "\r\n", "\x85", PARAGRAPH_SEPARATOR, "\x1c"]
+)
+def test_get_svg_document_survives_line_break_in_names(line_break):
+    # raqm text layout used to fail on these, and the figure returned 500.
+    arms = copy.deepcopy(STUDY_ARMS)
+    next(iter(arms.values())).short_name = f"NPH{line_break}insulin"
+
+    class Service(MockStudyDesignFigureService):
+        @staticmethod
+        def _get_study_arms(*_args, **_kwargs):
+            return arms
+
+    assert "</svg>" in Service().get_svg_document(STUDY_UID)

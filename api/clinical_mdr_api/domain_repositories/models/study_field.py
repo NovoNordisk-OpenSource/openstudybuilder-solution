@@ -66,11 +66,11 @@ class StudyField(ClinicalMdrNode, AuditTrailMixin):
             query = """
                 MATCH (f:StudyField {field_name:$field_name})<--(:StudyValue)<-[:HAS_VERSION]-(s:StudyRoot{uid: $study_uid}) 
                 WITH *,
-                CASE apoc.meta.cypher.isType(f.value, "LIST OF STRING")
+                CASE f.value IS :: LIST<STRING NOT NULL> NOT NULL
                     WHEN  True THEN f.value            
                     ELSE [f.value]
                 END AS value_as_list
-                WHERE apoc.coll.sort(value_as_list) = apoc.coll.sort($value)
+                WHERE coll.sort(value_as_list) = coll.sort($value)
                 RETURN f
                 """
         else:

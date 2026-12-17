@@ -156,6 +156,9 @@ from clinical_mdr_api.routers.standard_data_models.sponsor_model_dataset_variabl
 from clinical_mdr_api.routers.standard_data_models.sponsor_model_datasets import (
     router as sponsor_model_datasets_router,
 )
+from clinical_mdr_api.routers.standard_data_models.sponsor_model_imports import (
+    router as sponsor_model_imports_router,
+)
 from clinical_mdr_api.routers.standard_data_models.sponsor_model_schemas import (
     router as sponsor_model_schemas_router,
 )
@@ -195,6 +198,9 @@ from clinical_mdr_api.routers.studies.study_design_figure import (
 from clinical_mdr_api.routers.studies.study_design_populations import (
     router as study_design_populations_router,
 )
+from clinical_mdr_api.routers.studies.study_dictionary_selection import (
+    router as study_dictionary_selection_router,
+)
 from clinical_mdr_api.routers.studies.study_disease_milestones import (
     router as study_disease_milestone_router,
 )
@@ -219,6 +225,12 @@ from clinical_mdr_api.routers.studies.study_source_variables import (
 )
 from clinical_mdr_api.routers.studies.study_standard_version import (
     router as study_standard_version_router,
+)
+from clinical_mdr_api.routers.studies.study_stratifications import (
+    router as study_stratifications_router,
+)
+from clinical_mdr_api.routers.studies.study_subgroups import (
+    router as study_subgroups_router,
 )
 from clinical_mdr_api.routers.studies.study_visits import router as study_visit_router
 from clinical_mdr_api.routers.studies.study_weeks import router as study_weeks_router
@@ -358,6 +370,7 @@ __all__ = [
     "sdtm_listing_router",
     "sponsor_model_dataset_variables_router",
     "sponsor_model_datasets_router",
+    "sponsor_model_imports_router",
     "sponsor_model_schemas_router",
     "sponsor_models_router",
     "studies_router",
@@ -371,6 +384,7 @@ __all__ = [
     "study_design_classes_router",
     "study_design_figure",
     "study_design_populations_router",
+    "study_dictionary_selection_router",
     "study_disease_milestone_router",
     "study_duration_days_router",
     "study_duration_weeks_router",
@@ -382,6 +396,8 @@ __all__ = [
     "study_soa_footnotes_router",
     "study_source_variables_router",
     "study_standard_version_router",
+    "study_stratifications_router",
+    "study_subgroups_router",
     "study_visit_router",
     "study_weeks_router",
     "system_router",

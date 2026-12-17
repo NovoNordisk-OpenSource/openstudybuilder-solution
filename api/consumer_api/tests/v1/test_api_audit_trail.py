@@ -319,6 +319,16 @@ def test_get_study_audit_trail(api_client):
             ), "Author hash should be valid hexadecimal"
 
 
+@pytest.mark.parametrize("param", ["from_ts", "to_ts"])
+@pytest.mark.parametrize("value", ["0.5", "1700000000", "yesterday"])
+def test_get_study_audit_trail_rejects_non_iso_timestamp(api_client, param, value):
+    # Pydantic would read a numeric string as Unix time.
+    response = api_client.get(f"{BASE_URL}/studies/audit-trail", params={param: value})
+
+    assert_response_status_code(response, 400)
+    assert response.json()["details"][0]["field"] == ["query", param]
+
+
 def test_count_create_and_edit_actions_per_entity_type(api_client):
     """Count the number of times each entity_type appears with 'Create' and 'Edit' actions.
 

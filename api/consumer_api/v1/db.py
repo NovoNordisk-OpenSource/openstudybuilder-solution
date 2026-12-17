@@ -1,9 +1,14 @@
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
+from clinical_mdr_api.domains.study_definition_aggregates.study_configuration import (
+    FieldConfiguration,
+)
 from common import queries as common_queries
 from common.config import settings
 from common.exceptions import NotFoundException, ValidationException
+from common.ts_queries import build_ts_query
 from common.utils import validate_page_number_and_page_size
 from consumer_api.shared.common import (
     SortByType,
@@ -61,8 +66,8 @@ def get_latest_version_from_datetime(
     else:
         full_query += "(study_value:StudyValue {study_id_prefix: $project, study_number: $study_number})"
     full_query += """
-        where datetime(hv.end_date) <= datetime($datetime)
-        with hv ORDER BY hv.end_date DESC LIMIT 1
+        where datetime(hv.start_date) <= datetime($datetime)
+        with hv ORDER BY hv.start_date DESC LIMIT 1
         return hv.version AS version
         """
 
@@ -74,6 +79,106 @@ def get_latest_version_from_datetime(
     )
 
     return res[0]["version"]
+
+
+def get_released_study_version_by_uid(
+    study_uid: str,
+    study_value_version: str | None = None,
+    datetime_value: str | None = None,
+) -> dict[str, Any] | None:
+    """
+    Resolves the RELEASED study version used by Papillons endpoints keyed by study uid.
+
+    All three modes pick from the study's RELEASED HAS_VERSION relationships, latest
+    release (start_date) first:
+
+    - `study_value_version`: that RELEASED version (404 if it does not exist).
+    - `datetime_value`: the latest RELEASED version released at or before it (None if
+      there is none). A release that is still locked has no end_date yet, so the
+      release time (start_date) is used, not end_date.
+    - neither: the latest RELEASED version (None if the study was never released).
+
+    Raises NotFoundException when the study does not exist.
+    """
+    res = query(
+        """
+        OPTIONAL MATCH (sr:StudyRoot {uid: $study_uid})
+        OPTIONAL MATCH (sr)-[hv:HAS_VERSION {status: 'RELEASED'}]->(:StudyValue)
+        WHERE ($study_value_version IS NULL OR hv.version = $study_value_version)
+          AND ($datetime IS NULL OR datetime(hv.start_date) <= datetime($datetime))
+        WITH sr, hv ORDER BY hv.start_date DESC LIMIT 1
+        RETURN sr.uid AS study_uid,
+               hv.version AS version_number,
+               hv.status AS version_status,
+               hv.start_date AS version_started_at,
+               hv.end_date AS version_ended_at
+        """,
+        {
+            "study_uid": study_uid,
+            "study_value_version": study_value_version,
+            "datetime": datetime_value,
+        },
+    )
+    row = res[0]
+
+    NotFoundException.raise_if(
+        row["study_uid"] is None, msg=f"Study {study_uid} does not exist."
+    )
+    if row["version_number"] is None:
+        NotFoundException.raise_if(
+            study_value_version is not None,
+            msg=f"Study version {study_value_version} does not exist.",
+        )
+        return None
+
+    row.pop("study_uid")
+    return row
+
+
+_TS_MATCH_SPECIFIC_STUDY_VERSION = """
+    MATCH (sr:StudyRoot {uid: $study_uid})-[l:HAS_VERSION{status:'RELEASED', version:$study_value_version}]->(sv:StudyValue)
+"""
+
+
+def _ts_sort_key(row: dict[str, Any]) -> tuple[str, ...]:
+    # Rows within one TSPARMCD are numbered (TSSEQ) in this order, so the
+    # numbering is stable between calls.
+    return (
+        row["TSPARMCD"] or "",
+        "" if row["TSVAL"] is None else str(row["TSVAL"]),
+        row["TSVALCD"] or "",
+        row["TSVALNF"] or "",
+        row["TSVCDREF"] or "",
+        row["TSVCDVER"] or "",
+    )
+
+
+def get_trial_summary_rows(
+    study_uid: str, study_value_version: str
+) -> list[models.PapillonsTrialSummaryRow]:
+    """
+    Returns the SDTM TS rows of the given RELEASED study version, with TSSEQ
+    numbered 1, 2, ... within each TSPARMCD.
+
+    The query is the one behind the main API's SDTM TS listing (`common.ts_queries`).
+    """
+    db_rows = query(
+        build_ts_query(
+            _TS_MATCH_SPECIFIC_STUDY_VERSION,
+            FieldConfiguration.registry_identifier_vcdref_map(),
+        ),
+        {"study_uid": study_uid, "study_value_version": study_value_version},
+    )
+    seq: Counter[str | None] = Counter()
+    rows = []
+    for db_row in sorted(db_rows, key=_ts_sort_key):
+        seq[db_row["TSPARMCD"]] += 1
+        rows.append(
+            models.PapillonsTrialSummaryRow.from_input(
+                db_row, tsseq=seq[db_row["TSPARMCD"]]
+            )
+        )
+    return rows
 
 
 def get_studies(
@@ -111,8 +216,8 @@ def get_studies(
             study_value.study_id_prefix as id_prefix,
             study_value.study_number as number,
             CASE study_value.study_subpart_acronym
-                WHEN IS NULL THEN COALESCE(study_value.study_id_prefix, '') + "-" + COALESCE(study_value.study_number, '')
-                ELSE COALESCE(study_value.study_id_prefix, '') + "-" + COALESCE(study_value.study_number, '') + "-" + study_value.study_subpart_acronym
+                WHEN IS NULL THEN s"{{COALESCE(study_value.study_id_prefix, '')}}-{{COALESCE(study_value.study_number, '')}}"
+                ELSE s"{{COALESCE(study_value.study_id_prefix, '')}}-{{COALESCE(study_value.study_number, '')}}-{{study_value.study_subpart_acronym}}"
             END AS id,
             hv_ld as version_latest_draft,
             COLLECT(DISTINCT {{
@@ -607,8 +712,8 @@ def get_study_operational_soa(
         RETURN DISTINCT
             study_root.uid AS study_uid,
             CASE study_value.study_subpart_acronym
-                WHEN IS NULL THEN toUpper(COALESCE(study_value.study_id_prefix, '') + "-" + COALESCE(study_value.study_number, ''))
-                ELSE toUpper(COALESCE(study_value.study_id_prefix, '') + "-" + COALESCE(study_value.study_number, '')) + "-" + study_value.study_subpart_acronym
+                WHEN IS NULL THEN toUpper(s"{COALESCE(study_value.study_id_prefix, '')}-{COALESCE(study_value.study_number, '')}")
+                ELSE toUpper(s"{COALESCE(study_value.study_id_prefix, '')}-{COALESCE(study_value.study_number, '')}") + "-" + study_value.study_subpart_acronym
             END AS study_id,
             study_visit.uid AS visit_uid,
             study_visit.short_visit_label AS visit_short_name,
@@ -689,7 +794,7 @@ def get_library_activities(
         {status_filter}
 
         WITH lib, act_root, act_val, last_version_rel,
-            apoc.coll.toSet([(act_val)-[:HAS_GROUPING]->(activity_grouping:ActivityGrouping)
+            coll.distinct([(act_val)-[:HAS_GROUPING]->(activity_grouping:ActivityGrouping)
              | {{
                  activity_subgroup: head(apoc.coll.sortMulti([(activity_grouping)-[:HAS_SELECTED_SUBGROUP]->(activity_subgroup_value:ActivitySubGroupValue)
                  <-[has_version:HAS_VERSION]-(activity_subgroup_root:ActivitySubGroupRoot)
@@ -816,7 +921,7 @@ def get_library_activity_instances(
                 concept_value.adam_param_code AS param_code,
                 head([(concept_value)-[:ACTIVITY_INSTANCE_CLASS]->(aic_root:ActivityInstanceClassRoot) | aic_root.uid]) AS activity_instance_class_uid,
                 head([(concept_value)-[:ACTIVITY_INSTANCE_CLASS]->(:ActivityInstanceClassRoot)-[:LATEST]->(aic_val:ActivityInstanceClassValue) | aic_val.name]) AS activity_instance_class_name,
-                apoc.coll.toSet([(grouping_value)-[:HAS_ACTIVITY]->(activity_grouping:ActivityGrouping)
+                coll.distinct([(grouping_value)-[:HAS_ACTIVITY]->(activity_grouping:ActivityGrouping)
                 | {{
                     activity: head(apoc.coll.sortMulti([(activity_grouping)<-[:HAS_GROUPING]-(activity_value:ActivityValue)<-[has_version:HAS_VERSION]-
                         (activity_root:ActivityRoot) |
@@ -955,7 +1060,7 @@ def get_papillons_soa(
         study_value.study_id_prefix             AS project,
         study_value.study_number                AS study_number,
         study_value.study_subpart_acronym       AS subpart,
-        COALESCE(study_value.study_id_prefix,"") + '-' + COALESCE(study_value.study_number ,"") + COALESCE(study_value.study_subpart_acronym ,"") AS full_study_id,
+        s"{COALESCE(study_value.study_id_prefix, '')}-{COALESCE(study_value.study_number, '')}{COALESCE(study_value.study_subpart_acronym, '')}" AS full_study_id,
         $api_version                            AS api_version,
         rel.version                             AS study_version,
         $specified_dt                           AS specified_dt,
@@ -1204,6 +1309,453 @@ def _get_study_cohorts_for_listing(
             }
         )
     return cohorts
+
+
+def _get_study_subgroup_factors_for_listing(
+    project_id: str,
+    study_number: str,
+    subpart_acronym: str | None,
+    study_value_version: str,
+) -> list[dict[str, Any]]:
+    """
+    Return study subgroup factors, with their levels, for the given study value.
+    """
+    params = {
+        "project": project_id,
+        "study_number": study_number,
+        "subpart": subpart_acronym,
+        "study_version_number": study_value_version,
+    }
+    full_query = get_base_query_for_study_root_and_value_with_study_id(
+        study_version_number=study_value_version, subpart=subpart_acronym
+    )
+    full_query += """
+        MATCH (study_value)-[:HAS_STUDY_SUBGROUP_FACTOR]->(sf:StudySubgroupFactor)
+        RETURN
+            sf.uid AS uid,
+            sf.order AS order,
+            sf.name AS name,
+            sf.short_name AS short_name,
+            sf.code AS code,
+            sf.description AS desc,
+            head(apoc.coll.sortMulti([
+                (sf)-[:MEASURED_BY]->(aiv:ActivityInstanceValue)<-[aiv_version:HAS_VERSION]-(air:ActivityInstanceRoot)
+                WHERE aiv_version.status IN ['Final', 'Retired']
+                | {
+                    uid: air.uid,
+                    name: aiv.name,
+                    nci_concept_id: aiv.nci_concept_id,
+                    nci_concept_name: aiv.nci_concept_name,
+                    param_code: aiv.adam_param_code,
+                    topic_code: aiv.topic_code,
+                    version: aiv_version.version,
+                    major_version: toInteger(split(aiv_version.version, '.')[0]),
+                    minor_version: toInteger(split(aiv_version.version, '.')[1])
+                }
+            ], ['major_version', 'minor_version'])) AS activity_instance
+        ORDER BY sf.order
+    """
+    # Levels come back ordered by level order, so grouping keeps that order.
+    levels_by_factor: dict[str, list[dict[str, Any]]] = {}
+    for level in _get_study_subgroup_levels_for_listing(
+        project_id=project_id,
+        study_number=study_number,
+        subpart_acronym=subpart_acronym,
+        study_value_version=study_value_version,
+    ):
+        factor_uid = level.pop("subgroup_factor_uid")
+        if factor_uid:
+            levels_by_factor.setdefault(factor_uid, []).append(level)
+    return [
+        {
+            "uid": row.get("uid") or "",
+            "order": row.get("order") or 0,
+            "name": row.get("name") or "",
+            "short_name": row.get("short_name") or "",
+            "code": row.get("code"),
+            "desc": row.get("desc"),
+            "activity_instance": row.get("activity_instance"),
+            "subgroup_levels": levels_by_factor.get(row.get("uid"), []),
+        }
+        for row in query(full_query, params)
+    ]
+
+
+def _get_study_subgroup_levels_for_listing(
+    project_id: str,
+    study_number: str,
+    subpart_acronym: str | None,
+    study_value_version: str,
+) -> list[dict[str, Any]]:
+    """
+    Return study subgroup levels for the given study value, with the uid of
+    the factor each belongs to. Used to nest levels under their factor.
+    """
+    params = {
+        "project": project_id,
+        "study_number": study_number,
+        "subpart": subpart_acronym,
+        "study_version_number": study_value_version,
+    }
+    full_query = get_base_query_for_study_root_and_value_with_study_id(
+        study_version_number=study_value_version, subpart=subpart_acronym
+    )
+    full_query += common_queries.study_standard_version_ct_terms_datetime
+    full_query += """
+        MATCH (study_value)-[:HAS_STUDY_SUBGROUP_LEVEL]->(sl:StudySubgroupLevel)
+        OPTIONAL MATCH (sl)-[:HAS_DATA_RESPONSE_VALUE]->(drv_ctx:CTTermContext)-[:HAS_SELECTED_TERM]->
+            (drv_root:CTTermRoot)
+    """
+    full_query += _build_ct_term_with_codelist_cypher(
+        root="drv_root", value="drv", context="drv_ctx"
+    )
+    full_query += """
+        RETURN
+            sl.uid AS uid,
+            sl.order AS order,
+            sl.name AS name,
+            sl.short_name AS short_name,
+            sl.code AS code,
+            sl.description AS desc,
+            head([
+                (sl)-[:BELONGS_TO_FACTOR]->(sf:StudySubgroupFactor)
+                WHERE (study_value)-[:HAS_STUDY_SUBGROUP_FACTOR]->(sf)
+                | sf.uid
+            ]) AS subgroup_factor_uid,
+            CASE WHEN drv.term_uid IS NULL OR drv.term_uid = '' THEN null ELSE drv END AS data_response_value
+        ORDER BY sl.order
+    """
+    return [
+        {
+            "uid": row.get("uid") or "",
+            "order": row.get("order") or 0,
+            "name": row.get("name") or "",
+            "short_name": row.get("short_name") or "",
+            "code": row.get("code"),
+            "desc": row.get("desc"),
+            "subgroup_factor_uid": row.get("subgroup_factor_uid"),
+            "data_response_value": row.get("data_response_value"),
+        }
+        for row in query(full_query, params)
+    ]
+
+
+def _get_study_design_populations_for_listing(
+    project_id: str,
+    study_number: str,
+    subpart_acronym: str | None,
+    study_value_version: str,
+) -> list[dict[str, Any]]:
+    """
+    Return study design populations, with their linked cohorts, for the given study value.
+    """
+    params = {
+        "project": project_id,
+        "study_number": study_number,
+        "subpart": subpart_acronym,
+        "study_version_number": study_value_version,
+    }
+    full_query = get_base_query_for_study_root_and_value_with_study_id(
+        study_version_number=study_value_version, subpart=subpart_acronym
+    )
+    full_query += """
+        MATCH (study_value)-[:HAS_STUDY_DESIGN_POPULATION]->(sdp:StudyDesignPopulation)
+        RETURN
+            sdp.uid AS uid,
+            sdp.order AS order,
+            sdp.group_id AS group_id,
+            sdp.name AS name,
+            sdp.definition AS definition,
+            sdp.notes AS notes,
+            sdp.population_type AS population_type,
+            head(apoc.coll.sortMulti([
+                (sdp)-[:STUDY_DESIGN_POPULATION_HAS_ACTIVITY_INSTANCE]->(aiv:ActivityInstanceValue)<-[aiv_version:HAS_VERSION]-(air:ActivityInstanceRoot)
+                WHERE aiv_version.status IN ['Final', 'Retired']
+                | {
+                    uid: air.uid,
+                    name: aiv.name,
+                    nci_concept_id: aiv.nci_concept_id,
+                    nci_concept_name: aiv.nci_concept_name,
+                    param_code: aiv.adam_param_code,
+                    topic_code: aiv.topic_code,
+                    version: aiv_version.version,
+                    major_version: toInteger(split(aiv_version.version, '.')[0]),
+                    minor_version: toInteger(split(aiv_version.version, '.')[1])
+                }
+            ], ['major_version', 'minor_version'])) AS activity_instance
+        ORDER BY sdp.order
+    """
+    # Cohorts come back ordered by cohort order, so grouping keeps that order.
+    cohorts_by_population: dict[str, list[dict[str, Any]]] = {}
+    for cohort in _get_study_design_population_cohorts_for_listing(
+        project_id=project_id,
+        study_number=study_number,
+        subpart_acronym=subpart_acronym,
+        study_value_version=study_value_version,
+    ):
+        population_uid = cohort.pop("design_population_uid")
+        if population_uid:
+            cohorts_by_population.setdefault(population_uid, []).append(cohort)
+    return [
+        {
+            "uid": row.get("uid") or "",
+            "order": row.get("order") or 0,
+            "group_id": row.get("group_id"),
+            "name": row.get("name"),
+            "definition": row.get("definition"),
+            "notes": row.get("notes"),
+            "population_type": row.get("population_type") or "GENERAL",
+            "activity_instance": row.get("activity_instance"),
+            "cohorts": cohorts_by_population.get(row.get("uid"), []),
+        }
+        for row in query(full_query, params)
+    ]
+
+
+def _get_study_design_population_cohorts_for_listing(
+    project_id: str,
+    study_number: str,
+    subpart_acronym: str | None,
+    study_value_version: str,
+) -> list[dict[str, Any]]:
+    """
+    Return the study cohorts linked to a design population for the given study
+    value, with the uid of the population each is linked to. Used to nest
+    cohorts under their design population.
+    """
+    params = {
+        "project": project_id,
+        "study_number": study_number,
+        "subpart": subpart_acronym,
+        "study_version_number": study_value_version,
+    }
+    full_query = get_base_query_for_study_root_and_value_with_study_id(
+        study_version_number=study_value_version, subpart=subpart_acronym
+    )
+    full_query += common_queries.study_standard_version_ct_terms_datetime
+    full_query += """
+        MATCH (study_value)-[:HAS_STUDY_COHORT]->(sc:StudyCohort)
+            -[:STUDY_COHORT_HAS_DESIGN_POPULATION]->(sdp:StudyDesignPopulation)
+        WHERE (study_value)-[:HAS_STUDY_DESIGN_POPULATION]->(sdp)
+        OPTIONAL MATCH (sc)-[:HAS_DATA_RESPONSE_VALUE]->(drv_ctx:CTTermContext)-[:HAS_SELECTED_TERM]->
+            (drv_root:CTTermRoot)
+    """
+    full_query += _build_ct_term_with_codelist_cypher(
+        root="drv_root", value="drv", context="drv_ctx"
+    )
+    full_query += """
+        RETURN
+            sc.uid AS uid,
+            sc.order AS order,
+            sc.name AS name,
+            sc.short_name AS short_name,
+            sc.cohort_code AS code,
+            sc.number_of_subjects AS no_subject,
+            sc.description AS desc,
+            sdp.uid AS design_population_uid,
+            CASE WHEN drv.term_uid IS NULL OR drv.term_uid = '' THEN null ELSE drv END AS data_response_value
+        ORDER BY sc.order
+    """
+    return [
+        {
+            "uid": row.get("uid") or "",
+            "order": row.get("order") or 0,
+            "name": row.get("name") or "",
+            "short_name": row.get("short_name") or "",
+            "code": row.get("code"),
+            "no_subject": row.get("no_subject"),
+            "desc": row.get("desc"),
+            "design_population_uid": row.get("design_population_uid"),
+            "data_response_value": row.get("data_response_value"),
+        }
+        for row in query(full_query, params)
+    ]
+
+
+def _get_study_compounds_for_listing(
+    project_id: str,
+    study_number: str,
+    subpart_acronym: str | None,
+    study_value_version: str,
+) -> list[dict[str, Any]]:
+    """
+    Return study compounds for the given study value, ordered by compound order.
+
+    Dosage forms come from the pharmaceutical products pinned on the study
+    compound, collected in their own subquery so they do not multiply rows.
+    """
+    params = {
+        "project": project_id,
+        "study_number": study_number,
+        "subpart": subpart_acronym,
+        "study_version_number": study_value_version,
+    }
+    full_query = get_base_query_for_study_root_and_value_with_study_id(
+        study_version_number=study_value_version, subpart=subpart_acronym
+    )
+    full_query += common_queries.study_standard_version_ct_terms_datetime
+    # CompoundRoot carries no name and the study only pins the alias value, so
+    # the compound name is read via LATEST, as unit names are elsewhere
+    full_query += """
+        MATCH (study_value)-[:HAS_STUDY_COMPOUND]->(sc:StudyCompound)
+        OPTIONAL MATCH (sc)-[:HAS_SELECTED_COMPOUND]->(:CompoundAliasValue)
+            -[:IS_COMPOUND]->(compound_root:CompoundRoot)-[:LATEST]->
+            (compound_value:CompoundValue)
+        OPTIONAL MATCH (sc)-[:HAS_TYPE_OF_TREATMENT]->(tot_ctx:CTTermContext)
+            -[:HAS_SELECTED_TERM]->(tot_root:CTTermRoot)
+    """
+    full_query += _build_ct_term_with_codelist_cypher(
+        root="tot_root", value="type_of_treatment", context="tot_ctx"
+    )
+    full_query += """
+        CALL {
+            WITH sc, ct_terms_datetime
+            OPTIONAL MATCH (sc)-[:HAS_PHARMACEUTICAL_PRODUCT]->
+                (:PharmaceuticalProductValue)-[:HAS_DOSAGE_FORM]->
+                (df_ctx:CTTermContext)-[:HAS_SELECTED_TERM]->(df_root:CTTermRoot)
+            WITH df_root, ct_terms_datetime, head(collect(df_ctx)) AS df_context
+    """
+    full_query += _build_ct_term_with_codelist_cypher(
+        root="df_root", value="dosage_form", context="df_context"
+    )
+    full_query += """
+            WITH dosage_form
+            WHERE dosage_form.term_uid <> ''
+            WITH dosage_form
+            ORDER BY dosage_form.sponsor_preferred_name, dosage_form.term_uid
+            RETURN collect(dosage_form) AS dosage_forms
+        }
+        WITH sc, compound_root, compound_value, type_of_treatment, dosage_forms
+        ORDER BY sc.order
+        RETURN
+            sc.uid AS uid,
+            sc.order AS order,
+            compound_root.uid AS compound_uid,
+            compound_value.name AS compound_name,
+            CASE WHEN type_of_treatment.term_uid IS NULL OR type_of_treatment.term_uid = '' THEN null ELSE type_of_treatment END AS type_of_treatment,
+            dosage_forms,
+            sc.other_information AS other_information
+    """
+    return [
+        {
+            "uid": row.get("uid") or "",
+            "order": row.get("order") or 0,
+            "compound_uid": row.get("compound_uid") or "",
+            "compound_name": row.get("compound_name") or "",
+            "type_of_treatment": row.get("type_of_treatment"),
+            "dosage_forms": [
+                _ct_term_dict_from_query_result(dosage_form)
+                for dosage_form in row.get("dosage_forms") or []
+            ],
+            "other_information": row.get("other_information"),
+        }
+        for row in query(full_query, params)
+    ]
+
+
+def _get_study_compound_dosings_for_listing(
+    project_id: str,
+    study_number: str,
+    subpart_acronym: str | None,
+    study_value_version: str,
+) -> list[dict[str, Any]]:
+    """
+    Return study compound dosings for the given study value, ordered by dose order.
+
+    Dose order is numbered across all the study's dosings, not per compound.
+    The dose and the frequency are each either a library link or free text, so
+    both sides are returned and the unused one is null.
+    """
+    params = {
+        "project": project_id,
+        "study_number": study_number,
+        "subpart": subpart_acronym,
+        "study_version_number": study_value_version,
+    }
+    full_query = get_base_query_for_study_root_and_value_with_study_id(
+        study_version_number=study_value_version, subpart=subpart_acronym
+    )
+    full_query += common_queries.study_standard_version_ct_terms_datetime
+    # Compound and element are matched through study_value only, so links left
+    # on nodes from other study versions do not leak in
+    full_query += """
+        MATCH (study_value)-[:HAS_STUDY_COMPOUND_DOSING]->(scd:StudyCompoundDosing)
+        WITH study_value, ct_terms_datetime, scd,
+            head([(scd)<-[:STUDY_COMPOUND_HAS_COMPOUND_DOSING]-(sc:StudyCompound)
+                <-[:HAS_STUDY_COMPOUND]-(study_value) | sc.uid]) AS study_compound_uid,
+            head([(scd)<-[:STUDY_ELEMENT_HAS_COMPOUND_DOSING]-(se:StudyElement)
+                <-[:HAS_STUDY_ELEMENT]-(study_value) | se.uid]) AS element_uid
+        WHERE study_compound_uid IS NOT NULL
+        OPTIONAL MATCH (scd)-[:HAS_DOSE_VALUE]->(:NumericValueWithUnitRoot)-[:LATEST]->
+            (dose:NumericValueWithUnitValue)
+        OPTIONAL MATCH (dose)-[:HAS_UNIT_DEFINITION]->(dose_unit_root:UnitDefinitionRoot)
+            -[:LATEST]->(dose_unit_value:UnitDefinitionValue)
+        OPTIONAL MATCH (scd)-[:HAS_DOSE_FREQUENCY]->(freq_ctx:CTTermContext)
+            -[:HAS_SELECTED_TERM]->(freq_root:CTTermRoot)
+    """
+    full_query += _build_ct_term_with_codelist_cypher(
+        root="freq_root", value="dose_frequency", context="freq_ctx"
+    )
+    # The dose collection link is copied forward onto every new version of the
+    # dosing node, so it accumulates. Anchoring on the current study_value and
+    # LIMIT 1 keep it to a single row, as in study_compound_dosing_repository.
+    full_query += """
+        CALL {
+            WITH scd, study_value
+            OPTIONAL MATCH (scd)-[:HAS_DOSE_COLLECTION_STUDY_ACTIVITY_INSTANCE]->
+                (sai:StudyActivityInstance)<-[:HAS_STUDY_ACTIVITY_INSTANCE]-(study_value)
+            OPTIONAL MATCH (sai)-[:HAS_SELECTED_ACTIVITY_INSTANCE]->
+                (ai_value:ActivityInstanceValue)<-[ai_version:HAS_VERSION]-
+                (ai_root:ActivityInstanceRoot)
+            RETURN
+                ai_root.uid AS dose_collection_activity_instance_uid,
+                ai_value.name AS dose_collection_activity_instance_name,
+                ai_value.topic_code AS dose_collection_topic_cd
+            ORDER BY ai_version.start_date DESC
+            LIMIT 1
+        }
+        WITH scd, study_compound_uid, element_uid, dose, dose_unit_root, dose_unit_value,
+            dose_frequency, dose_collection_activity_instance_uid,
+            dose_collection_activity_instance_name, dose_collection_topic_cd
+        ORDER BY scd.order
+        RETURN
+            scd.uid AS uid,
+            scd.order AS order,
+            study_compound_uid,
+            element_uid,
+            dose.value AS dose_value,
+            dose_unit_root.uid AS dose_unit_uid,
+            dose_unit_value.name AS dose_unit_name,
+            scd.free_text_dose_value AS free_text_dose_value,
+            CASE WHEN dose_frequency.term_uid IS NULL OR dose_frequency.term_uid = '' THEN null ELSE dose_frequency END AS dose_frequency,
+            scd.free_text_dose_frequency AS free_text_dose_frequency,
+            dose_collection_activity_instance_uid,
+            dose_collection_activity_instance_name,
+            dose_collection_topic_cd
+    """
+    return [
+        {
+            "uid": row.get("uid") or "",
+            "order": row.get("order") or 0,
+            "study_compound_uid": row.get("study_compound_uid") or "",
+            "element_uid": row.get("element_uid") or "",
+            # `or` would turn a genuine 0 dose into null, so pass it through as-is
+            "dose_value": row.get("dose_value"),
+            "dose_unit_uid": row.get("dose_unit_uid"),
+            "dose_unit_name": row.get("dose_unit_name"),
+            "free_text_dose_value": row.get("free_text_dose_value"),
+            "dose_frequency": row.get("dose_frequency"),
+            "free_text_dose_frequency": row.get("free_text_dose_frequency"),
+            "dose_collection_activity_instance_uid": row.get(
+                "dose_collection_activity_instance_uid"
+            ),
+            "dose_collection_activity_instance_name": row.get(
+                "dose_collection_activity_instance_name"
+            ),
+            "dose_collection_topic_cd": row.get("dose_collection_topic_cd"),
+        }
+        for row in query(full_query, params)
+    ]
 
 
 def _get_study_epochs_for_listing(
@@ -2145,6 +2697,59 @@ def _get_control_type_list_for_listing(
     )
 
 
+def _get_multiselect_dictionary_list_for_listing(
+    project_id: str,
+    study_number: str,
+    subpart_acronym: str | None,
+    study_value_version: str,
+    field_name: str,
+) -> list[dict[str, Any]]:
+    """Resolve a study array field holding dictionary term UIDs (e.g. SNOMED)."""
+    params = {
+        "project": project_id,
+        "study_number": study_number,
+        "subpart": subpart_acronym,
+        "study_version_number": study_value_version,
+        "field_name": field_name,
+    }
+    full_query = get_base_query_for_study_root_and_value_with_study_id(
+        study_version_number=study_value_version, subpart=subpart_acronym
+    )
+    full_query += """
+        OPTIONAL MATCH (study_value)-[:HAS_ARRAY_FIELD]->(saf:StudyArrayField {field_name: $field_name})
+        WITH CASE WHEN saf.value IS NOT NULL THEN saf.value ELSE [] END AS uids
+        UNWIND uids AS term_uid
+        OPTIONAL MATCH (droot:DictionaryTermRoot {uid: term_uid})-[:LATEST]->(dval:DictionaryTermValue)
+        OPTIONAL MATCH (codelist:DictionaryCodelistRoot)-[:HAS_TERM]->(droot)
+        OPTIONAL MATCH (codelist)-[:LATEST]->(codelist_value:DictionaryCodelistValue)
+        OPTIONAL MATCH (library:Library)-[:CONTAINS_DICTIONARY_TERM]->(droot)
+        RETURN term_uid AS uid,
+            dval.name AS name,
+            dval.dictionary_id AS dictionary_id,
+            codelist.uid AS codelist_uid,
+            codelist_value.name AS codelist_name,
+            library.name AS library_name
+    """
+    out: list[dict[str, Any]] = []
+    seen_uids: set[str] = set()
+    for r in query(full_query, params):
+        uid = r.get("uid")
+        if uid is None or uid in seen_uids:
+            continue
+        seen_uids.add(uid)
+        out.append(
+            {
+                "term_uid": uid,
+                "name": r.get("name"),
+                "dictionary_id": r.get("dictionary_id"),
+                "codelist_uid": r.get("codelist_uid"),
+                "codelist_name": r.get("codelist_name"),
+                "library_name": r.get("library_name"),
+            }
+        )
+    return out
+
+
 def _get_multiselect_ct_list_for_listing(
     project_id: str,
     study_number: str,
@@ -2173,11 +2778,7 @@ def _get_multiselect_ct_list_for_listing(
     """
     full_query += _build_ct_term_with_codelist_cypher(root="root", value="name_at_dt")
     full_query += """
-        OPTIONAL MATCH (droot:DictionaryTermRoot {uid: term_uid})-[:LATEST]->(dval:DictionaryTermValue)
-        RETURN term_uid AS uid,
-            name_at_dt AS ct_term,
-            dval.name AS dictionary_name,
-            dval.dictionary_id AS dictionary_id
+        RETURN term_uid AS uid, name_at_dt AS ct_term
     """
     res = query(full_query, params)
     out: list[dict[str, Any]] = []
@@ -2188,23 +2789,6 @@ def _get_multiselect_ct_list_for_listing(
         ct_term = r.get("ct_term")
         if isinstance(ct_term, dict) and ct_term.get("term_uid"):
             out.append(_ct_term_dict_from_query_result(ct_term))
-            continue
-        dict_name = r.get("dictionary_name")
-        dict_id = r.get("dictionary_id")
-        if dict_name is not None or dict_id is not None:
-            out.append(
-                {
-                    "term_uid": uid or (dict_id or ""),
-                    "sponsor_preferred_name": dict_name,
-                    "submission_value": None,
-                    "concept_id": None,
-                    "codelist_uid": None,
-                    "codelist_name": None,
-                    "codelist_submission_value": None,
-                    "queried_effective_date": None,
-                    "date_conflict": None,
-                }
-            )
             continue
         out.append(
             {
@@ -2704,21 +3288,21 @@ def _get_study_population_for_listing(
     if not res:
         return None
     row = res[0]
-    therapy_area = _get_multiselect_ct_list_for_listing(
+    therapy_area = _get_multiselect_dictionary_list_for_listing(
         project_id=project_id,
         study_number=study_number,
         subpart_acronym=subpart_acronym,
         study_value_version=study_value_version,
         field_name="therapeutic_area_codes",
     )
-    indication = _get_multiselect_ct_list_for_listing(
+    indication = _get_multiselect_dictionary_list_for_listing(
         project_id=project_id,
         study_number=study_number,
         subpart_acronym=subpart_acronym,
         study_value_version=study_value_version,
         field_name="disease_condition_or_indication_codes",
     )
-    diag_grp = _get_multiselect_ct_list_for_listing(
+    diag_grp = _get_multiselect_dictionary_list_for_listing(
         project_id=project_id,
         study_number=study_number,
         subpart_acronym=subpart_acronym,
@@ -2760,6 +3344,60 @@ def _get_study_population_for_listing(
         "relapse_criteria_nf": row.get("relapse_criteria_nf"),
         "plan_no_subject": plan_val,
         "plan_no_subject_nf": row.get("plan_no_subject_nf"),
+    }
+
+
+def _get_study_meddra_version_for_listing(
+    project_id: str,
+    study_number: str,
+    subpart_acronym: str | None,
+    study_value_version: str,
+) -> dict[str, Any] | None:
+    """Return the MedDRA version selected in the given study value, if any."""
+    params = {
+        "project": project_id,
+        "study_number": study_number,
+        "subpart": subpart_acronym,
+        "study_version_number": study_value_version,
+    }
+    full_query = get_base_query_for_study_root_and_value_with_study_id(
+        study_version_number=study_value_version, subpart=subpart_acronym
+    )
+    full_query += """
+        MATCH (study_value)-[:HAS_STUDY_DICTIONARY_SELECTION]->(sds:StudyDictionarySelection)
+            -[:HAS_DICTIONARY_TERM]->(droot:DictionaryTermRoot)
+        MATCH (library:Library {name: 'MedDRA'})-[:CONTAINS_DICTIONARY_TERM]->(droot)
+        OPTIONAL MATCH (droot)-[:LATEST]->(dval:DictionaryTermValue)
+        OPTIONAL MATCH (codelist:DictionaryCodelistRoot)-[:HAS_TERM]->(droot)
+        OPTIONAL MATCH (codelist)-[:LATEST]->(codelist_value:DictionaryCodelistValue)
+        RETURN sds.uid AS uid,
+            sds.order AS order,
+            sds.description AS description,
+            droot.uid AS term_uid,
+            dval.name AS name,
+            dval.dictionary_id AS dictionary_id,
+            codelist.uid AS codelist_uid,
+            codelist_value.name AS codelist_name,
+            library.name AS library_name
+        ORDER BY sds.order, sds.uid
+        LIMIT 1
+    """
+    rows = query(full_query, params)
+    if not rows:
+        return None
+    row = rows[0]
+    return {
+        "uid": row.get("uid") or "",
+        "order": row.get("order") or 0,
+        "description": row.get("description"),
+        "term": {
+            "term_uid": row.get("term_uid") or "",
+            "name": row.get("name"),
+            "dictionary_id": row.get("dictionary_id"),
+            "codelist_uid": row.get("codelist_uid"),
+            "codelist_name": row.get("codelist_name"),
+            "library_name": row.get("library_name"),
+        },
     }
 
 
@@ -2805,12 +3443,8 @@ def get_study_metadata_listing(
             study_value.study_id_prefix AS project,
             study_value.study_number AS study_number,
             study_value.study_subpart_acronym AS subpart,
-            COALESCE(study_value.study_id_prefix, '') + '-'
-            + COALESCE(toString(study_value.study_number), '')
-            + COALESCE(study_value.study_subpart_acronym, '') AS study_id,
-            COALESCE(study_value.study_id_prefix, '') + '-'
-            + COALESCE(toString(study_value.study_number), '')
-            + COALESCE(study_value.study_subpart_acronym, '') AS full_study_id,
+            s"{COALESCE(study_value.study_id_prefix, '')}-{COALESCE(study_value.study_number, '')}{COALESCE(study_value.study_subpart_acronym, '')}" AS study_id,
+            s"{COALESCE(study_value.study_id_prefix, '')}-{COALESCE(study_value.study_number, '')}{COALESCE(study_value.study_subpart_acronym, '')}" AS full_study_id,
             rel.version AS study_ver,
             $specified_dt AS specified_dt,
             $request_dt AS request_dt,
@@ -2852,7 +3486,37 @@ def get_study_metadata_listing(
         subpart_acronym=subpart_acronym,
         study_value_version=selected_study_value_version,
     )
+    meddra_version = _get_study_meddra_version_for_listing(
+        project_id=project_id,
+        study_number=study_number,
+        subpart_acronym=subpart_acronym,
+        study_value_version=selected_study_value_version,
+    )
+    compounds = _get_study_compounds_for_listing(
+        project_id=project_id,
+        study_number=study_number,
+        subpart_acronym=subpart_acronym,
+        study_value_version=selected_study_value_version,
+    )
+    compound_dosings = _get_study_compound_dosings_for_listing(
+        project_id=project_id,
+        study_number=study_number,
+        subpart_acronym=subpart_acronym,
+        study_value_version=selected_study_value_version,
+    )
     cohorts = _get_study_cohorts_for_listing(
+        project_id=project_id,
+        study_number=study_number,
+        subpart_acronym=subpart_acronym,
+        study_value_version=selected_study_value_version,
+    )
+    subgroup_factors = _get_study_subgroup_factors_for_listing(
+        project_id=project_id,
+        study_number=study_number,
+        subpart_acronym=subpart_acronym,
+        study_value_version=selected_study_value_version,
+    )
+    design_populations = _get_study_design_populations_for_listing(
         project_id=project_id,
         study_number=study_number,
         subpart_acronym=subpart_acronym,
@@ -2949,6 +3613,11 @@ def get_study_metadata_listing(
         "objectives": objectives,
         "endpoints": endpoints,
         "auxiliary_devices": auxiliary_devices,
+        "meddra_version": meddra_version,
+        "compounds": compounds,
+        "compound_dosings": compound_dosings,
+        "subgroup_factors": subgroup_factors,
+        "design_populations": design_populations,
     }
     return models.StudyMetadataListingModel(**payload)
 
@@ -2994,20 +3663,9 @@ def get_studies_audit_trail(
             sv,
             sr.uid AS study_uid,
             CASE sv.subpart_id
-                WHEN IS NULL 
-                    THEN 
-                        toUpper(
-                            COALESCE(sv.study_id_prefix, '') 
-                            + "-" 
-                            + COALESCE(sv.study_number, '')
-                        )
-                ELSE toUpper(
-                        COALESCE(sv.study_id_prefix, '') 
-                        + "-" 
-                        + COALESCE(sv.study_number, '')
-                    ) 
-                    + "-" 
-                    + sv.subpart_id
+                WHEN IS NULL
+                    THEN toUpper(s"{{COALESCE(sv.study_id_prefix, '')}}-{{COALESCE(sv.study_number, '')}}")
+                ELSE toUpper(s"{{COALESCE(sv.study_id_prefix, '')}}-{{COALESCE(sv.study_number, '')}}") + "-" + sv.subpart_id
             END AS study_id
             
         { 'WHERE ' + ' AND '.join(filters) if filters else ''}
@@ -3054,7 +3712,7 @@ def get_studies_audit_trail(
             study_id,
             action,
             entity_uid,
-            apoc.text.join(entity_labels, '|') AS entity_type,
+            string.join(entity_labels, '|') AS entity_type,
             changed_properties,
             author
         ORDER BY ts ASC
@@ -3316,7 +3974,7 @@ def get_codelist_terms(
         WITH
         codelist_root.uid as codelist_uid,
         ct_term_root.uid AS term_uid,
-        codelist_root.uid + '_' + ct_term_root.uid AS sort_field,
+        s"{{codelist_root.uid}}_{{ct_term_root.uid}}" AS sort_field,
         ht.order AS order,
         ht.ordinal AS ordinal,
         ct_cl_term.submission_value AS submission_value,
@@ -3690,7 +4348,7 @@ def _topic_cd_item_value(item_class_names_param: str, projection: str) -> str:
     per class). Should several match, the alphabetically first value wins so
     the result is deterministic.
     """
-    return f"""head(apoc.coll.sort([
+    return f"""head(coll.sort([
                 item_value IN [
                     (value)-[:CONTAINS_ACTIVITY_ITEM]->(item:ActivityItem)
                     <-[:HAS_ACTIVITY_ITEM]-(:ActivityItemClassRoot)
@@ -3701,13 +4359,13 @@ def _topic_cd_item_value(item_class_names_param: str, projection: str) -> str:
             ]))"""
 
 
-_TERM_NAME_OF_ITEM = """head(apoc.coll.sort([
+_TERM_NAME_OF_ITEM = """head(coll.sort([
                     (item)-[:HAS_CT_TERM]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(:CTTermRoot)
                     -[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[:LATEST]->(term_name:CTTermNameValue)
                     | term_name.name
                 ]))"""
 
-_TERM_SUBMVAL_OF_ITEM = """head(apoc.coll.sort([
+_TERM_SUBMVAL_OF_ITEM = """head(coll.sort([
                     (item)-[:HAS_CT_TERM]->(term_context:CTTermContext)
                     -[:HAS_SELECTED_CODELIST]->(:CTCodelistRoot)
                     -[codelist_term_rel:HAS_TERM]->(codelist_term:CTCodelistTerm)
@@ -3716,14 +4374,14 @@ _TERM_SUBMVAL_OF_ITEM = """head(apoc.coll.sort([
                     | codelist_term.submission_value
                 ]))"""
 
-_CODELIST_SUBMVAL_OF_ITEM = """head(apoc.coll.sort([
+_CODELIST_SUBMVAL_OF_ITEM = """head(coll.sort([
                     (item)-[:HAS_CODELIST]->(:CTCodelistRoot)
                     -[:HAS_ATTRIBUTES_ROOT]->(:CTCodelistAttributesRoot)
                     -[:LATEST]->(codelist_attrs:CTCodelistAttributesValue)
                     | codelist_attrs.submission_value
                 ]))"""
 
-_UNIT_NAME_OF_ITEM = """head(apoc.coll.sort([
+_UNIT_NAME_OF_ITEM = """head(coll.sort([
                     (item)-[:HAS_UNIT_DEFINITION]->(:UnitDefinitionRoot)
                     -[:LATEST]->(unit:UnitDefinitionValue)
                     | unit.name
@@ -3759,7 +4417,7 @@ _INSTANCE_CLASS_LEVELS_CYPHER = """[
 
 def _class_name_at_level(level_param: str) -> str:
     return (
-        f"head(apoc.coll.sort([class_level IN class_levels "
+        f"head(coll.sort([class_level IN class_levels "
         f"WHERE class_level[0] = {level_param} | class_level[1]]))"
     )
 
@@ -3994,3 +4652,109 @@ def get_papillons_non_standard_variables() -> list[dict[Any, Any]]:
         """
     )
     return query(query_str)
+
+
+def get_ct_catalogues(
+    page_size: int = 10,
+    page_number: int = 1,
+    library_name: str | None = None,
+) -> list[dict[Any, Any]]:
+    validate_page_number_and_page_size(page_number, page_size)
+
+    params: dict[str, Any] = {}
+    library_filter = ""
+    if library_name is not None:
+        params["library_name"] = library_name
+        library_filter = "WHERE library_name = $library_name"
+
+    # A catalogue that no library contains is still listed, with a null library name.
+    base_query = f"""
+        MATCH (catalogue:CTCatalogue)
+
+        WITH
+        catalogue.name AS name,
+        head([(library:Library)-[:CONTAINS_CATALOGUE]->(catalogue) | library.name]) AS library_name
+
+        {library_filter}
+
+        RETURN *
+        """
+
+    full_query = " ".join(
+        [
+            base_query,
+            db_sort_clause("name", "ASC", secondary_sort_fields="name"),
+            db_pagination_clause(page_size, page_number),
+        ]
+    )
+    return query(full_query, params=params)
+
+
+def get_ct_packages(
+    sort_by: models.SortByCTPackage = models.SortByCTPackage.NAME,
+    sort_order: models.SortOrder = models.SortOrder.ASC,
+    page_size: int = 10,
+    page_number: int = 1,
+    catalogue_name: str | None = None,
+    standards_only: bool = True,
+    sponsor_only: bool = False,
+) -> list[dict[Any, Any]]:
+    validate_page_number_and_page_size(page_number, page_size)
+
+    # As in the main API's `GET /ct/packages`: `sponsor_only` wins over `standards_only`.
+    # A standard package extends no package; a sponsor package extends a standard one.
+    if sponsor_only:
+        standards_only = False
+
+    params: dict[str, Any] = {}
+    package_filter_parts = []
+    if catalogue_name is not None:
+        params["catalogue_name"] = catalogue_name
+        package_filter_parts.append("catalogue.name = $catalogue_name")
+    if standards_only:
+        package_filter_parts.append("extends_package IS NULL")
+    if sponsor_only:
+        package_filter_parts.append("extends_package IS NOT NULL")
+
+    package_filter = (
+        f"WHERE {' AND '.join(package_filter_parts)}" if package_filter_parts else ""
+    )
+
+    base_query = f"""
+        MATCH (catalogue:CTCatalogue)-[:CONTAINS_PACKAGE]->(package:CTPackage)
+
+        WITH catalogue, package,
+        head([(package)-[:EXTENDS_PACKAGE]->(extended:CTPackage) | extended.uid]) AS extends_package
+
+        {package_filter}
+
+        OPTIONAL MATCH (author:User {{user_id: package.author_id}})
+        WITH catalogue, package, extends_package, head(collect(author.username)) AS author_name
+        WITH catalogue, package, extends_package,
+        coalesce(author_name, package.author_id) AS author_username
+
+        WITH
+        package.uid AS uid,
+        catalogue.name AS catalogue_name,
+        package.name AS name,
+        package.label AS label,
+        package.description AS description,
+        package.href AS href,
+        package.registration_status AS registration_status,
+        package.source AS source,
+        extends_package,
+        package.import_date AS import_date,
+        date(package.effective_date) AS effective_date,
+        author_username
+
+        RETURN *
+        """
+
+    full_query = " ".join(
+        [
+            base_query,
+            db_sort_clause(sort_by.value, sort_order.value),
+            db_pagination_clause(page_size, page_number),
+        ]
+    )
+    return query(full_query, params=params)

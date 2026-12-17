@@ -260,6 +260,25 @@ def test_a_release_nobody_assessed_for_sponsor_impact_is_refused():
 
 
 @pytest.mark.usefixtures("nothing_in_the_way")
+def test_an_assessment_that_skipped_concepts_does_not_let_the_release_import():
+    """A partial assessment compared nothing for the concepts it left out, so it cannot
+    stand in for the full one the import relies on."""
+
+    blockers = import_service.import_blockers(
+        None, assessed(assessment_skipped_count=2), "2025-09-26", EMPTY_DELTA
+    )
+
+    assert any("left out 2 concept(s)" in b for b in blockers)
+
+
+@pytest.mark.usefixtures("nothing_in_the_way")
+def test_a_complete_assessment_adds_no_blocker():
+    assert not import_service.import_blockers(
+        None, assessed(assessment_skipped_count=0), "2025-09-26", EMPTY_DELTA
+    )
+
+
+@pytest.mark.usefixtures("nothing_in_the_way")
 def test_a_disabled_import_blocks_a_release_that_is_otherwise_ready(monkeypatch):
     """The switch only gates the promotion into OSB; the release itself is fine."""
 

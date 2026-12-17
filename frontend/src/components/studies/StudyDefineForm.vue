@@ -264,16 +264,13 @@ function close() {
 }
 function prepareRequestPayload() {
   const data = { ...form.value }
-  if (!data.confirmed_response_minimum_duration.duration_value) {
-    data.confirmed_response_minimum_duration = null
-  }
+  data.confirmed_response_minimum_duration =
+    studyMetadataForms.getDurationPayload(
+      data.confirmed_response_minimum_duration
+    )
   data.study_type_code = studyMetadataForms.getTermPayload(
     data,
     'study_type_code'
-  )
-  data.trial_intent_types_codes = studyMetadataForms.getTermsPayload(
-    data,
-    'trial_intent_types_codes'
   )
   data.trial_type_codes = studyMetadataForms.getTermsPayload(
     data,

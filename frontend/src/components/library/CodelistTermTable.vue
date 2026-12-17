@@ -4,14 +4,20 @@
     :codelist-attributes="codelistAttributes"
   />
   <NNTable
+    ref="table"
     table-id="library-codelist-terms-table"
-    :headers="headers"
+    :headers="tableHeaders"
     :items="terms"
     :items-length="total"
     class="mt-4"
     column-data-resource="ct/codelists/terms"
     :codelist-uid="codelistUid"
     :column-data-parameters="{ include_removed: showRemoved }"
+    advanced-search
+    :search-key="null"
+    :search-fields="[sponsorNameLabel]"
+    :table-schema="tableSchema"
+    allow-semantic-search
     :export-config="{
       dataUrlParams: exportUrlParams,
       objectLabel: 'Terms',
@@ -32,6 +38,9 @@
         icon="mdi-plus"
         @click.stop="showCreationForm = true"
       />
+    </template>
+    <template #[`item.score`]="{ item }">
+      <SimilarityScore :score="item.score" />
     </template>
     <template #[`item.start_date`]="{ item }">
       <v-tooltip location="top">
@@ -109,6 +118,7 @@ import { useRouter } from 'vue-router'
 import controlledTerminology from '@/api/controlledTerminology'
 import codelistApi from '@/api/controlledTerminology/codelists'
 import ActionsMenu from '@/components/tools/ActionsMenu.vue'
+import SimilarityScore from '@/components/library/SimilarityScore.vue'
 import CodelistSummary from '@/components/library/CodelistSummary.vue'
 import CodelistTermCreationForm from '@/components/library/CodelistTermCreationForm.vue'
 import HistoryTable from '@/components/tools/HistoryTable.vue'
@@ -117,6 +127,7 @@ import StatusChip from '@/components/tools/StatusChip.vue'
 import filteringParameters from '@/utils/filteringParameters'
 import codelists from '@/utils/codelists'
 import { useAccessGuard } from '@/composables/accessGuard'
+import { useTableSchema } from '@/composables/tableSchema'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -230,6 +241,35 @@ const headers = computed(() =>
     (header) => header.key !== 'ordinal' || codelistNames.value.is_ordinal
   )
 )
+// Which fields can be searched and filtered is declared by the API
+const { schema: tableSchema } = useTableSchema(() =>
+  codelistApi.getTermsTableSchema()
+)
+const table = ref()
+const sponsorNameLabel = allHeaders.find(
+  (header) => header.key === 'sponsor_preferred_name'
+).title
+// The ranked search types return the same items as the standard listing plus a
+// score, ordered best first. Only the similarity of a semantic search (0 to 1)
+// means something to a user, so it is the only one displayed.
+const RANKED_SEARCH_MODES = ['semantic', 'fulltext']
+const semanticResultsShown = ref(false)
+const tableHeaders = computed(() =>
+  semanticResultsShown.value
+    ? [
+        {
+          title: t('CodelistTable.similarity'),
+          key: 'score',
+          sortable: false,
+          icon: 'mdi-creation',
+          help: t('CodelistTable.similarity_help'),
+          noMenu: true,
+        },
+        ...headers.value,
+      ]
+    : headers.value
+)
+
 const historyItems = ref([])
 const historyHeaders = ref([])
 let historyType = ''
@@ -282,19 +322,37 @@ function fetchTerms(filters, options, filtersUpdated) {
   if (props.package) {
     params.package = props.package.name
   }
-  codelistApi.getCodelistTerms(props.codelistUid, params).then((resp) => {
-    terms.value = resp.data.items
-    total.value = resp.data.total
-    // Sponsor terms do not have a concept id.
-    // Show the term uid for these.
-    for (const term of terms.value) {
-      if (term.concept_id === null) {
-        term._concept_id = term.term_uid
-      } else {
-        term._concept_id = term.concept_id
-      }
+  // The search is limited to the terms of the codelist, by the path of the request
+  const searchTerm = (options?.search ?? table.value?.search ?? '').trim()
+  if (searchTerm) {
+    params.search = searchTerm
+    params.search_mode = table.value?.searchMode
+    if (table.value?.searchFieldsParam) {
+      params.search_fields = table.value.searchFieldsParam
     }
-  })
+  }
+  codelistApi
+    .getCodelistTerms(props.codelistUid, params)
+    .then((resp) => {
+      semanticResultsShown.value = params.search_mode === 'semantic'
+      terms.value = resp.data.items
+      total.value = resp.data.total
+      // Sponsor terms do not have a concept id.
+      // Show the term uid for these.
+      for (const term of terms.value) {
+        if (term.concept_id === null) {
+          term._concept_id = term.term_uid
+        } else {
+          term._concept_id = term.concept_id
+        }
+      }
+    })
+    .catch(() => {
+      if (RANKED_SEARCH_MODES.includes(params.search_mode)) {
+        terms.value = []
+        total.value = 0
+      }
+    })
 }
 function removeTerm(term) {
   controlledTerminology

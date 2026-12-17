@@ -67,6 +67,16 @@ COL_IS_REQUIRED_FOR_ACTIVITY = "is_required_for_activity"
 COL_IS_DEFAULT_SELECTED_FOR_ACTIVITY = "is_default_selected_for_activity"
 COL_IS_DATA_SHARING = "is_data_sharing"
 COL_IS_LEGACY_USAGE = "is_legacy_usage"
+COL_IS_DERIVED = "is_derived"
+COL_IS_RESEARCH_LAB = "is_research_lab"
+COL_ADAM_PARAM = "adam_param"
+COL_ADAM_CONV_UNIT_PARAM = "adam_conv_unit_param"
+COL_ADAM_CONV_UNIT_PARAM_CODE = "adam_conv_unit_param_code"
+COL_DEFAULT_NUMBER_OF_DECIMALS = "default_number_of_decimals"
+COL_DERIVATION_SPECIFICATION = "derivation_specification"
+COL_DERIVED_FROM = "derived_from"
+DERIVED_FROM_SEPARATOR = ";"
+CONV_UNIT_TOPIC_CODE_SUFFIX = "_CONV"
 
 NULL_DEFINITIONS = ("", "TBD", "null")
 
@@ -96,6 +106,8 @@ class Activities(BaseImporter):
             if prop_name == "definition" and existing_value in NULL_DEFINITIONS:
                 existing_value = None
             new_value = new.get(prop_name)
+            if prop_name == "definition" and new_value in NULL_DEFINITIONS:
+                new_value = None
             if existing_value != new_value:
                 self.log.debug(
                     f"Difference found in property '{prop_name}': Existing='{existing_value}', New='{new_value}'"
@@ -111,6 +123,7 @@ class Activities(BaseImporter):
         self._limit_import_to = limit
 
     # Get a dictionary with key = submission value and value = uid
+    @lru_cache(maxsize=1)
     def _get_codelists_uid_and_submval(self):
         all_codelist_attributes = self.api.get_all_from_api("/ct/codelists/attributes")
 
@@ -497,6 +510,9 @@ class Activities(BaseImporter):
             existing_definition = existing.get("definition")
             if existing_definition in NULL_DEFINITIONS:
                 existing_definition = None
+            new_definition = new.get("definition")
+            if new_definition in NULL_DEFINITIONS:
+                new_definition = None
 
             result = (
                 existing_parent_uid == new_parent_uid
@@ -504,12 +520,18 @@ class Activities(BaseImporter):
                 and existing.get("level") == new.get("level")
                 and existing.get("library_name") == new.get("library_name")
                 and existing.get("is_domain_specific") == new_is_specific
-                and existing_definition == new.get("definition")
+                and existing_definition == new_definition
                 and existing.get("order") == new_order
             )
             return result
 
         async def _migrate_aic(data):
+            # Resolve the parent now: it is created by the previous level, after the CSV was parsed
+            parent_name = data.pop("parent_name", None)
+            if parent_name is not None:
+                data["body"]["parent_uid"] = existing_rows.get(parent_name, {}).get(
+                    "uid"
+                )
             if existing_rows.get(data["body"]["name"]) is None:
                 self.log.info(
                     f"Add activity instance class '{data['body']['name']}' to library '{data['body']['library_name']}'"
@@ -566,10 +588,10 @@ class Activities(BaseImporter):
             ac_1_level_data = {
                 "path": ACTIVITY_INSTANCE_CLASSES_PATH,
                 "approve_path": ACTIVITY_INSTANCE_CLASSES_PATH,
+                "parent_name": ac_0_level_name,
                 "body": {
                     "name": ac_1_level_name,
                     "level": 1,
-                    "parent_uid": existing_rows.get(ac_0_level_name, {}).get("uid"),
                     "library_name": "Sponsor",
                 },
             }
@@ -582,10 +604,10 @@ class Activities(BaseImporter):
             ac_2_level_data = {
                 "path": ACTIVITY_INSTANCE_CLASSES_PATH,
                 "approve_path": ACTIVITY_INSTANCE_CLASSES_PATH,
+                "parent_name": ac_1_level_name,
                 "body": {
                     "name": ac_2_level_name,
                     "level": 2,
-                    "parent_uid": existing_rows.get(ac_1_level_name, {}).get("uid"),
                     "library_name": "Sponsor",
                 },
             }
@@ -598,10 +620,10 @@ class Activities(BaseImporter):
             ac_3_level_data = {
                 "path": ACTIVITY_INSTANCE_CLASSES_PATH,
                 "approve_path": ACTIVITY_INSTANCE_CLASSES_PATH,
+                "parent_name": ac_2_level_name,
                 "body": {
                     "name": ac_3_level_name,
                     "level": 3,
-                    "parent_uid": existing_rows.get(ac_2_level_name, {}).get("uid"),
                     "is_domain_specific": row[headers.index("DOMAIN_SPECIFIC")],
                     "definition": row[headers.index("DEFINITION")] or None,
                     "order": row[headers.index("ORDER")],
@@ -618,10 +640,10 @@ class Activities(BaseImporter):
                 ac_4_level_data = {
                     "path": ACTIVITY_INSTANCE_CLASSES_PATH,
                     "approve_path": ACTIVITY_INSTANCE_CLASSES_PATH,
+                    "parent_name": ac_3_level_name,
                     "body": {
                         "name": ac_4_level_name,
                         "level": 4,
-                        "parent_uid": existing_rows.get(ac_3_level_name, {}).get("uid"),
                         "is_domain_specific": row[headers.index("DOMAIN_SPECIFIC")],
                         "definition": row[headers.index("DEFINITION")] or None,
                         "order": row[headers.index("ORDER")],
@@ -694,15 +716,15 @@ class Activities(BaseImporter):
 
     def are_item_classes_equal(self, new, existing):
         def are_instance_classes_equal():
-            _new = sorted(
-                new.get("activity_instance_classes") or [],
-                key=lambda x: x.get("name", ""),
+            # The API never removes an instance class link, so only the CSV's links are compared
+            existing_by_uid = {
+                aic["uid"]: aic
+                for aic in existing.get("activity_instance_classes") or []
+            }
+            return all(
+                existing_by_uid.get(aic["uid"]) == aic
+                for aic in new.get("activity_instance_classes") or []
             )
-            _existing = sorted(
-                existing.get("activity_instance_classes") or [],
-                key=lambda x: x.get("name", ""),
-            )
-            return _new == _existing
 
         properties_to_compare = [
             "name",
@@ -716,6 +738,8 @@ class Activities(BaseImporter):
             "data_type_uid",
         ]
 
+        # The API returns the data type as "semtcdt", not "data_type"
+        existing = {**existing, "data_type": existing.get("semtcdt")}
         if self.compare_properties(new, existing, properties_to_compare) is False:
             self.log.debug("Difference found in basic properties")
             return False
@@ -818,6 +842,10 @@ class Activities(BaseImporter):
                             "is_default_linked": map_boolean(
                                 row["DEFAULT_LINKED_TO_INSTANCE"]
                             ),
+                            "is_for_derived": map_boolean(row["IS_FOR_DERIVED"]),
+                            "is_for_collected": map_boolean(
+                                row.get("IS_FOR_COLLECTED"), default=True
+                            ),
                         }
                     ],
                     "activity_instance_class_names": [activity_instance_class_name],
@@ -853,6 +881,10 @@ class Activities(BaseImporter):
                             ),
                             "is_default_linked": map_boolean(
                                 row["DEFAULT_LINKED_TO_INSTANCE"]
+                            ),
+                            "is_for_derived": map_boolean(row["IS_FOR_DERIVED"]),
+                            "is_for_collected": map_boolean(
+                                row["IS_FOR_COLLECTED"], default=True
                             ),
                         }
                     )
@@ -903,36 +935,6 @@ class Activities(BaseImporter):
         await asyncio.gather(*api_tasks)
         # await session.close()
 
-    def _normalize_instance_item(self, item):
-        activity_item_class_uid = item.get("activity_item_class_uid") or (
-            item.get("activity_item_class") or {}
-        ).get("uid")
-
-        unit_definition_uids = item.get("unit_definition_uids")
-        if unit_definition_uids is None:
-            unit_definition_uids = [
-                unit.get("uid") for unit in item.get("unit_definitions", [])
-            ]
-
-        term_uids = item.get("ct_term_uids")
-        if term_uids is None:
-            term_uids = []
-            for term in item.get("ct_terms", []):
-                term_uid = term.get("term_uid") or term.get("uid")
-                if term_uid:
-                    term_uids.append(term_uid)
-
-        return (
-            activity_item_class_uid,
-            frozenset(term_uids),
-            frozenset(uid for uid in unit_definition_uids if uid is not None),
-        )
-
-    def compare_instance_items(self, old, new):
-        new_items = {self._normalize_instance_item(item) for item in new}
-        old_items = {self._normalize_instance_item(item) for item in old}
-        return new_items == old_items
-
     def _normalize_instance_grouping(self, item):
         return (
             item.get("activity_uid") or (item.get("activity") or {}).get("uid"),
@@ -964,21 +966,47 @@ class Activities(BaseImporter):
             "is_default_selected_for_activity",
             "is_data_sharing",
             "is_legacy_usage",
+            "is_research_lab",
+            "is_derived",
+            "adam_param",
+            "adam_conv_unit_param",
+            "adam_conv_unit_param_code",
+            "conv_unit_topic_code",
+            "default_number_of_decimals",
+            "derivation_specification",
         ]
 
-        # Compare all properties
+        # activity_items are not compared: they are owned by run_update_activity_instance_activity_items.py
         if self.compare_properties(new, existing, properties_to_compare) is False:
             self.log.debug("Difference found in simple properties")
             return False
 
-        # Compare complex structures
-        if not self.compare_instance_items(
-            existing.get("activity_items", []), new.get("activity_items", [])
+        # Compared as sets: the API does not guarantee the order of the sources
+        if set(new.get("derived_from_activity_instance_uids") or []) != set(
+            existing.get("derived_from_activity_instance_uids") or []
         ):
-            self.log.debug("Difference found in activity_items")
+            self.log.debug("Difference found in derived_from_activity_instance_uids")
             return False
 
         return True
+
+    def _resolve_derived_from(
+        self, activity_instance_name, derived_from, instance_uids_by_name
+    ):
+        uids = []
+        for source_name in derived_from.split(DERIVED_FROM_SEPARATOR):
+            source_name = source_name.strip()
+            if not source_name:
+                continue
+            uid = instance_uids_by_name.get(source_name)
+            if uid is None:
+                self.log.warning(
+                    f"Activity instance '{activity_instance_name}' is derived from unknown"
+                    f" activity instance '{source_name}', link skipped"
+                )
+                continue
+            uids.append(uid)
+        return sorted(uids) or None
 
     def are_instance_groupings_equal(self, new, existing):
         if not self.compare_instance_groupings(
@@ -995,8 +1023,11 @@ class Activities(BaseImporter):
         ) and self.are_instance_groupings_equal(new, existing)
 
     def _split_activity_instance_payload(self, body):
+        # Leave activity_items out: a PATCH that sets them replaces the existing ones
         attributes_payload = {
-            key: value for key, value in body.items() if key != "activity_groupings"
+            key: value
+            for key, value in body.items()
+            if key not in ("activity_groupings", "activity_items")
         }
         groupings_payload = {"activity_groupings": body.get("activity_groupings", [])}
         return attributes_payload, groupings_payload
@@ -1182,6 +1213,11 @@ class Activities(BaseImporter):
             identifier="topic_code",
         )
 
+        # ponytail: only instances already in the DB resolve; a derived-from-derived in the same file needs a second run
+        instance_uids_by_name = CaselessDict(
+            {name: instance["uid"] for name, instance in existing_rows_by_name.items()}
+        )
+
         file_data = []
         for row in readCSV:
             file_data.append(row)
@@ -1238,6 +1274,23 @@ class Activities(BaseImporter):
                 )
                 continue
 
+            is_derived = map_boolean(row.get(COL_IS_DERIVED))
+            derived_from_uids = self._resolve_derived_from(
+                activity_instance_name,
+                row.get(COL_DERIVED_FROM) or "",
+                instance_uids_by_name,
+            )
+            if is_derived and not derived_from_uids:
+                self.log.warning(
+                    f"Skipping derived activity instance '{activity_instance_name}'"
+                    " because none of its derived_from sources was found"
+                )
+                continue
+
+            topic_code = row[COL_TOPIC_CODE] or None
+            adam_conv_unit_param_code = row.get(COL_ADAM_CONV_UNIT_PARAM_CODE) or None
+            decimals = row.get(COL_DEFAULT_NUMBER_OF_DECIMALS)
+
             # WIP, column names in data file are preliminary:
             # - nci_concept_id
             # - is_required_for_activity
@@ -1256,7 +1309,7 @@ class Activities(BaseImporter):
                     "activity_groupings": activity_groupings,
                     "activity_items": [],  # activity items are imported by run_update_activity_instance_activity_items.py
                     "legacy_description": row[COL_LEGACY_DESCRIPTION] or None,
-                    "topic_code": row[COL_TOPIC_CODE] or None,
+                    "topic_code": topic_code,
                     "library_name": "Sponsor",
                     "nci_concept_id": row.get(COL_NCI_CONCEPT_ID) or None,
                     "is_required_for_activity": map_boolean(
@@ -1269,6 +1322,21 @@ class Activities(BaseImporter):
                         row.get(COL_IS_DATA_SHARING), default=True
                     ),
                     "is_legacy_usage": map_boolean(row.get(COL_IS_LEGACY_USAGE)),
+                    "is_research_lab": map_boolean(row.get(COL_IS_RESEARCH_LAB)),
+                    "is_derived": is_derived,
+                    "adam_param": row.get(COL_ADAM_PARAM) or None,
+                    "adam_conv_unit_param": row.get(COL_ADAM_CONV_UNIT_PARAM) or None,
+                    "adam_conv_unit_param_code": adam_conv_unit_param_code,
+                    # Same rule as the API applies when previewing a derived instance
+                    "conv_unit_topic_code": (
+                        f"{topic_code}{CONV_UNIT_TOPIC_CODE_SUFFIX}"
+                        if adam_conv_unit_param_code and topic_code
+                        else None
+                    ),
+                    "default_number_of_decimals": int(decimals) if decimals else None,
+                    "derivation_specification": row.get(COL_DERIVATION_SPECIFICATION)
+                    or None,
+                    "derived_from_activity_instance_uids": derived_from_uids,
                 },
             }
             if activity_instance_name not in all_data:
@@ -1357,7 +1425,8 @@ class Activities(BaseImporter):
         )
 
         timeout = aiohttp.ClientTimeout(None)
-        conn = aiohttp.TCPConnector(limit=4, force_close=True)
+        # Reuse connections, but drop them before uvicorn's 5s keep-alive timeout closes them server-side
+        conn = aiohttp.TCPConnector(limit=4, keepalive_timeout=3)
         async with aiohttp.ClientSession(timeout=timeout, connector=conn) as session:
             # Activity Groups
             if (

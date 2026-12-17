@@ -1,4 +1,4 @@
-@REQ_ID:2383812
+@REQ_ID:novo-osb-urs-administrative-definitions
 
 Feature: Manage Clinical Programmes in OpenStudyBuilder API
 

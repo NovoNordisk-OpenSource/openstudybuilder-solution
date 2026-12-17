@@ -19,16 +19,6 @@ from common import exceptions
 
 class StudySourceVariableRepository:
 
-    def source_variable_exists(
-        self,
-        study_uid: str,
-    ) -> bool:
-        filters = {
-            "has_study_source_variable__latest_value__uid": study_uid,
-        }
-        nodes = StudySourceVariableNeomodel.nodes.filter(**filters)
-        return len(nodes) > 0
-
     def get_study_source_variable(
         self,
         study_uid: str,

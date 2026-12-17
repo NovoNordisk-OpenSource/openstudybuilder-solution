@@ -52,7 +52,7 @@ def get_all_active_notifications() -> list[Notification]:
 
 
 @router.get(
-    "/{serial_number}",
+    "/{serial_number:int}",
     dependencies=[security, rbac.ADMIN_READ],
     summary="Returns the notification identified by the provided Serial Number.",
     status_code=200,
@@ -83,7 +83,7 @@ def create_notification(
 
 
 @router.patch(
-    "/{serial_number}",
+    "/{serial_number:int}",
     dependencies=[security, rbac.ADMIN_WRITE],
     summary="Updates the notification identified by the provided Serial Number.",
     status_code=200,
@@ -101,7 +101,7 @@ def update_notification(
 
 
 @router.delete(
-    "/{serial_number}",
+    "/{serial_number:int}",
     dependencies=[security, rbac.ADMIN_WRITE],
     summary="Deletes the notification identified by the provided Serial Number.",
     status_code=204,

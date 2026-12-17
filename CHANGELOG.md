@@ -1,3 +1,204 @@
+## V 2.13
+
+## Highlights
+
+- **Neo4j 2026.09 or later is now required.** Search now uses Cypher 25 vector and full-text search syntax, so a Neo4j database you run yourself must be at version 2026.09 or later. The database image in this repository already uses the latest Neo4j Enterprise release. See **Running the application**.
+- **Breaking changes in the API.** Study data suppliers are added with `POST` and edited with `PATCH` instead of `PUT`. `GET /ct/codelists/full-text-search` and `GET /ct/codelists/full-text-search-by-term` were removed in favour of advanced search. The therapeutic area, indication and diagnosis group in the consumer API study metadata are now dictionary terms with a different shape. A unit definition marked as a master unit must now also be convertible. Clients using any of these need updating.
+- **Sponsor-defined codelists have their own catalogue.** A new OSB CT catalogue holds sponsor-defined codelists such as unit dimensions and subsets, epoch and visit types and syntax categories, which the API and the sponsor data import now look up there instead of in SDTM CT. Catalogues can be created with `POST /ct/catalogues`.
+- **Advanced search is available.** Table search fields can be limited to chosen fields, keep search terms separate from filters, and show the search mode on the search options button. Default search settings are in User Preferences. Semantic search is included behind a feature flag.
+- **The Protocol SoA can be laid out on its own.** Study authors can add custom rows, set a row order and show or hide rows on the Protocol SoA independently of the Detailed SoA, under _Define Study › Study Activities_. The layout is used on screen, in downloads and in locked-version snapshots, and is available through new `protocol-soa-*` endpoints.
+- **Studies can define subgroups and stratification.** Subgroup and stratification factors and levels can be set up under _Define Study › Study Structure_, linked to study design populations and to a new study branching cohort type.
+- **Activity instances can be derived.** An activity instance can be marked as derived from other instances, with its derivation specification and ADaM parameters, using the new Derived mode of the activity instance form in _Concepts › Activities_.
+- **Studies record their MedDRA versions.** A study can select the MedDRA dictionary versions it uses on _Manage Study › Data Standard Versions_, and the sponsor data seeds the MedDRA versions.
+- **New sponsor model versions can be imported.** An import dialog in _Data Exchange Standards › Sponsor SDTM_ detects unknown CSV fields, helps create a new schema definition, and shows the data differences between sub-versions of the same IG version.
+- **Standards Import tracks review progress per catalogue.** The release page in _Code Lists › Import_ shows review progress and open findings per catalogue and filters by catalogue. The `standards_import` feature flag is now off by default and the menu entry requires the Library.Import role.
+- **Users are signed out after inactivity.** The application signs users out after a configurable period of inactivity, warns them beforehand and tracks activity across browser tabs. It is controlled with `IDLE_TIMEOUT_ENABLED` and `IDLE_TIMEOUT_MINUTES`.
+- **The consumer API returns more data.** It adds controlled terminology listings (codelists, terms, catalogues and packages), activity, activity instance and activity item class listings and a trial summary endpoint, and the study metadata now includes study compounds and compound dosings and study design populations with their cohorts.
+- **Table columns can be reordered.** Columns can be dragged into a new order, which is saved per user and table. Pinned columns stay in place.
+- **Locking a study no longer fails intermittently.** Two causes of occasional errors and worker crashes when locking a study were fixed.
+- **The interface language can be configured.** Users can choose an interface language in User Preferences from the languages listed in the `SUPPORTED_LANGUAGES` setting. English is the only language included.
+- **Data corrections have their own framework.** A reusable data-correction framework now lives in `db_change_framework/` and public corrections in `db_data_corrections/`. `db_schema_migration/` holds schema migrations only. See **Renamed and moved**.
+- **Scripts share one login.** The new `osb_auth/` package handles login for the migration, data-correction, export and verification scripts, supports an API token, client credentials or browser login, and refreshes the token automatically.
+- **Docker Compose deployments have new and renamed settings.** The Standards Import CDISC URL setting is renamed, the frontend gains the inactivity sign-out settings, the API gains `SUPPORTED_LANGUAGES` and the `PRELOAD_EMBEDDING_MODEL` build option, and the database password comes from `NEO4J_MDR_AUTH_PASSWORD`. See **Running the application**.
+- **User guides were refreshed.** The Study Visits guide was updated and clarified, and the Study Activities guide was restructured into quick guides, procedures and troubleshooting, with its data specification content moved to the Study Data Specifications guide.
+
+## New features
+
+- **api:** Added study dictionary selections, so a study can record which MedDRA versions it uses: `/studies/{study_uid}/study-dictionary-selections`.
+- **api:** Added the `SUPPORTED_LANGUAGES` setting, which lists the interface languages users can choose in their preferences, the first being the default.
+- **api:** Added study subgroup and stratification factors and levels, linked to study design populations and to a new study branching cohort type, under `/studies/{study_uid}/study-subgroup-factors` and `/studies/{study_uid}/study-stratification-factors`, with matching `-levels` endpoints.
+- **api:** Added derived activity instances: an instance can be marked as derived from other instances, with its derivation specification and ADaM parameters, and each activity item class link states whether it applies to collected instances, derived instances or both.
+- **api:** Added sponsor model version import: `POST /standards/sponsor-models/imports/analysis` checks uploaded CSV files and reports unknown fields, `POST /standards/sponsor-models/imports` imports them, and `GET /standards/sponsor-models/schema/{schema_version}/yaml` returns a schema definition.
+- **api:** Added Protocol SoA layout endpoints: `GET`/`PUT /studies/{study_uid}/protocol-soa-row-order` and `GET`/`POST /studies/{study_uid}/protocol-soa-custom-rows`. The layout applies wherever the Protocol SoA is produced - on screen, in downloads and in locked-version snapshots.
+- **api:** Added `POST /ct/catalogues` for creating controlled terminology catalogues, and a new OSB CT catalogue for sponsor-defined codelists.
+- **api:** Added advanced search: a search can be limited to chosen fields, full-text search is available on more listings, and each listing publishes its searchable fields (for example `GET /ct/codelists/table-schema`). Semantic search is included behind a feature flag.
+- **frontend:** Added MedDRA version selection to Data Standard Versions (Manage Study › Data Standard Versions).
+- **frontend:** Added a language preference (User Preferences) and the groundwork for translating the user interface. English is the only language included.
+- **frontend:** Added subgroup and stratification factors and levels to Study Structure (Define Study › Study Structure).
+- **frontend:** Added a Derived mode to the activity instance form (Concepts › Activities).
+- **frontend:** Added an import dialog for new sponsor model versions (Data Exchange Standards › Sponsor SDTM). It detects unknown CSV fields, helps create a new schema definition, and shows the data differences between sub-versions of the same IG version.
+- **frontend:** Added custom rows, a separate row order and per-row show/hide to the Protocol SoA (Define Study › Study Activities). The show/hide icons moved from the Detailed SoA to the Protocol SoA.
+- **frontend:** Added advanced search options to table search fields, with search terms kept separate from filters and default search settings in User Preferences.
+- **frontend:** Added automatic sign-out after a period of inactivity, with a warning dialog beforehand and activity tracked across browser tabs. It is configured with `IDLE_TIMEOUT_ENABLED` and `IDLE_TIMEOUT_MINUTES`.
+- **import_sponsor_data:** Added a script that loads the OSB CT catalogue and its codelists.
+
+## Improvements
+
+- **api:** Sped up loading activity instance classes and activity item classes, which could time out on large batches.
+- **api:** Added study design populations, with their linked cohorts, to the study metadata returned by the consumer API.
+- **api:** Added controlled terminology listings (codelists, terms, catalogues and packages) and activity, activity instance and activity item class listings to the consumer API.
+- **api:** Extended Standards Import: the release summary counts open and informational findings per catalogue, codelists with nothing to review can no longer be marked as reviewed, and `GET /standards-import/resolution-rules/overview` lists the resolution rules. The `standards_import` feature flag is now off by default.
+- **api:** Added a trial summary endpoint to the consumer API.
+- **api:** Allowed study arms to be inserted at a given position: `POST /studies/{study_uid}/study-arms` and its batch endpoint accept an `order`, existing arms shift to make room, and batch responses report the final order.
+- **api:** Moved the lookup of sponsor-defined codelists, such as unit dimensions and subsets, epoch and visit types and syntax categories, to the OSB CT catalogue. A unit definition marked as a master unit must now also be convertible, otherwise it is rejected.
+- **api:** Added an empty Protocol Section column to the Protocol SoA output.
+- **api:** Placed new custom Protocol SoA rows at the top of their group until they are reordered.
+- **api:** Changed the therapeutic area, indication and diagnosis group in the consumer API study metadata to dictionary terms: they now carry the dictionary code, drop the controlled terminology fields, and `sponsor_preferred_name` becomes `name`. **Breaking.**
+- **api:** Allowed an activity instance's activity items, in particular the domain, to depend on the SDTMIG version.
+- **api:** Allowed "Whole words only" as the default search mode in preferences.
+- **api:** Removed `GET /ct/codelists/full-text-search` and `GET /ct/codelists/full-text-search-by-term`, which advanced search replaces, and added the `PRELOAD_EMBEDDING_MODEL` build option that downloads the semantic-search model into the image at build time. **Breaking.**
+- **api:** Changed how study data suppliers are saved: `POST /studies/{study_uid}/study-data-suppliers` adds suppliers, and `PATCH /studies/{study_uid}/study-data-suppliers/{study_data_supplier_uid}` replaces the former `PUT`. **Breaking.**
+- **api:** Added study compounds and compound dosings to the study metadata returned by the consumer API.
+- **db:** Added an optional way to run the local Neo4j database directly on the host (macOS, Linux or WSL) instead of in Docker, with `db/create_neo4j_native.sh`.
+- **db:** Stopped loading dummy data into the database image at build time.
+- **db_change_framework:** Added a reusable framework for database data corrections, with change-log capture, its own tests and an example batch to copy. It was extracted from `db_schema_migration`.
+- **db_data_corrections:** Added a package for data corrections built on the new framework. It currently holds the operator tool that wipes a study.
+- **db_schema_migration:** Removed the legacy data corrections and their engine from this folder, which now holds schema migrations only.
+- **documentation_portal:** Restructured the Study Activities user guide into quick guides, procedures for experienced users and troubleshooting, with new screenshots. The Study Activity Instances, Operational SoA and Auxiliary Devices content moved to the Study Data Specifications guide.
+- **documentation_portal:** Clarified the Study Visits user guide on visit naming, technical placeholder visits, epoch selection, early discontinuation visits and the "Baseline shown as time 0" setting.
+- **documentation_portal:** Refreshed the Study Visits user guide with clearer Timeline View and Table View workflows, a new section layout and updated screenshots.
+- **frontend:** Allowed a system announcement to be hidden for 24 hours.
+- **frontend:** Preserved line breaks in system announcements.
+- **frontend:** Rewrote the online help for Study Activities and the Schedule of Activities (Define Study › Study Activities).
+- **frontend:** Added per-catalogue review progress to the Standards Import release page (Code Lists › Import), with listings filtered by catalogue and a single Open issues / To review / All filter in the review dialog. The menu entry now requires the Library.Import role.
+- **frontend:** Simplified the activity exchange dialogs in studies and the library to show the activity hierarchy on one line.
+- **frontend:** Showed the current page name in the browser tab title.
+- **frontend:** Updated the arm, branch and cohort forms on Study Structure (Define Study › Study Structure).
+- **frontend:** Improved drag-and-drop row reordering in the Protocol SoA (Define Study › Study Activities), with a clearer insertion line and a predictable drop position.
+- **frontend:** Added tooltips to the alert icons on the Study Activity Instances page.
+- **frontend:** Showed which SDTMIG version an activity item applies to in the activity instance form (Concepts › Activities).
+- **frontend:** Added a search-mode indicator to the search options button: it shows the chosen mode with a tooltip, and holding it down offers a quick choice of modes.
+- **frontend:** Switched the codelist search in the activity instance wizard (Concepts › Activities) to advanced search, and updated how relevance scores are shown in search results.
+- **frontend:** Added tooltips to the status filters and row badges in Study Activities (Define Study › Study Activities).
+- **frontend:** Updated Study Data Suppliers (Manage Study › Study Data Suppliers) to save through the new endpoints.
+- **frontend:** Added drag-and-drop column reordering to tables. Pinned columns stay in place, and the order is saved per user and table.
+- **frontend:** Updated the About page to show each component's own SBOM, so the listings always match the component that was built.
+- **import_sponsor_data:** Updated the pharmacologic class (PCLASS) data in the sponsor data.
+- **import_sponsor_data:** Added the FDA Technical Specification Name and Version trial summary parameter to the sponsor data. The number of cohorts in the Trial Summary now uses the value given under Other Study Attributes when there is one.
+- **osb_auth:** Added a shared login package for the migration, data-correction, export and verification scripts. It supports an API token, client credentials or browser login, logs in on the first request and refreshes the token before it expires, which also gives the export scripts the API-token mode.
+- **repository root:** Set the database password in the root `compose.yaml` from `NEO4J_MDR_AUTH_PASSWORD`.
+
+## Bug fixes
+
+- **api:** Fixed an activity returning a 500 error (`GET /concepts/activities/activities/{activity_uid}`) after one of its draft activity instances was deleted.
+- **api:** Fixed editing an activity's instance link in the SoA, which proposed instances of outdated activity versions. Only instances of the latest final activity version are offered now.
+- **api:** Fixed a remaining cause of intermittent errors, and occasional worker crashes, when locking a study (`POST /studies/{study_uid}/locks`).
+- **api:** Fixed authorisation in the API's interactive documentation: the OpenAPI specification declares bearer authentication on protected operations again.
+- **api:** Fixed an intermittent 500 error when locking a study, caused by the Protocol SoA and Protocol lab SoA documents being built at the same time (`POST /studies/{study_uid}/locks`).
+- **api:** Fixed creating Numeric Findings activity instances, which always failed on a mandatory item class that no longer exists. The test name is now read from the test name item.
+- **api:** Fixed Study Population (Define Study › Study Population) failing with a "CTTerm not found" error after a therapeutic area, indication or diagnosis group was saved.
+- **api:** Fixed a range of API error responses found by contract testing: unknown references in several endpoints now return 404 instead of 500 or 400, and template activation no longer fails when one of its pre-instances was deleted.
+- **db:** Fixed the NeoDash Laboratory Data Specification report: visits without a study day, such as unscheduled visits and non-visits, are no longer dropped, the Visit tab follows the activity instances, and a warning shows when a selected visit class has no remaining assessments.
+- **db_schema_migration:** Fixed the migration 024 verification, which failed on visits created with a suffix through the API.
+- **frontend:** Fixed creating medicinal and pharmaceutical products (Concepts › Interventions), which failed because numeric values were sent as text.
+- **frontend:** Fixed activity item class names missing from the activity instance wizard (Concepts › Activities).
+- **frontend:** Fixed the activity, group, subgroup and activity instance overview pages (Concepts › Activities) failing to load in Safari.
+- **frontend:** Fixed Study Activities (Define Study › Study Activities) keeping deleted rows selected after a batch delete, limited the time units offered in visit forms to days, weeks and years, and added a note on a sub-study's status table about where lock, unlock and release are available.
+- **import_sponsor_data:** Fixed sponsor data imports failing on the terms of paired codelists. Codelists are now paired after they are created, and a new checker validates the sponsor CSV files offline (`uv run poe checkcsv`).
+- **import_sponsor_data:** Fixed the sponsor library import to read the NCI preferred name from the `NCI_PREFERRED_NAME` column.
+- **import_sponsor_data:** Fixed the library parameter the sponsor data importer sends to the API.
+- **import_sponsor_data:** Removed the obsolete combined test name and code item class from the sample data.
+- **import_sponsor_data:** Corrected the activity instance sample data so instances reference the right sub-domain classes.
+- **import_sponsor_data:** Fixed re-importing existing sponsor terms, which created and approved a new name version for every term even when the name was unchanged.
+
+## Renamed and moved
+
+A few paths moved this release, mostly because the data-correction framework got its own folders. Update any paths you reference:
+
+| Was | Now |
+|---|---|
+| `db_schema_migration/data_corrections/` (framework and templates) | `db_change_framework/` |
+| `db_schema_migration/data_corrections/correction_wipe_study.py` | `db_data_corrections/db_data_corrections/correction_wipe_study.py` |
+| `frontend/public/LICENSE-<old repository name>.md` | `frontend/public/LICENSE-<folder>.md` |
+| `docs/adr/0005-bump-neo4j-min-version-2026-09.md` | `docs/adr/0006-bump-neo4j-min-version-2026-09.md` |
+| `system_tests/…/library/functional_scenarios/concepts/activities/*.feature` | `system_tests/…/library/functional_scenarios/concepts/activities/general/*.feature` |
+| `system_tests/…/define_study/study_structure/` feature files with dashes | the same files with snake_case names |
+
+The legacy data corrections that lived in `db_schema_migration/data_corrections/` were removed rather than moved.
+
+## Running the application
+
+Ports, URLs and the gateway are unchanged: the application is still reached through the gateway on port 8080.
+
+What did change:
+
+- **Neo4j version.** Neo4j 2026.09 or later is required. The database image built from `db/` uses the latest Neo4j Enterprise release, so only a database you run yourself needs upgrading.
+- **Database password.** The `database` service in `compose.yaml` now sets its own password from `NEO4J_MDR_AUTH_PASSWORD`, the same variable the role passwords already use.
+- **Standards Import CDISC URL.** The `api` service setting `NEO4J_STANDARDS_IMPORT_CDISC_API_BASE_URL` is renamed `STANDARDS_IMPORT_CDISC_API_BASE_URL`. It defaults to `https://library.cdisc.org/api`; set it to empty to turn release discovery off. If you keep your own compose file, rename it.
+- **Inactivity sign-out.** The `frontend` service accepts `IDLE_TIMEOUT_ENABLED` and `IDLE_TIMEOUT_MINUTES`.
+- **Interface languages.** The API reads `SUPPORTED_LANGUAGES`, a comma-separated list of interface languages with the default first. `api/.env.example` sets it to `en`.
+- **Semantic search model.** The `PRELOAD_EMBEDDING_MODEL` build argument (default `false`) downloads the semantic-search model into the API image at build time, instead of on the first request after each start. `EMBEDDING_MOCK=true` replaces the model with fake vectors for local development.
+- **Export image.** `export/compose.yaml` builds with the new `osb_auth/` folder as an additional build context.
+- **Database image.** The database image no longer loads dummy data when it is built.
+- **Running Neo4j without Docker.** `db/create_neo4j_native.sh` installs and starts Neo4j directly on the host (macOS, Linux or WSL) as an optional alternative to the Docker database.
+
+## Internal / Infrastructure
+
+- **.github:** Added a per-pull-request API coverage table to CI.
+- **.github:** Added a condition to skip the verifications build job on CVE findings.
+- **.github:** Made CI regenerate out-of-date generated files and commit them to the pull request branch.
+- **.github:** Started the Schemathesis test shards earlier in CI.
+- **.github:** Fixed a CI workflow step that reported no match on large change sets.
+- **.github:** Sped up CI by splitting the API unit tests into parallel shards, cleaning up in the background and using a lighter checkout.
+- **.github:** Excluded binary file types such as images, fonts and documents from secret scanning.
+- **_tools:** Fixed the editor hooks that protect generated files.
+- **_tools:** Added a CI job chart script for judging CI changes.
+- **_tools:** Sped up the Consumer API and Standards Import test jobs in CI.
+- **_tools:** Added AI-assisted development tooling: Claude Code hooks, a Neo4j MCP server configuration and a single pre-commit configuration at the repository root.
+- **api:** Upgraded filelock.
+- **api:** Fixed database queries that used nested string interpolation after the Cypher 25 update.
+- **api:** Documented the API's layered architecture and added import rules that enforce it.
+- **api:** Published combined API test coverage in each CI run.
+- **api:** Split the slowest CI test shards so pull request checks finish sooner.
+- **api:** Fixed flaky tests caused by colliding test data, a moving menu and a slow listing.
+- **api:** Fixed file ownership in the production API image so it runs as a non-root user.
+- **api:** Updated the database queries to Cypher 25 and replaced most deprecated APOC procedures, in the API and the database tooling.
+- **api:** Used a mock of the semantic-search model in the integration and consumer API tests to cut their memory use; `EMBEDDING_MOCK=true` does the same for local development.
+- **docs:** Added a pull request check for architecture decision record numbering, and renumbered a duplicate record.
+- **documentation_portal:** Upgraded the Alpine packages in the documentation portal and frontend web server images to pick up security fixes.
+- **documentation_portal:** Added reviewed exceptions to the npm audit check for the documentation portal and frontend.
+- **frontend:** Upgraded dompurify in the frontend and documentation portal to fix vulnerabilities.
+- **frontend:** Added smoke tests that fill in and save 14 frontend forms.
+- **frontend:** Checked every request the frontend sends in smoke tests against the API specification.
+- **frontend:** Enabled the frontend unit tests in CI.
+- **frontend:** Upgraded cross-spawn in the frontend to fix an npm audit finding.
+- **frontend:** Updated third-party licence files across components.
+- **neodash:** Fixed the NeoDash image build to install yarn.
+- **repository root:** Added task shortcuts that run API and frontend commands from the repository root with only uv installed, plus `.env.example` templates for `export` and `load_tests`.
+- **system_tests:** Completed the Study Title test specifications.
+- **system_tests:** Rewrote the Study Title test specifications so they describe the application behaviour and the requirement they cover.
+- **system_tests:** Renamed the Study Structure feature files to snake_case.
+- **system_tests:** Made pull request checks fail when a licence file is missing or outdated, and added the missing licence files.
+- **system_tests:** Added end-to-end tests for advanced search user and global preferences.
+- **system_tests:** Added end-to-end tests for Protocol SoA reordering.
+- **system_tests:** Upgraded minimatch in the system tests to fix a vulnerability.
+- **system_tests:** Added end-to-end tests for advanced search when adding library activities to a study.
+- **system_tests:** Upgraded glob and cross-spawn in the system tests to fix vulnerabilities.
+- **system_tests:** Added end-to-end tests for advanced search on the library activities pages.
+- **system_tests:** Added end-to-end tests for advanced search on the code list pages.
+- **system_tests:** Added end-to-end tests for the remaining NeoDash report pages.
+- **system_tests:** Fixed end-to-end tests, including combined search and status filters, and added missing CRF tests.
+- **system_tests:** Added end-to-end tests for comparing study versions.
+- **system_tests:** Fixed the end-to-end tests for study compound dosings.
+- **system_tests:** Fixed the end-to-end tests for study activity process scenarios.
+- **system_tests:** Fixed the end-to-end tests for auxiliary devices.
+- **system_tests:** Fixed end-to-end tests that failed during verification of the previous release.
+- **system_tests:** Corrected the wording of the study activities export test specification.
+- **system_tests:** Updated every Gherkin feature file, in the system tests and the API acceptance tests, to reference the user requirement it tests.
+- **system_tests:** Added end-to-end tests for CRF comment items.
+- **system_tests:** Added end-to-end tests for copying the study structure from another study.
+- **verifications:** Upgraded pydantic in the verifications for Python 3.15.
+
 ## V 2.12
 
 ## Highlights

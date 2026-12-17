@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Path, status
+from fastapi import APIRouter, Path, Query, status
 
 from common.auth import rbac
 from common.auth.dependencies import security
@@ -12,12 +12,17 @@ from standards_import.models.inconsistencies import (
     CataloguePriorityInput,
     ExpectedWorkbooksInput,
     ImportEnabled,
+    InconsistencyType,
     MandatoryCataloguesInput,
     ResolutionRule,
     ResolutionRuleInput,
+    ResolutionRuleOverview,
     ResolutionRuleUpdate,
+    ResolutionStrategy,
+    RuleScope,
+    RuleState,
 )
-from standards_import.services import inconsistency_service
+from standards_import.services import inconsistency_service, rule_overview_service
 
 router = APIRouter(tags=["Resolution rules"])
 
@@ -56,6 +61,53 @@ updates it rather than stacking a duplicate that would compete with itself.""",
 )
 def create_resolution_rule(rule: ResolutionRuleInput) -> ResolutionRule:
     return inconsistency_service.create_rule(rule)
+
+
+@router.get(
+    "/resolution-rules/overview",
+    dependencies=[security, rbac.LIBRARY_IMPORT_READ],
+    status_code=status.HTTP_200_OK,
+    responses=ERROR_RESPONSES,
+    summary="Resolution rules, described for a list",
+    description="""The rules of `GET /resolution-rules`, each with what it means in words
+(`applies_to`, `condition`, `action`), who made and last changed it, how often it has
+settled a finding, and which parts of it can be edited (`editable_fields`).
+
+Listed by priority, lowest number first, and in the order analysis tries them among
+rules of one priority. Filtered by finding type, strategy, scope, state or a text found
+anywhere in the description. `types`, `strategies` and `scopes` list what there is to filter on, with
+how many rules carry each, over all rules rather than the filtered ones.""",
+)
+def get_resolution_rule_overview(
+    inconsistency_type: Annotated[
+        InconsistencyType | None,
+        Query(description="Only rules for this kind of finding"),
+    ] = None,
+    strategy: Annotated[
+        ResolutionStrategy | None, Query(description="Only rules doing this")
+    ] = None,
+    scope: Annotated[
+        RuleScope | None, Query(description="Only rules of this scope")
+    ] = None,
+    state: Annotated[
+        RuleState | None,
+        Query(description="Only enabled, only disabled, or only never-used rules"),
+    ] = None,
+    search: Annotated[
+        str | None,
+        Query(
+            description="Only rules whose description, note or author contains this "
+            "text, case-insensitively"
+        ),
+    ] = None,
+) -> ResolutionRuleOverview:
+    return rule_overview_service.get_overview(
+        inconsistency_type=inconsistency_type,
+        strategy=strategy,
+        scope=scope,
+        state=state,
+        search=search,
+    )
 
 
 @router.get(

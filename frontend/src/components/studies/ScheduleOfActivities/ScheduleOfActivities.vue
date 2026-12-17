@@ -502,44 +502,6 @@
                         </v-tooltip>
                       </span>
                     </div>
-                    <v-spacer />
-                    <v-btn
-                      v-if="!props.readOnly && row.cells[0].refs?.length"
-                      icon
-                      :disabled="
-                        !accessGuard.checkPermission($roles.STUDY_WRITE) ||
-                        studiesGeneralStore.selectedStudyVersion !== null
-                      "
-                      variant="text"
-                      style="height: auto"
-                      :loading="row.loading"
-                      @click="toggleLevelDisplay(row)"
-                    >
-                      <v-tooltip activator="parent" location="right">
-                        {{
-                          $t('DetailedFlowchart.toggle_soa_group_display', {
-                            type: getProtocolSoaTypeLabel(row.cells[0].style),
-                          })
-                        }}
-                      </v-tooltip>
-                      <v-icon
-                        v-if="getLevelDisplayState(row)"
-                        size="x-small"
-                        color="success"
-                      >
-                        mdi-eye-outline
-                      </v-icon>
-                      <v-icon v-else size="x-small">
-                        mdi-eye-off-outline
-                      </v-icon>
-                      <template #loader>
-                        <v-progress-linear
-                          style="width: 75%"
-                          rounded
-                          indeterminate
-                        />
-                      </template>
-                    </v-btn>
                   </div>
                 </td>
                 <td
@@ -1517,20 +1479,6 @@ function getDisplayButtonIcon(rowKey) {
     : 'mdi-chevron-right'
 }
 
-function getLevelDisplayState(row) {
-  return !row.hide
-}
-
-function getProtocolSoaTypeLabel(style) {
-  if (style === 'soaGroup') {
-    return 'SoA group'
-  }
-  if (style === 'subGroup') {
-    return 'Subgroup'
-  }
-  return style.charAt(0).toUpperCase() + style.slice(1)
-}
-
 function highlightRow(row) {
   if (!scheduleMethods.isActivityRow(row)) {
     return
@@ -1552,47 +1500,6 @@ function toggleRowState(rowKey) {
 function toggleAllRowState(value) {
   for (const key in rowsDisplayState.value) {
     rowsDisplayState.value[key].value = value
-  }
-}
-
-async function toggleLevelDisplay(row) {
-  const firstCell = row.cells?.[0]
-  if (!firstCell) {
-    row.loading = false
-    return
-  }
-
-  const soaRow = soaRows.value.find((r) => r.displayUid === row.displayUid)
-  soaRow.hide = !soaRow.hide
-
-  let action
-  let field
-  if (scheduleMethods.isActivityRow(soaRow)) {
-    field = 'show_activity_in_protocol_flowchart'
-    action = 'updateStudyActivity'
-  } else if (firstCell.style === 'subGroup') {
-    field = 'show_activity_subgroup_in_protocol_flowchart'
-    action = 'updateStudyActivitySubGroup'
-  } else if (firstCell.style === 'group') {
-    field = 'show_activity_group_in_protocol_flowchart'
-    action = 'updateStudyActivityGroup'
-  } else if (firstCell.style === 'soaGroup') {
-    field = 'show_soa_group_in_protocol_flowchart'
-    action = 'updateStudySoaGroup'
-  }
-
-  const payload = {}
-  payload[field] = !soaRow.hide
-
-  try {
-    await study[action](
-      studiesGeneralStore.selectedStudy.uid,
-      firstCell.refs[0].uid,
-      payload
-    )
-  } catch (err) {
-    soaRow.hide = !soaRow.hide
-    console.error(err)
   }
 }
 

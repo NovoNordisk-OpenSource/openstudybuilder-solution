@@ -1,4 +1,4 @@
-@REQ_ID:[New]
+@REQ_ID:novo-osb-urs-study-data-subparts
 Feature: Maintaining Study Subparts for a Study Parent Part in OpenStudyBuilder API
 
     Background: Test user must be able to call the OpenStudyBuilder API and test data exist

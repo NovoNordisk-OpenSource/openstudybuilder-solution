@@ -8,6 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Path, status
 from common.auth import rbac
 from common.auth.dependencies import security
 from common.auth.user import user
+from common.models.iso_dates import ISO_8601_DATE
 from standards_import.common import NOT_FOUND_RESPONSES
 from standards_import.models.imports import ImportPreview, ImportRequest
 from standards_import.models.jobs import Job
@@ -32,7 +33,7 @@ alone. Writes nothing.
 so this is also the way to check a release is ready without attempting it.""",
 )
 def preview_import(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
 ) -> ImportPreview:
     return import_service.preview(effective_date)
 
@@ -59,7 +60,7 @@ Concepts whose values are unchanged get no new version — only what CDISC actua
 changed is versioned.""",
 )
 def start_import(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
     request: ImportRequest,
     background_tasks: BackgroundTasks,
 ) -> Job:

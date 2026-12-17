@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-data-collection-standards
 Feature: Library - Data Collection Standards - CRF Builder - Item Groups
 
     As a user, I want to build and manage every CRF Item Group in the library for data collection standards

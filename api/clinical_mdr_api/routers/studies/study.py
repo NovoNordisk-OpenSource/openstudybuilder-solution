@@ -377,6 +377,32 @@ def get_study_data_suppliers_audit_trail(
     return service.get_audit_trail(study_uid)
 
 
+@router.post(
+    "/studies/{study_uid}/study-data-suppliers",
+    dependencies=[security, rbac.STUDY_WRITE],
+    summary="Creating a study data supplier selection based on the input data",
+    status_code=201,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+        400: {
+            "model": ErrorResponse,
+            "description": "Business logic exception - The data supplier does not exist or is already selected with the same type.",
+        },
+        404: _generic_descriptions.ERROR_404,
+    },
+)
+@decorators.validate_if_study_is_not_locked("study_uid")
+def post_new_study_data_supplier_selection(
+    study_uid: Annotated[str, studyUID],
+    selection: Annotated[
+        StudySelectionDataSupplierInput,
+        Body(description="Parameters of the selection that shall be created."),
+    ],
+) -> StudySelectionDataSupplier:
+    service = StudyDataSupplierSelectionService()
+    return service.make_selection(study_uid=study_uid, selection_input=selection)
+
+
 @router.put(
     "/studies/{study_uid}/study-data-suppliers/sync",
     dependencies=[security, rbac.STUDY_WRITE],
@@ -387,6 +413,10 @@ def get_study_data_suppliers_audit_trail(
     status_code=200,
     responses={
         403: _generic_descriptions.ERROR_403,
+        400: {
+            "model": ErrorResponse,
+            "description": "Business logic exception - A data supplier does not exist, is duplicated in the request, or a removed selection is used by a study activity instance.",
+        },
         404: _generic_descriptions.ERROR_404,
     },
 )
@@ -409,7 +439,6 @@ def sync_study_data_suppliers(
         404: _generic_descriptions.ERROR_404,
     },
 )
-@decorators.validate_if_study_is_not_locked("study_uid")
 def get_a_data_supplier(
     study_uid: Annotated[str, studyUID],
     study_data_supplier_uid: Annotated[str, Field()],
@@ -421,13 +450,17 @@ def get_a_data_supplier(
     )
 
 
-@router.put(
+@router.patch(
     "/studies/{study_uid}/study-data-suppliers/{study_data_supplier_uid}",
     dependencies=[security, rbac.STUDY_WRITE],
     summary="Updating a study data supplier selection based on the input data",
     status_code=200,
     responses={
         403: _generic_descriptions.ERROR_403,
+        400: {
+            "model": ErrorResponse,
+            "description": "Business logic exception - The data supplier does not exist or is already selected with the same type.",
+        },
         404: _generic_descriptions.ERROR_404,
     },
 )
@@ -436,7 +469,7 @@ def update_a_data_supplier(
     study_uid: Annotated[str, studyUID],
     study_data_supplier_uid: Annotated[str, Field()],
     selection: Annotated[StudySelectionDataSupplierInput, Body()],
-):
+) -> StudySelectionDataSupplier:
     service = StudyDataSupplierSelectionService()
 
     return service.update_selection(
@@ -453,6 +486,10 @@ def update_a_data_supplier(
     status_code=204,
     responses={
         403: _generic_descriptions.ERROR_403,
+        400: {
+            "model": ErrorResponse,
+            "description": "Business logic exception - The selection is used by a study activity instance.",
+        },
         404: _generic_descriptions.ERROR_404,
     },
 )
@@ -475,6 +512,10 @@ def delete_a_study_data_supplier(
     status_code=200,
     responses={
         403: _generic_descriptions.ERROR_403,
+        400: {
+            "model": ErrorResponse,
+            "description": "Business logic exception - The order is unchanged or there is only one selection.",
+        },
         404: _generic_descriptions.ERROR_404,
     },
 )
@@ -483,7 +524,7 @@ def set_order_for_a_data_supplier(
     study_uid: Annotated[str, studyUID],
     study_data_supplier_uid: Annotated[str, Field()],
     new_order: Annotated[StudySelectionDataSupplierNewOrder, Body()],
-):
+) -> StudySelectionDataSupplier:
     service = StudyDataSupplierSelectionService()
 
     return service.set_order(
@@ -1694,10 +1735,9 @@ def get_all_selected_objectives_and_endpoints_standard_docx(
     ] = None,
 ) -> StreamingResponse:
     StudyService().check_if_study_exists(study_uid)
-    docx = StudyObjectivesService().get_standard_docx(
+    stream = StudyObjectivesService().get_standard_docx(
         study_uid=study_uid, study_value_version=study_value_version
     )
-    stream = docx.get_document_stream()
     size = stream.seek(0, os.SEEK_END)
     stream.seek(0)
     return StreamingResponse(

@@ -559,6 +559,55 @@ class StudyActivitySelectionBaseService[
         )
         return updated_vo
 
+    def _patch_changes_nothing(
+        self,
+        request_object: BaseModel,
+        current_object: VOType,
+    ) -> bool:
+        """
+        Whether the patch leaves the selection as it is, so that patch_selection returns it
+        unchanged, saving nothing, rather than rejecting the patch
+        """
+        return False
+
+    def _patch_and_save(
+        self,
+        selection_aggregate: AggregateRootType,
+        selection_update_input: BaseModel,
+        current_vo: VOType,
+    ) -> VOType:
+        # merge current with updates
+        updated_selection = self._patch_prepare_new_value_object(
+            request_object=selection_update_input,
+            current_object=current_vo,
+        )
+
+        updated_selection = self._update_aggregate(
+            selection_aggregate=selection_aggregate,
+            updated_selection=updated_selection,
+            previous_selection=current_vo,
+        )
+
+        # sync related nodes
+        self.update_dependent_objects(
+            study_selection=updated_selection, previous_study_selection=current_vo
+        )
+
+        # Keep the batch AR-selection cache current after each PATCH save.
+        # This ensures subsequent PATCH operations in the same batch see the updated state.
+        # Uses immutable update to prevent cache coherence issues.
+        if self._batch_patch_ar_selections is not None:
+            self._batch_patch_ar_selections = [
+                (
+                    updated_selection
+                    if vo.study_selection_uid == current_vo.study_selection_uid
+                    else vo
+                )
+                for vo in self._batch_patch_ar_selections
+            ]
+
+        return updated_selection
+
     @ensure_transaction(db)
     def patch_selection(
         self,
@@ -572,36 +621,17 @@ class StudyActivitySelectionBaseService[
                 study_uid=study_uid, study_selection_uid=study_selection_uid
             )
 
-            # merge current with updates
-
-            updated_selection = self._patch_prepare_new_value_object(
-                request_object=selection_update_input,
-                current_object=current_vo,
-            )
-
-            updated_selection = self._update_aggregate(
-                selection_aggregate=selection_aggregate,
-                updated_selection=updated_selection,
-                previous_selection=current_vo,
-            )
-
-            # # sync related nodes
-            self.update_dependent_objects(
-                study_selection=updated_selection, previous_study_selection=current_vo
-            )
-
-            # Keep the batch AR-selection cache current after each PATCH save.
-            # This ensures subsequent PATCH operations in the same batch see the updated state.
-            # Uses immutable update to prevent cache coherence issues.
-            if self._batch_patch_ar_selections is not None:
-                self._batch_patch_ar_selections = [
-                    (
-                        updated_selection
-                        if vo.study_selection_uid == study_selection_uid
-                        else vo
-                    )
-                    for vo in self._batch_patch_ar_selections
-                ]
+            if self._patch_changes_nothing(
+                request_object=selection_update_input, current_object=current_vo
+            ):
+                # Already as requested: nothing is saved
+                updated_selection = current_vo
+            else:
+                updated_selection = self._patch_and_save(
+                    selection_aggregate=selection_aggregate,
+                    selection_update_input=selection_update_input,
+                    current_vo=current_vo,
+                )
 
             terms_at_specific_datetime = self._extract_study_standards_effective_date(
                 study_uid=study_uid

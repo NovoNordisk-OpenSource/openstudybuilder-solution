@@ -3,9 +3,15 @@ import repository from './repository'
 const resource = 'dictionaries'
 
 export default {
-  getCodelists(library) {
+  getTermsTableSchema() {
+    return repository.get(`${resource}/terms/table-schema`)
+  },
+  getSubstancesTableSchema() {
+    return repository.get(`${resource}/substances/table-schema`)
+  },
+  getCodelists(library, sortBy) {
     return repository.get(`${resource}/codelists`, {
-      params: { library_name: library, page_size: 0 },
+      params: { library_name: library, page_size: 0, sort_by: sortBy },
     })
   },
   getTerms(options) {

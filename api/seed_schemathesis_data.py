@@ -51,20 +51,32 @@ def main() -> None:
         # TestUtils.create_template_parameter("StudyEndpoint") explicitly.
         TestUtils.create_template_parameter("StudyEndpoint")
 
-        # Fulltext indexes (required by the /ct/codelists/full-text-search* endpoints).
+        # Fulltext indexes (required by `search_mode=fulltext` on the codelists, terms,
+        # activities and activity instances listings, e.g. GET /ct/codelists and
+        # GET /ct/codelists/{codelist_uid}/terms).
         # These indexes are not created by inject_and_clear_db or inject_base_data.
-        # Statements copied verbatim from
-        # clinical_mdr_api/tests/integration/api/controlled_terminologies/
-        #   test_codelist_fulltext_search.py.
+        # Statements must match FULLTEXT_INDEXES in db/db_schema.py (monorepo root).
         db.cypher_query("""
             CREATE FULLTEXT INDEX codelist_fulltext_index IF NOT EXISTS
             FOR (n:CTCodelistNameValue|CTCodelistAttributesValue)
-            ON EACH [n.name, n.submission_value]
+            ON EACH [n.name, n.submission_value, n.preferred_term]
+            OPTIONS {indexConfig: {`fulltext.analyzer`: 'classic'}}
             """)
         db.cypher_query("""
             CREATE FULLTEXT INDEX term_fulltext_index IF NOT EXISTS
-            FOR (n:CTTermNameValue|CTTermAttributesValue)
-            ON EACH [n.name, n.submission_value]
+            FOR (n:CTTermNameValue|CTTermAttributesValue|CTCodelistTerm)
+            ON EACH [n.name, n.concept_id, n.preferred_term, n.synonyms, n.definition, n.submission_value]
+            OPTIONS {indexConfig: {`fulltext.analyzer`: 'classic'}}
+            """)
+        db.cypher_query("""
+            CREATE FULLTEXT INDEX activity_fulltext_index IF NOT EXISTS
+            FOR (n:ActivityValue) ON EACH [n.name]
+            OPTIONS {indexConfig: {`fulltext.analyzer`: 'classic'}}
+            """)
+        db.cypher_query("""
+            CREATE FULLTEXT INDEX activity_instance_fulltext_index IF NOT EXISTS
+            FOR (n:ActivityInstanceValue) ON EACH [n.name]
+            OPTIONS {indexConfig: {`fulltext.analyzer`: 'classic'}}
             """)
         db.cypher_query("CALL db.awaitIndexes(300)")
 

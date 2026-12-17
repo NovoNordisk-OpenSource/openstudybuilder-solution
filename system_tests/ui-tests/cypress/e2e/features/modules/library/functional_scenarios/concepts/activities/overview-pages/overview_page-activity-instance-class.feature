@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-concept-definitions
 
 Feature: Library - Concepts - Activities - Activity Instance Class Overview Page
     As a user, I want to verify that the Activity Instance Class Overview Page in the Concepts Library, can display correctly.
@@ -82,25 +82,17 @@ Feature: Library - Concepts - Activities - Activity Instance Class Overview Page
 
     @smoke_test
     Scenario: [Table][Search][Postive case] User must be able to search activity item class connected to activity instance class
+        And [API] Instance class uid is fetched for 'GeneralObservation'
         When User goes to activity instance class 'GeneralObservation' overview page by clicking its name
         Then 'GeneralObservation' overview page is opened
         And User searches for activity item class 'domain' in linked activity item class table
-        Then 1 result is present in the 'Activity Item Classes' table
+        Then Correct number of filtered items is present in the Activity Item Classes table for 'domain'
         And Activity Item Class 'domain' is present in first row of the Activity Item Class table
         And User searches for activity item class 'id' in linked activity item class table
-        Then 6 result is present in the 'Activity Item Classes' table
+        Then Correct number of filtered items is present in the Activity Item Classes table for 'id'
 
     @manual_test
     Scenario: Verify that the pagination works in the Activity subgroups table
-        When I select 5 rows per page from dropdown list in the Activity subgroups table
-        Then The Activity subgroups table should be displayed with 5 rows per page
-        When I click on the next page button in the Activity subgroups table
-        Then The Activity subgroups table should display the next page within 5 rows per page
-         When I select 10 rows per page from dropdown list in the Activity subgroups table
-        Then The Activity subgroups table should be displayed with 10 rows per page
-        When I click on the next page button in the Activity subgroups table
-        Then The Activity subgroups table should display the next page within 10 rows per page
 
     @manual_test
     Scenario: Verify that the export functionality work in the Activity subgroups table
-        And The Export functionality works in the Activity subgroups table

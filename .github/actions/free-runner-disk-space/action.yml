@@ -1,30 +1,34 @@
-# Removes pre-installed toolchains we don't use. The runner ships with
-# ~10 GB of Android SDK, .NET, Haskell, Swift, etc.; docker save/load
-# plus Neo4j data quickly fill the remaining ~14 GB free.
+# Removes the two largest pre-installed toolchains we don't use: the Android
+# SDK (12 GB) and .NET (6.3 GB), measured on ubuntu-latest in November 2026.
+# The runner starts with ~15 GB free, and docker save/load plus Neo4j data
+# peak at ~11 GB in the heaviest job. Removing these two leaves ~33 GB free.
+# Everything else stays, the runner tool cache (setup-python, setup-node)
+# included, so jobs that use host-installed tools need no special handling.
+#
+# Deleting walks many small files and competes with docker load for the disk,
+# so it runs detached and the job carries on while it finishes. Its duration
+# and the disk usage afterwards are written to
+# $RUNNER_TEMP/free-runner-disk-space.log, which the calling jobs print in
+# their "Report runner disk usage" step.
 name: Free up runner disk space
-description: Remove unused toolchains, optionally preserving the runner tool cache.
-inputs:
-  preserve-tool-cache:
-    description: Keep the runner tool cache for jobs that use host-installed tools.
-    required: false
-    default: 'false'
+description: Remove the Android SDK and .NET in the background.
 runs:
   using: composite
   steps:
     - name: Remove unused runner toolchains
       shell: bash
-      env:
-        PRESERVE_TOOL_CACHE: ${{ inputs.preserve-tool-cache }}
       run: |
-        df -h /
-        toolchain_paths=(
-          /usr/share/dotnet /usr/local/lib/android /opt/ghc
-          /usr/local/share/boost /usr/local/lib/heroku
-          /usr/local/share/powershell /usr/local/share/chromium
-        )
-        if [[ "$PRESERVE_TOOL_CACHE" != "true" && -n "${AGENT_TOOLSDIRECTORY:-}" ]]; then
-          toolchain_paths+=("$AGENT_TOOLSDIRECTORY")
-        fi
-        printf '%s\0' "${toolchain_paths[@]}" \
-          | sudo -n xargs -0 -r -n 1 -P 4 rm -rf -- || true
-        df -h /
+        df -h / /mnt || true
+        toolchain_paths=(/usr/local/lib/android /usr/share/dotnet)
+        log="$RUNNER_TEMP/free-runner-disk-space.log"
+        # setsid and the redirected file descriptors detach the deletion, so
+        # this step returns at once. Lowest CPU and I/O priority, so it yields
+        # to docker load and Neo4j.
+        setsid nohup bash -c '
+          start=$SECONDS
+          printf "%s\0" "$@" \
+            | sudo -n nice -n 19 ionice -c 3 xargs -0 -r -n 1 -P 4 rm -rf -- || true
+          echo "Removed unused toolchains in $((SECONDS - start))s"
+          df -h /
+        ' bash "${toolchain_paths[@]}" > "$log" 2>&1 < /dev/null &
+        echo "Removing unused toolchains in the background, log: $log"

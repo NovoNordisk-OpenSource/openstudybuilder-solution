@@ -12,6 +12,7 @@ from fastapi import APIRouter, Path, Query, status
 from common.auth import rbac
 from common.auth.dependencies import security
 from common.config import settings as common_settings
+from common.models.iso_dates import ISO_8601_DATE
 from standards_import.common import NOT_FOUND_RESPONSES
 from standards_import.models.codelists import (
     ChangeStatus,
@@ -19,10 +20,12 @@ from standards_import.models.codelists import (
     CodelistPage,
     CodelistReview,
     CodelistScope,
+    MembershipChange,
     ReleaseDashboard,
     ReviewStatus,
     TermChangeStatus,
     TermDetail,
+    TermMembershipFilter,
     TermPage,
     TermScope,
 )
@@ -52,7 +55,7 @@ faster through those endpoints or through `/effective-dates/{effective_date}/cod
 """,
 )
 def get_dashboard(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
 ) -> ReleaseDashboard:
     return codelist_service.dashboard(effective_date)
 
@@ -75,7 +78,7 @@ Codelists with an `open` finding come first, then those with an `informational` 
 still to acknowledge, then the rest; each group is ordered by codelist id.""",
 )
 def get_codelists(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
     show: Annotated[CodelistScope, Query()] = CodelistScope.IN_SCOPE,
     change_status: Annotated[
         ChangeStatus | None, Query(description="Only codelists in this state")
@@ -89,13 +92,35 @@ def get_codelists(
         Query(description="Only codelists with at least one OPEN finding"),
     ] = None,
     review_status: Annotated[
-        ReviewStatus | None, Query(description="Only codelists in this review state")
+        list[ReviewStatus] | None,
+        Query(
+            description="Only codelists in one of these review states; repeat the "
+            "parameter for several"
+        ),
     ] = None,
     search: Annotated[
         str | None,
         Query(
             description="Only codelists whose id, submission value or name contains "
             "this text, case-insensitively"
+        ),
+    ] = None,
+    catalogue: Annotated[
+        str | None,
+        Query(description="Only codelists this catalogue ships, for example `SDTM CT`"),
+    ] = None,
+    term_membership: Annotated[
+        TermMembershipFilter | None,
+        Query(
+            description="Only codelists with this kind of term change: terms added to "
+            "them, terms of theirs whose attributes change, or terms taken out"
+        ),
+    ] = None,
+    has_sponsor_terms: Annotated[
+        bool | None,
+        Query(
+            description="Only codelists that hold at least one sponsor-defined term in "
+            "MDR (`true`), or none (`false`). Retired terms do not count"
         ),
     ] = None,
     page_number: Annotated[
@@ -118,6 +143,9 @@ def get_codelists(
         has_open_findings=has_open_findings,
         review_status=review_status,
         search=search,
+        catalogue=catalogue,
+        term_membership=term_membership,
+        has_sponsor_terms=has_sponsor_terms,
         page_number=page_number,
         page_size=page_size,
     )
@@ -138,7 +166,7 @@ just opened or closed, or carrying a finding. Pass `show=all` for every term cur
 in the codelist; `term_count` says how many that is either way.""",
 )
 def get_codelist(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
     codelist_id: Annotated[str, CODELIST_ID_PATH],
     show: Annotated[TermScope, Query()] = TermScope.CHANGED,
 ) -> CodelistDetail:
@@ -172,7 +200,7 @@ not among the impacted properties — a name in dispute is a `SPONSOR_NAME` or
 `SPONSOR_NAME_DIVERGED` finding instead.""",
 )
 def get_terms(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
     change_status: Annotated[
         TermChangeStatus | None, Query(description="Only terms in this state")
     ] = None,
@@ -185,13 +213,39 @@ def get_terms(
         Query(description="Only terms with at least one OPEN finding"),
     ] = None,
     review_status: Annotated[
-        ReviewStatus | None, Query(description="Only terms in this review state")
+        list[ReviewStatus] | None,
+        Query(
+            description="Only terms in one of these review states; repeat the "
+            "parameter for several"
+        ),
     ] = None,
     search: Annotated[
         str | None,
         Query(
-            description="Only terms whose concept id or preferred term contains this "
-            "text, case-insensitively"
+            description="Only terms whose concept id, preferred term or submission "
+            "value in any codelist contains this text, case-insensitively"
+        ),
+    ] = None,
+    catalogue: Annotated[
+        str | None,
+        Query(
+            description="Only terms in a codelist this catalogue ships, for example "
+            "`SDTM CT` — including a codelist this release takes the term out of"
+        ),
+    ] = None,
+    membership_change: Annotated[
+        MembershipChange | None,
+        Query(
+            description="Only terms this release adds to a codelist (`ADDED`) or takes "
+            "out of one (`ENDED`)"
+        ),
+    ] = None,
+    attributes_changed: Annotated[
+        bool | None,
+        Query(
+            description="Only terms whose own attributes change (true), or only those "
+            "listed for their codelist memberships alone (false). A new or dropped "
+            "term is neither"
         ),
     ] = None,
     page_number: Annotated[
@@ -213,6 +267,9 @@ def get_terms(
         has_open_findings=has_open_findings,
         review_status=review_status,
         search=search,
+        catalogue=catalogue,
+        attributes_changed=attributes_changed,
+        membership_change=membership_change,
         page_number=page_number,
         page_size=page_size,
     )
@@ -238,7 +295,7 @@ a term it no longer ships while MDR still holds it in one of the release's codel
 `review` is inherited from those codelists — there is no per-term review mark to set.""",
 )
 def get_term(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
     concept_id: Annotated[str, TERM_ID_PATH],
 ) -> TermDetail:
     return codelist_service.get_term_detail(effective_date, concept_id)
@@ -264,7 +321,7 @@ the record of this review is kept, not deleted; mark it again once the new findi
 is settled.""",
 )
 def review_codelist(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
     codelist_id: Annotated[str, CODELIST_ID_PATH],
 ) -> CodelistReview:
     return codelist_service.mark_reviewed(effective_date, codelist_id)
@@ -280,7 +337,7 @@ def review_codelist(
 was never marked, or one already `REVIEWED_STALE` — it is a no-op, not an error.""",
 )
 def unreview_codelist(
-    effective_date: Annotated[date, EFFECTIVE_DATE_PATH],
+    effective_date: Annotated[date, ISO_8601_DATE, EFFECTIVE_DATE_PATH],
     codelist_id: Annotated[str, CODELIST_ID_PATH],
 ) -> CodelistReview:
     return codelist_service.clear_review(effective_date, codelist_id)

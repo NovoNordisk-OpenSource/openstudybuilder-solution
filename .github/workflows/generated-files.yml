@@ -1,0 +1,155 @@
+name: Generated files
+
+# Invoked by .github/workflows/pr-required-checks.yml on every pull request.
+# The ONE place where machine-generated files are defined: each component's
+# generator runs here, and all drift is pushed to the PR branch as a single
+# commit. Component build workflows don't regenerate anything, so several
+# drifting components cost one extra CI round instead of one each.
+#
+# When files drift, the job pushes the commit and then fails: the run under
+# test used outdated files, and the push starts a fresh run.
+#
+# To cover a new generated file, add its generator to the "Regenerate" step
+# and its path to `paths` of the final step.
+on:
+  workflow_call:
+    secrets:
+      GHE_APP_OSB_REPOS_WRITE_CLIENT_ID:
+        required: false
+      GHE_APP_OSB_REPOS_WRITE_PRIVATE_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.head_ref || github.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: "3.14"
+
+      # No cache: this job runs PR code, which must not write shared caches.
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          enable-cache: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: "24"
+
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get -y install libxml2-dev libxslt-dev
+
+      - name: Regenerate Python component files (SBOMs)
+        if: ${{ !cancelled() }}
+        env:
+          SBOM_REPORT_PATH: ${{ runner.temp }}/sbom-reports.jsonl
+        run: |
+          set -euo pipefail
+          status=0
+          for dir in api db db_schema_migration export import_sponsor_data import_standards verifications; do
+            echo "::group::$dir"
+            if ! (cd "$dir" && uv sync --frozen --group dev && uv run poe build-sbom); then
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
+
+      - name: Regenerate API specifications and neomodel schema
+        working-directory: api
+        env:
+          NEO4J_DSN: "bolt://x:x@localhost:7687/x"
+        run: |
+          set -euo pipefail
+          uv run poe openapi
+          uv run poe consumer-openapi
+          uv run poe extensions-openapi
+          uv run poe neomodel-schema -o neomodel_schema.generated.json
+          mv neomodel_schema.generated.json neomodel_schema.json
+
+      - name: Regenerate frontend SBOM and formatting
+        if: ${{ !cancelled() }}
+        env:
+          SBOM_REPORT_PATH: ${{ runner.temp }}/sbom-reports.jsonl
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm ci
+          status=0
+          python3 ../_tools/build_sbom.py --npm --fallback-dir doc/licenses --level 2 --output sbom.md || status=$?
+          npm run format
+          exit "$status"
+
+      # `npm ci` only verifies that the lockfile SATISFIES package.json. It
+      # exits 0 on a lockfile whose platform-specific optional deps were
+      # pruned, which is what `npm install` on macOS or Windows produces, and
+      # which later breaks the Linux build at rollup/esbuild load time.
+      # Reconciling the lockfile catches that and ordinary desync. It does NOT
+      # float versions: against an existing lockfile it keeps pinned
+      # resolutions, and is a no-op when nothing is wrong.
+      # npm 10.x (bundled with Node 20) CANNOT repair a pruned lockfile; npm 11+
+      # restores the full set. Only this reconcile needs it, hence npx.
+      # The SBOM is generated from the RECONCILED install.
+      - name: Regenerate documentation portal lockfile and SBOM
+        if: ${{ !cancelled() }}
+        env:
+          SBOM_REPORT_PATH: ${{ runner.temp }}/sbom-reports.jsonl
+        working-directory: documentation_portal
+        run: |
+          set -euo pipefail
+          npx -y npm@11 install --package-lock-only --no-audit --no-fund
+          npm ci
+          python3 ../_tools/build_sbom.py --npm --fallback-dir doc/licenses --level 2 --output sbom.md
+
+      - name: Regenerate system tests SBOMs
+        if: ${{ !cancelled() }}
+        env:
+          SBOM_REPORT_PATH: ${{ runner.temp }}/sbom-reports.jsonl
+        run: |
+          set -euo pipefail
+          status=0
+          for dir in system_tests/ui-tests system_tests/neodash-test; do
+            echo "::group::$dir"
+            if ! (cd "$dir" && npm ci && npm run build-sbom); then
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
+
+      - name: Publish combined SBOM summary
+        if: always()
+        env:
+          SBOM_REPORT_PATH: ${{ runner.temp }}/sbom-reports.jsonl
+        run: |
+          python3 _tools/build_sbom.py --github-summary-from "$SBOM_REPORT_PATH" \
+            --components api db db_schema_migration export import_sponsor_data \
+              import_standards verifications frontend documentation_portal \
+              system_tests/ui-tests system_tests/neodash-test
+
+      - name: Push regenerated files to the PR branch
+        if: always()
+        uses: ./.github/actions/commit-generated-files
+        with:
+          paths: >-
+            api/sbom.md api/openapi.json api/consumer_api/openapi.json
+            api/extensions/openapi.json api/neomodel_schema.json
+            db/sbom.md db_schema_migration/sbom.md export/sbom.md
+            import_sponsor_data/sbom.md import_standards/sbom.md
+            verifications/sbom.md
+            frontend/sbom.md frontend/src
+            documentation_portal/package-lock.json documentation_portal/sbom.md
+            system_tests/ui-tests/sbom.md system_tests/neodash-test/sbom.md
+          client-id: ${{ secrets.GHE_APP_OSB_REPOS_WRITE_CLIENT_ID }}
+          private-key: ${{ secrets.GHE_APP_OSB_REPOS_WRITE_PRIVATE_KEY }}

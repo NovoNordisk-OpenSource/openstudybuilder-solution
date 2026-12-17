@@ -1,4 +1,4 @@
-@REQ_ID:1074257
+@REQ_ID:novo-osb-urs-study-intervention
 Feature: Studies - Define Study - Study Interventions - Study Compounds
 
     Background: User is logged in and study has been selected

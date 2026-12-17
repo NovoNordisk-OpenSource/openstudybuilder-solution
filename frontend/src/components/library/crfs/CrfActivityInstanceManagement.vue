@@ -70,9 +70,10 @@
           <template #[`item.name`]="{ item }">
             <div class="d-block">
               <span v-if="item.ct_terms && item.ct_terms.length > 0">
-                {{
-                  item.ct_terms.map((term) => term.submission_value).join(', ')
-                }}
+                <template v-for="(term, idx) in item.ct_terms" :key="idx">
+                  <template v-if="idx > 0">, </template>
+                  {{ term.submission_value }}<SdtmigVersionChip :term="term" />
+                </template>
               </span>
               <span
                 v-else-if="
@@ -100,7 +101,10 @@
           <template #[`item.name_submission_value`]="{ item }">
             <div class="d-block">
               <span v-if="item.ct_terms && item.ct_terms.length > 0">
-                {{ item.ct_terms.map((term) => term.name).join(', ') }}
+                <template v-for="(term, idx) in item.ct_terms" :key="idx">
+                  <template v-if="idx > 0">, </template>
+                  {{ term.name }}<SdtmigVersionChip :term="term" />
+                </template>
               </span>
               <span v-else>-</span>
             </div>
@@ -108,9 +112,10 @@
           <template #[`item.code_submission_value`]="{ item }">
             <div class="d-block">
               <span v-if="item.ct_terms && item.ct_terms.length > 0">
-                {{
-                  item.ct_terms.map((term) => term.submission_value).join(', ')
-                }}
+                <template v-for="(term, idx) in item.ct_terms" :key="idx">
+                  <template v-if="idx > 0">, </template>
+                  {{ term.submission_value }}<SdtmigVersionChip :term="term" />
+                </template>
               </span>
               <span v-else>-</span>
             </div>
@@ -339,6 +344,7 @@ import { useI18n } from 'vue-i18n'
 import { ref, inject, onMounted, watch, computed, nextTick } from 'vue'
 import activities from '@/api/activities'
 import { useShake } from '@/composables/shake'
+import SdtmigVersionChip from '@/components/library/SdtmigVersionChip.vue'
 
 const { t } = useI18n()
 const formRules = inject('formRules')

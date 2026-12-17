@@ -13,6 +13,8 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    TypeAdapter,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -94,6 +96,7 @@ from clinical_mdr_api.domains.study_selections.study_selection_branch_arm import
     StudySelectionBranchArmVO,
 )
 from clinical_mdr_api.domains.study_selections.study_selection_cohort import (
+    StudyCohortType,
     StudySelectionCohortVO,
 )
 from clinical_mdr_api.domains.study_selections.study_selection_compound import (
@@ -119,6 +122,7 @@ from clinical_mdr_api.domains.study_selections.study_selection_objective import 
 from clinical_mdr_api.domains.study_selections.study_soa_group_selection import (
     StudySoAGroupVO,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.models.biomedical_concepts.activity_instance_class import (
     CompactActivityInstanceClass,
 )
@@ -134,6 +138,7 @@ from clinical_mdr_api.models.controlled_terminologies.ct_term import (
 )
 from clinical_mdr_api.models.controlled_terminologies.ct_term_name import CTTermName
 from clinical_mdr_api.models.error import BatchErrorResponse
+from clinical_mdr_api.models.generic_models import SimpleNameModel
 from clinical_mdr_api.models.study_selections.duration import DurationJsonModel
 from clinical_mdr_api.models.study_selections.study_visit import SimpleStudyVisit
 from clinical_mdr_api.models.syntax_instances.activity_instruction import (
@@ -168,7 +173,6 @@ from clinical_mdr_api.models.utils import (
     PostInputModel,
     get_latest_on_datetime_str,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
 from clinical_mdr_api.utils import escape_literal_brackets
 from common.config import settings
 from common.exceptions import BusinessLogicException
@@ -2666,7 +2670,7 @@ class CompactActivityInstance(BaseModel):
     test_name_code: Annotated[
         str | None,
         Field(
-            description="Activity instance test name code",
+            description="Name of the CT term selected for the activity instance's test name item",
             json_schema_extra={"nullable": True},
         ),
     ] = None
@@ -4166,6 +4170,19 @@ class StudySelectionArmCreateInput(PostInputModel):
         ),
     ] = False
 
+    order: Annotated[
+        int | None,
+        Field(
+            description=(
+                "1-based position at which to insert the new study arm. Existing arms "
+                "at and after this position move down by one. If omitted, or greater "
+                "than the number of arms, the arm is appended at the end."
+            ),
+            gt=0,
+            lt=settings.max_int_neo4j,
+        ),
+    ] = None
+
 
 class StudySelectionArmInput(PatchInputModel):
     name: Annotated[str | None, Field(description="name for the study arm")] = None
@@ -4226,10 +4243,32 @@ class StudySelectionArmBatchUpdateInput(StudySelectionArmInput):
 
 class StudySelectionArmBatchInput(BatchInputModel):
     method: Annotated[str, METHOD_FIELD]
+    # Clients send existing arms back as whole response objects, so a PATCH row
+    # carries both `arm_uid` (update-only) and `order` (create-only). Letting
+    # pydantic pick a union member would be ambiguous, and on an invalid field it
+    # would fall through to the other member and hide the real error. So the
+    # payload is validated against the model implied by `method`; the union is
+    # kept for the OpenAPI schema and for unknown methods (rejected by the service).
     content: Annotated[
         StudySelectionArmBatchUpdateInput | StudySelectionArmCreateInput,
-        Field(),
+        Field(union_mode="left_to_right"),
     ]
+
+    @field_validator("content", mode="wrap")
+    @classmethod
+    def validate_content_by_method(cls, value, handler, info: ValidationInfo):
+        # Validate against the model implied by `method`, so a bad field is
+        # reported as such instead of falling through to the other union member.
+        adapter = _ARM_BATCH_CONTENT_ADAPTERS.get(info.data.get("method", ""))
+        return adapter.validate_python(value) if adapter else handler(value)
+
+
+# TypeAdapter rather than Model.model_validate, which the project's BaseModel
+# overrides to accept ORM objects only.
+_ARM_BATCH_CONTENT_ADAPTERS = {
+    "PATCH": TypeAdapter(StudySelectionArmBatchUpdateInput),
+    "POST": TypeAdapter(StudySelectionArmCreateInput),
+}
 
 
 class StudySelectionArmBatchOutput(BaseModel):
@@ -5138,6 +5177,46 @@ class StudySelectionCohortWithoutArmBranArmRoots(StudySelection):
         ),
     ]
 
+    cohort_type: Annotated[
+        StudyCohortType, Field(description="The type of the study Cohort.")
+    ] = StudyCohortType.GENERAL
+
+    design_population: Annotated[
+        SimpleNameModel | None,
+        Field(
+            description="The study design population linked to this study "
+            "Cohort (uid and name). Only a "
+            "Study Branching Design Population can be linked.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+    is_design_population_updated: Annotated[
+        bool,
+        Field(
+            description="True when the linked study design population is pinned to "
+            "an Activity Instance version that has since been superseded."
+        ),
+    ] = False
+
+    data_response_value_uid: Annotated[
+        str | None,
+        Field(
+            description="UID of the term selected as data response value. It is "
+            "one of the terms of the activity items of the activity instance "
+            "linked to the design population.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+    data_response_value_name: Annotated[
+        str | None,
+        Field(
+            description="Name of the term selected as data response value.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
     start_date: Annotated[
         datetime | None,
         Field(description=START_DATE_DESC, json_schema_extra={"nullable": True}),
@@ -5238,6 +5317,18 @@ class StudySelectionCohort(StudySelectionCohortWithoutArmBranArmRoots):
             short_name=selection.short_name,
             code=selection.code,
             description=selection.description,
+            cohort_type=selection.cohort_type,
+            design_population=(
+                SimpleNameModel(
+                    uid=selection.design_population_uid,
+                    name=selection.design_population_name,
+                )
+                if selection.design_population_uid
+                else None
+            ),
+            is_design_population_updated=selection.design_population_updated,
+            data_response_value_uid=selection.data_response_value_uid,
+            data_response_value_name=selection.data_response_value_name,
             order=order,
             number_of_subjects=selection.number_of_subjects,
             branch_arm_roots=branch_arm_roots,
@@ -5292,6 +5383,17 @@ class StudySelectionCohortHistory(StudySelectionCohortWithoutArmBranArmRoots):
             short_name=study_selection_history.cohort_short_name or "",
             code=study_selection_history.cohort_code,
             description=study_selection_history.cohort_description,
+            cohort_type=study_selection_history.cohort_type,
+            design_population=(
+                SimpleNameModel(
+                    uid=study_selection_history.design_population_uid,
+                    name=study_selection_history.design_population_name,
+                )
+                if study_selection_history.design_population_uid
+                else None
+            ),
+            data_response_value_uid=study_selection_history.data_response_value_uid,
+            data_response_value_name=study_selection_history.data_response_value_name,
             number_of_subjects=study_selection_history.cohort_number_of_subjects,
             branch_arm_roots_uids=branch_arm_roots_uids,
             arm_roots_uids=arm_roots_uids,
@@ -5319,6 +5421,10 @@ class StudySelectionCohortCreateInput(PostInputModel):
         str | None, Field(description="description for the study Cohort")
     ] = None
 
+    cohort_type: Annotated[
+        StudyCohortType, Field(description="The type of the study Cohort.")
+    ] = StudyCohortType.GENERAL
+
     number_of_subjects: Annotated[
         int | None, Field(description="number of subjects for the study Cohort")
     ] = None
@@ -5328,6 +5434,25 @@ class StudySelectionCohortCreateInput(PostInputModel):
     ] = None
 
     arm_uids: Annotated[list[str] | None, Field(description=ARM_UID_DESC)] = None
+
+    design_population_uid: Annotated[
+        str | None,
+        Field(
+            description="UID of the study design population to link to the study "
+            "Cohort. Only a Study Branching Design Population can be linked.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+    data_response_value_uid: Annotated[
+        str | None,
+        Field(
+            description="UID of the term to use as data response value. It must be "
+            "one of the terms of the activity items of the activity instance "
+            "linked to the design population, which requires a design population.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
 
 
 class StudySelectionCohortEditInput(PatchInputModel):
@@ -5341,6 +5466,10 @@ class StudySelectionCohortEditInput(PatchInputModel):
 
     description: Annotated[
         str | None, Field(description="description for the study Cohort")
+    ] = None
+
+    cohort_type: Annotated[
+        StudyCohortType | None, Field(description="The type of the study Cohort.")
     ] = None
 
     number_of_subjects: Annotated[
@@ -5357,6 +5486,25 @@ class StudySelectionCohortEditInput(PatchInputModel):
     ] = None
 
     arm_uids: Annotated[list[str] | None, Field(description=ARM_UID_DESC)] = None
+    design_population_uid: Annotated[
+        str | None,
+        Field(
+            description="UID of the study design population to link to the study "
+            "Cohort. Only a Study Branching Design Population can be linked. "
+            "Omit to keep the existing link, pass null to remove it.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    data_response_value_uid: Annotated[
+        str | None,
+        Field(
+            description="UID of the term to use as data response value. It must be "
+            "one of the terms of the activity items of the activity instance "
+            "linked to the design population. Omit to keep the existing value, "
+            "pass null to remove it.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
     cohort_uid: Annotated[str | None, Field(description="uid for the study Cohort")] = (
         None
     )

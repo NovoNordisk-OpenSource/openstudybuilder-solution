@@ -4,8 +4,7 @@ name: Import sponsor data — build validation
 # import_sponsor_data/ or this workflow file. Not triggered directly by
 # `pull_request:` — the coordinator handles path detection, so a direct
 # trigger here would just duplicate the work and burn runner minutes.
-# `workflow_dispatch:` stays so you can still fire it manually from the
-# Actions UI.
+# `workflow_dispatch:` stays so you can fire it manually from the Actions UI.
 #
 # The source pipeline had a `concurrency:` block to cancel superseded
 # runs; that now lives on the coordinator (pr-required-checks.yml), which
@@ -26,6 +25,8 @@ jobs:
         working-directory: import_sponsor_data
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
         with:
@@ -43,32 +44,6 @@ jobs:
             exit 1
           fi
 
-      # ---- SBOM check ------------------------------------------------------
-      - name: Generate SBOM
-        id: sbom
-        run: |
-          uv run poe build-sbom
-          if git diff --exit-code sbom.md; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish SBOM artifact
-        if: steps.sbom.outputs.changed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: import-sponsor-data-sbom
-          path: import_sponsor_data/sbom.md
-          if-no-files-found: warn
-
-      - name: Fail if SBOM changed
-        if: steps.sbom.outputs.changed == 'true'
-        run: |
-          echo "::error::SBOM (sbom.md) is out of date. Regenerate it locally and commit the changes."
-          git --no-pager diff sbom.md
-          exit 1
-
       - name: Black formatting check
         run: uv run poe black --check
 
@@ -77,3 +52,19 @@ jobs:
 
       - name: Ruff
         run: uv run poe lint
+
+      # The importer modules read API_BASE_URL at import time. The tests make
+      # no requests, so any value will do.
+      - name: Unit tests
+        env:
+          API_BASE_URL: http://localhost
+        run: uv run python -m unittest discover -s importers/tests -t .
+
+      # Two runs: together, the mirrored files would report every codelist twice.
+      - name: Check sponsor data CSV files
+        run: |
+          uv run python -m importers.csv_checks datafiles
+          uv run python -m importers.csv_checks e2e_datafiles
+
+      - name: Check that datafiles and e2e_datafiles have the same files and headers
+        run: uv run python -m test_datafiles_e2e_sync

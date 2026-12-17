@@ -206,7 +206,7 @@ class StudySelectionActivityGroupRepository(
                         av.name AS activity_group_name,
                         head([(all_sa)<-[STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_GROUP]-(:StudyActivity)-[:STUDY_ACTIVITY_HAS_STUDY_SOA_GROUP]->(study_soa_group:StudySoAGroup) 
                             | study_soa_group.uid]) as study_soa_group_uid,
-                        apoc.coll.toSet([(all_sa)<-[:STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_GROUP]-(:StudyActivity)-[:STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_SUBGROUP]->(study_activity_subgroup:StudyActivitySubGroup) 
+                        coll.distinct([(all_sa)<-[:STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_GROUP]-(:StudyActivity)-[:STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_SUBGROUP]->(study_activity_subgroup:StudyActivitySubGroup) 
                             | study_activity_subgroup.uid]) as study_activity_subgroup_uids,
                         sa.order AS order,
                         asa.date AS start_date,

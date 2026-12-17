@@ -2,6 +2,7 @@ import datetime
 
 from neomodel import db
 
+from clinical_mdr_api.domain_repositories._utils.transactions import ensure_transaction
 from clinical_mdr_api.domain_repositories.models.generic import Library
 from clinical_mdr_api.domain_repositories.models.standard_data_model import (
     SponsorModelSchemaRoot,
@@ -11,7 +12,7 @@ from clinical_mdr_api.domains.standard_data_models.sponsor_model_schema import (
     SponsorModelSchemaAR,
     SponsorModelSchemaVO,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
+from clinical_mdr_api.domains.user_info import UserInfoService
 from common.exceptions import BusinessLogicException
 
 
@@ -71,7 +72,24 @@ class SponsorModelSchemaRepository:
             )
         ]
 
-    @db.transaction
+    @staticmethod
+    def acquire_write_lock(library_name: str) -> None:
+        """
+        Take a write lock on the library's schema root for the rest of the current
+        transaction, so concurrent publishers of a schema version (and of the
+        sponsor models that follow it) queue up instead of both seeing "not yet
+        published". Must be called inside a transaction; a no-op when the library
+        has no schema root yet.
+        """
+        db.cypher_query(
+            """
+            MATCH (root:SponsorModelSchemaRoot {uid: $root_uid})
+            SET root.write_lock_taken_at = datetime()
+            """,
+            {"root_uid": SponsorModelSchemaRepository._root_uid(library_name)},
+        )
+
+    @ensure_transaction(db)
     def save(self, ar: SponsorModelSchemaAR) -> SponsorModelSchemaAR:
         """
         Create a new immutable schema version.

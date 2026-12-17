@@ -7,6 +7,8 @@ import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vuetify from 'vite-plugin-vuetify'
 
+import { sbomAssetsPlugin } from './scripts/sbomAssets.mjs'
+
 function readGitCommit() {
   const run = (cmd) =>
     execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] })
@@ -213,6 +215,7 @@ export default defineConfig(({ mode }) => {
       vuetify({ styles: { configFile: 'src/styles/settings.scss' } }),
       openApiSpecPlugin(openApiPath),
       devApiPortPlugin(process.env.API_PORT),
+      sbomAssetsPlugin(),
       {
         name: 'spa-fallback-for-dots',
         configureServer(server) {

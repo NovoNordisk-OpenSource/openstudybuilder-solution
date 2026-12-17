@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, StrictFloat
 
 from clinical_mdr_api.models.syntax_templates.template_parameter_term import (
     IndexedTemplateParameterTerm,
@@ -14,7 +14,7 @@ class TemplateParameterMultiSelectInput(InputModel):
         description="A list of indexed template parameter terms that are used at this position in the template.",
     )
     value: Annotated[
-        float | None,
+        StrictFloat | None,
         Field(
             description="A numeric value used at this position in the template.",
         ),

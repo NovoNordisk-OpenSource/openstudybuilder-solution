@@ -400,7 +400,7 @@ class PharmaceuticalProductRepository(ConceptGenericRepository):
                     | {lag_time:lag_time, ingr_lag_time_rel:ingr_lag_time_rel}] as ingredient_lag_times,
 
                 // Flat string aliases for wildcard filtering across linked entities
-                reduce(s='', x IN [
+                reduce(acc='', x IN [
                     (concept_value)-[:HAS_FORMULATION]->(:IngredientFormulation)-[:HAS_INGREDIENT]->
                         (pp_ingr:Ingredient)-[:HAS_SUBSTANCE]->(pp_as:ActiveSubstanceRoot)-[:LATEST]->
                         (pp_as_val:ActiveSubstanceValue)
@@ -419,47 +419,47 @@ class PharmaceuticalProductRepository(ConceptGenericRepository):
                             ]) + ')',
                             ''
                         )
-                ] | s + CASE WHEN s = '' THEN '' ELSE ', ' END + x) AS _search_derived_pp_name,
-                reduce(s='', x IN [
+                ] | s"{acc}{CASE WHEN acc = '' THEN '' ELSE ', ' END}{x}") AS _search_derived_pp_name,
+                reduce(acc='', x IN [
                     (concept_value)-[:HAS_DOSAGE_FORM]->(df_ctx2:CTTermContext)-[:HAS_SELECTED_TERM]->
                         (df2:CTTermRoot)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[:LATEST]->
                         (df2_val:CTTermNameValue)
                     | df2_val.name
-                ] | s + ' ' + coalesce(x, '')) AS _search_dosage_form_names,
-                reduce(s='', x IN [
+                ] | s"{acc} {coalesce(x, '')}") AS _search_dosage_form_names,
+                reduce(acc='', x IN [
                     (concept_value)-[:HAS_ROUTE_OF_ADMINISTRATION]->(roa_ctx2:CTTermContext)-[:HAS_SELECTED_TERM]->
                         (roa2:CTTermRoot)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[:LATEST]->
                         (roa2_val:CTTermNameValue)
                     | roa2_val.name
-                ] | s + ' ' + coalesce(x, '')) AS _search_route_of_admin_names,
-                reduce(s='', x IN [
+                ] | s"{acc} {coalesce(x, '')}") AS _search_route_of_admin_names,
+                reduce(acc='', x IN [
                     (concept_value)-[:HAS_FORMULATION]->(:IngredientFormulation)-[:HAS_INGREDIENT]->
                         (:Ingredient)-[:HAS_SUBSTANCE]->(as3:ActiveSubstanceRoot)-[:LATEST]->
                         (as3_val:ActiveSubstanceValue)
                     | as3_val.inn
-                ] | s + ' ' + coalesce(x, '')) AS _search_active_substance_inns,
-                reduce(s='', x IN [
+                ] | s"{acc} {coalesce(x, '')}") AS _search_active_substance_inns,
+                reduce(acc='', x IN [
                     (concept_value)-[:HAS_FORMULATION]->(:IngredientFormulation)-[:HAS_INGREDIENT]->
                         (:Ingredient)-[:HAS_SUBSTANCE]->(as4:ActiveSubstanceRoot)-[:LATEST]->
                         (as4_val:ActiveSubstanceValue)
                     | as4_val.short_number
-                ] | s + ' ' + coalesce(x, '')) AS _search_active_substance_short_numbers,
-                reduce(s='', x IN [
+                ] | s"{acc} {coalesce(x, '')}") AS _search_active_substance_short_numbers,
+                reduce(acc='', x IN [
                     (concept_value)-[:HAS_FORMULATION]->(:IngredientFormulation)-[:HAS_INGREDIENT]->
                         (:Ingredient)-[:HAS_SUBSTANCE]->(as4:ActiveSubstanceRoot)-[:LATEST]->
                         (as4_val:ActiveSubstanceValue)
                     | as4_val.long_number
-                ] | s + ' ' + coalesce(x, '')) AS _search_active_substance_long_numbers,
-                reduce(s='', x IN [
+                ] | s"{acc} {coalesce(x, '')}") AS _search_active_substance_long_numbers,
+                reduce(acc='', x IN [
                     (concept_value)-[:HAS_FORMULATION]->(:IngredientFormulation)-[:HAS_INGREDIENT]->
                         (:Ingredient)-[:HAS_SUBSTANCE]->(as5:ActiveSubstanceRoot)-[:LATEST]->
                         (as5_val:ActiveSubstanceValue)
                     | as5_val.analyte_number
-                ] | s + ' ' + coalesce(x, '')) AS _search_active_substance_analyte_numbers,
-                reduce(s='', x IN [
+                ] | s"{acc} {coalesce(x, '')}") AS _search_active_substance_analyte_numbers,
+                reduce(acc='', x IN [
                     (concept_value)-[:HAS_FORMULATION]->(:IngredientFormulation)-[:HAS_INGREDIENT]->
                         (:Ingredient)-[:HAS_SUBSTANCE]->(as6:ActiveSubstanceRoot)-[:LATEST]->
                         (as6_val:ActiveSubstanceValue)
                     | as6_val.external_id
-                ] | s + ' ' + coalesce(x, '')) AS _search_active_substance_external_ids
+                ] | s"{acc} {coalesce(x, '')}") AS _search_active_substance_external_ids
                 """

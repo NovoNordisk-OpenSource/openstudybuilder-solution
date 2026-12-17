@@ -48,14 +48,15 @@ class ReviewPass(StrEnum):
     A finding's kind is fixed at the moment it exists, so this is really a property of
     `InconsistencyType` rather than of any one finding — every `SPONSOR_NAME` is
     `ANALYSIS`, every `SPONSOR_NAME_DIVERGED` is `SPONSOR_IMPACT`, with no exceptions.
-    `ANALYSIS` types must be settled, and the release re-analysed, before
-    `POST /effective-dates/{date}/sponsor-impact` can run at all — see
-    `guard_assessable` and "What it compares" in the README.
+    A concept with an `ANALYSIS` finding open, or decided but not yet applied by a
+    re-analysis, is left out of `POST /effective-dates/{date}/sponsor-impact` rather than
+    holding it up — see `AssessmentScope` and "Partial assessment" in the README.
     """
 
     ANALYSIS = "ANALYSIS"
-    """Raised by `POST /effective-dates/{date}/analysis`. Must be settled — and the
-    release re-analysed — before sponsor impact can be assessed."""
+    """Raised by `POST /effective-dates/{date}/analysis`. While open, or decided but not
+    yet re-analysed, the concept it is about is left out of the sponsor impact
+    assessment."""
 
     SPONSOR_IMPACT = "SPONSOR_IMPACT"
     """Raised by `POST /effective-dates/{date}/sponsor-impact`, which only runs once
@@ -481,9 +482,10 @@ class Inconsistency(BaseModel):
             "means checked and free, above zero means it cannot be retired or taken "
             "out of the codelist until that usage is migrated through the main API. On "
             "CDISC_TERM_SUBMISSION_VALUE_CHANGED and CDISC_TERM_REMOVED_FROM_CODELIST "
-            "it counts references to the CDISC term (`related_concept_id`) through the "
-            "codelist the change is in, and is always above zero — those kinds are "
-            "raised only when the term is actually referred to"
+            "it is the `total` of the term's downstream usage (`related_concept_id`): "
+            "everything in studies and the library that refers to the term, however it "
+            "is reached. Those kinds are raised only when something refers to the term "
+            "through the codelist the change is in, so it is always above zero"
         ),
     ] = None
     status: InconsistencyStatus
@@ -528,7 +530,13 @@ class ResolutionInput(BaseModel):
     )
     steps: Annotated[list[RewriteStep], Field(description="Required by REWRITE")] = []
     title_case: StrictBool = False
-    note: str | None = None
+    note: Annotated[
+        str | None,
+        Field(
+            description="Why the item was settled this way. Required with "
+            "`save_as_rule`, where it becomes the description of the rule"
+        ),
+    ] = None
     save_as_rule: Annotated[
         StrictBool,
         Field(
@@ -609,9 +617,103 @@ class ResolutionRule(BaseModel):
     ] = 100
     catalogue: str | None = None
     enabled: bool = True
-    author_id: str
+    author_id: Annotated[str, Field(description="Who created the rule")]
     created_at: datetime
+    updated_by: Annotated[
+        str | None,
+        Field(description="Who last changed the rule; null if it never was"),
+    ] = None
+    updated_at: datetime | None = None
     note: str | None = None
+
+
+class RuleField(StrEnum):
+    """A part of a rule that can be changed after it is made — what `PATCH` accepts and
+    what a rule's `editable_fields` lists. Which of them make sense depends on the
+    rule's strategy; what it matches on is not among them, as that composes its uid."""
+
+    VALUE = "value"
+    PATTERN = "pattern"
+    STEPS = "steps"
+    WHEN = "when"
+    TITLE_CASE = "title_case"
+    CATALOGUE = "catalogue"
+    PRIORITY = "priority"
+    NOTE = "note"
+    ENABLED = "enabled"
+
+
+class RuleState(StrEnum):
+    """What a list of rules can be narrowed to."""
+
+    ENABLED = "ENABLED"
+    DISABLED = "DISABLED"
+    NEVER_APPLIED = "NEVER_APPLIED"
+    """No finding in any release was ever settled by it."""
+
+
+class RuleFacet(BaseModel):
+    """One value a list of rules can be filtered on, with how many rules carry it."""
+
+    value: str
+    label: str
+    count: int
+
+
+class ResolutionRuleSummary(ResolutionRule):
+    """A rule as a list shows it: what is stored, and what that means in words."""
+
+    type_label: Annotated[
+        str | None,
+        Field(
+            description="The kind of finding it settles; null for a rule of any kind"
+        ),
+    ] = None
+    strategy_label: str
+    scope_label: str
+    applies_to: Annotated[
+        str,
+        Field(
+            description="Which findings it settles, in words: the kind, the concept, "
+            "codelist or release it is limited to, with names where they are known"
+        ),
+    ]
+    condition: Annotated[
+        str | None,
+        Field(
+            description="What the value has to look like for it to apply, if anything"
+        ),
+    ] = None
+    action: Annotated[str, Field(description="What it does, in a few words")]
+    action_details: Annotated[
+        list[str],
+        Field(
+            description="The parameters of that, one line each: the value, the "
+            "pattern, each rewrite step"
+        ),
+    ] = []
+    applied_count: Annotated[
+        int,
+        Field(description="Findings it has settled, across every release"),
+    ] = 0
+    last_applied_at: datetime | None = None
+    editable_fields: Annotated[
+        list[RuleField],
+        Field(description="What can be changed on this rule, given its strategy"),
+    ] = []
+
+
+class ResolutionRuleOverview(BaseModel):
+    """Rules for a list view: the page asked for, and what there is to filter on."""
+
+    items: list[ResolutionRuleSummary]
+    total: Annotated[int, Field(description="Rules matching the filters")]
+    all_total: Annotated[int, Field(description="Rules there are, filtered or not")]
+    types: Annotated[
+        list[RuleFacet], Field(description="Kinds of finding rules settle, with counts")
+    ] = []
+    strategies: list[RuleFacet] = []
+    scopes: list[RuleFacet] = []
 
 
 class ResolutionRuleInput(BaseModel):

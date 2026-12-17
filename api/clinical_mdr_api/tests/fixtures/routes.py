@@ -21,6 +21,8 @@ PARAMETER_DEFAULTS = defaultdict(
     version="0.98765432107",
     field_name="uid",
     repeating="false",
+    # /notifications/{serial_number:int} only routes digits.
+    serial_number="98765432108",
 )
 
 
@@ -33,7 +35,8 @@ def main_app_all_route_paths(main_app) -> tuple[tuple[str, tuple[str, ...]], ...
     # _IncludedRouter entries in app.routes) and gives each route its full path.
     for route in iter_route_contexts(main_app.routes):
         if isinstance(route.original_route, starlette.routing.Route):
-            path = route.path.format_map(PARAMETER_DEFAULTS)
+            # path_format drops convertors such as {serial_number:int}.
+            path = route.path_format.format_map(PARAMETER_DEFAULTS)
             paths.append((path, tuple(route.methods or [])))
 
     return tuple(paths)

@@ -6,6 +6,7 @@ export function seedDemoAuth() {
       roles: [
         'Library.Read',
         'Library.Write',
+        'Library.Import',
         'Study.Read',
         'Study.Write',
         'Admin.Read',

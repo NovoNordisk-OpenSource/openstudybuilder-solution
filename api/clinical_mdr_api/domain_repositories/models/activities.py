@@ -26,10 +26,14 @@ from clinical_mdr_api.domain_repositories.models.generic import (
     ClinicalMdrRel,
     VersionRelationship,
 )
+from clinical_mdr_api.domain_repositories.models.standard_data_model import (
+    DataModelCatalogue,
+)
 from common.neomodel import (
     ArrayProperty,
     BooleanProperty,
     FloatProperty,
+    IntegerProperty,
     StringProperty,
 )
 
@@ -173,6 +177,11 @@ class ActivityRoot(ConceptRoot):
     )
 
 
+class ActivityItemCTTermRel(ClinicalMdrRel):
+    from_sdtmig_version = StringProperty()
+    to_sdtmig_version = StringProperty()
+
+
 class ActivityItem(ClinicalMdrNode):
     is_adam_param_specific = BooleanProperty(False)
     is_activity_instance_id_specific = BooleanProperty()
@@ -186,7 +195,10 @@ class ActivityItem(ClinicalMdrNode):
         CTCodelistRoot, "HAS_CODELIST", model=ClinicalMdrRel, cardinality=ZeroOrMore
     )
     has_ct_term = RelationshipTo(
-        CTTermContext, "HAS_CT_TERM", model=ClinicalMdrRel, cardinality=ZeroOrMore
+        CTTermContext,
+        "HAS_CT_TERM",
+        model=ActivityItemCTTermRel,
+        cardinality=ZeroOrMore,
     )
     has_unit_definition = RelationshipTo(
         UnitDefinitionRoot,
@@ -207,11 +219,29 @@ class ActivityInstanceValue(ConceptValue):
     is_legacy_usage = BooleanProperty()
     is_derived = BooleanProperty(default=False)
     legacy_description = StringProperty()
+    default_number_of_decimals = IntegerProperty()
+    adam_param = StringProperty()
+    adam_conv_unit_param_code = StringProperty()
+    adam_conv_unit_param = StringProperty()
+    conv_unit_topic_code = StringProperty()
+    derivation_specification = StringProperty()
 
     activity_instance_class = RelationshipTo(
         ActivityInstanceClassRoot,
         "ACTIVITY_INSTANCE_CLASS",
         cardinality=One,
+        model=ClinicalMdrRel,
+    )
+    derivation_in_data_model = RelationshipTo(
+        DataModelCatalogue,
+        "DERIVATION_IN_DATA_MODEL",
+        cardinality=ZeroOrOne,
+        model=ClinicalMdrRel,
+    )
+    derived_from = RelationshipTo(
+        "ActivityInstanceRoot",
+        "DERIVED_FROM",
+        cardinality=ZeroOrMore,
         model=ClinicalMdrRel,
     )
     contains_activity_item = RelationshipTo(

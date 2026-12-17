@@ -24,6 +24,11 @@ from clinical_mdr_api.models.concepts.activities.activity_sub_group import (
     ActivitySubGroupOverview,
     ActivitySubGroupVersion,
 )
+from clinical_mdr_api.models.table_schema import (
+    SearchMode,
+    TableSchema,
+    build_table_schema,
+)
 from clinical_mdr_api.models.utils import CustomPage, GenericFilteringReturn
 from clinical_mdr_api.services._utils import ensure_transaction
 from clinical_mdr_api.services.concepts.activities.activity_service import (
@@ -44,6 +49,12 @@ class ActivitySubGroupService(
     aggregate_class = ActivitySubGroupAR
     repository_interface = ActivitySubGroupRepository
     version_class = ActivitySubGroupVersion
+
+    @staticmethod
+    def get_table_schema() -> TableSchema:
+        return build_table_schema(
+            ActivitySubGroup, search_modes=(SearchMode.CONTAINS, SearchMode.WORD)
+        )
 
     def _transform_aggregate_root_to_pydantic_model(
         self,

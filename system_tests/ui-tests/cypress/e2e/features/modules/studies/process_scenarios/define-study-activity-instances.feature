@@ -1,4 +1,4 @@
-@REQ_ID:1074260
+@REQ_ID:novo-osb-urs-study-data-specification
 Feature: Studies - Define Study - Study Activity Instances - E2E verification
 
     Background: User is logged in and study has been selected

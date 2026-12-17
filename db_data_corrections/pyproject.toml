@@ -1,0 +1,49 @@
+[project]
+name = "db-data-corrections"
+version = "0.1.0"
+description = "Public, reusable OSB data corrections built on db_change_framework."
+requires-python = ">=3.14"
+dependencies = [
+    "db-change-framework",
+]
+
+[tool.uv.sources]
+# The change-capture engine + authoring API, installed editable from the
+# sibling folder in this repo so this package consumes it like a real
+# dependency (no sys.path shim).
+db-change-framework = { path = "../db_change_framework", editable = true }
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "pytest~=9.1.1",
+    "ruff~=0.16.10",
+    "isort~=9.0.2",
+    "black~=26.10.0",
+    "poethepoet>=0.30",
+]
+
+[tool.ruff]
+line-length = 150
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["PL"]
+
+[tool.isort]
+profile = "black"
+
+[tool.poe]
+# db_change_framework reads DATABASE_URL / DATABASE_NAME at import time.
+envfile = ".env"
+
+[tool.poe.tasks]
+wipe_single_study = "python -m db_data_corrections.correction_wipe_study"
+lint = "ruff check db_data_corrections"
+black = "python -m black db_data_corrections"
+isort = "python -m isort db_data_corrections"
+
+[tool.poe.tasks.format]
+sequence = ["black", "isort"]

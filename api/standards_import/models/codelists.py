@@ -53,6 +53,20 @@ class CodelistScope(StrEnum):
     """Every codelist in the release, changed or not."""
 
 
+class TermMembershipFilter(StrEnum):
+    """Which of a codelist's term changes `GET .../codelists` narrows to — the three
+    counts its review row reports."""
+
+    ADDED = "ADDED"
+    """Terms this release adds to the codelist."""
+
+    CHANGED = "CHANGED"
+    """Terms of the codelist whose own attributes this release changes."""
+
+    REMOVED = "REMOVED"
+    """Terms this release takes out of the codelist."""
+
+
 class TermScope(StrEnum):
     """Which terms a codelist's detail view returns."""
 
@@ -76,6 +90,10 @@ class ReviewStatus(StrEnum):
     REVIEWED_STALE = "REVIEWED_STALE"
     """Marked reviewed, but a later analysis reopened a finding on it. Who reviewed it
     and when is kept; the flag itself needs re-confirming."""
+
+    NOTHING_TO_REVIEW = "NOTHING_TO_REVIEW"
+    """Out of scope: neither the codelist, its terms nor its memberships change, and it
+    carries no finding. It cannot be marked, and does not count towards progress."""
 
 
 class CodelistReview(BaseModel):
@@ -139,6 +157,21 @@ class CodelistSummary(BaseModel):
     name: str | None = None
     submission_value: str | None = None
     change_status: ChangeStatus
+    impacted: Annotated[
+        list[str],
+        Field(
+            description="The attributes of the codelist itself this release changes, "
+            "by field name. Empty for a NEW codelist, which brings all of them, and "
+            "for an UNCHANGED one"
+        ),
+    ] = []
+    has_changelog: Annotated[
+        bool,
+        Field(
+            description="Whether CDISC's changelog has an entry about this codelist "
+            "itself, as opposed to one of its terms"
+        ),
+    ] = False
     term_changes: Annotated[
         ChangeCounts, Field(description="This codelist's own terms, not the release's")
     ]
@@ -146,7 +179,18 @@ class CodelistSummary(BaseModel):
         MembershipChanges,
         Field(description="Terms joining or leaving this codelist specifically"),
     ]
-    findings: FindingStatusCounts
+    findings: Annotated[
+        FindingStatusCounts,
+        Field(description="Every finding on the codelist and on its terms, together"),
+    ]
+    codelist_findings: Annotated[
+        FindingStatusCounts,
+        Field(description="The part of `findings` that is about the codelist itself"),
+    ] = FindingStatusCounts()
+    term_findings: Annotated[
+        FindingStatusCounts,
+        Field(description="The part of `findings` that is about its terms"),
+    ] = FindingStatusCounts()
     review: CodelistReview
 
 
@@ -162,6 +206,25 @@ class CodelistPage(BaseModel):
         int,
         Field(description="0 means every matching codelist was returned on one page"),
     ]
+
+
+class SponsorTerm(BaseModel):
+    """A term the sponsor defined themselves that sits in a codelist in MDR."""
+
+    concept_id: str
+    name: str | None = None
+    submission_value: Annotated[
+        str | None, Field(description="The term's submission value in this codelist")
+    ] = None
+    definition: str | None = None
+    last_changed_by: Annotated[
+        str | None,
+        Field(
+            description="Who last changed the term, name or attributes: the user's name "
+            "where known"
+        ),
+    ] = None
+    last_changed_at: datetime | None = None
 
 
 class CodelistTermSummary(BaseModel):
@@ -199,6 +262,13 @@ class CodelistDetail(BaseModel):
     name: str | None = None
     submission_value: str | None = None
     change_status: ChangeStatus
+    catalogues: Annotated[
+        list[str],
+        Field(
+            description="The catalogues of this release that ship the codelist, for "
+            "example `['SDTM CT']`. A concept's history is that of one of them"
+        ),
+    ] = []
     changes: Annotated[
         list[AttributeChange],
         Field(
@@ -232,6 +302,13 @@ class CodelistDetail(BaseModel):
     term_count: Annotated[
         int, Field(description="Terms currently in the codelist, whether listed or not")
     ]
+    sponsor_terms: Annotated[
+        list[SponsorTerm],
+        Field(
+            description="The terms the sponsor defined themselves that MDR holds in this "
+            "codelist today, whatever this release does. Retired terms are left out"
+        ),
+    ] = []
     review: CodelistReview
 
 
@@ -302,6 +379,26 @@ class TermSummary(BaseModel):
             "Nothing for `membership` or `submission_value`, which are per codelist"
         ),
     ] = []
+    has_changelog: Annotated[
+        bool,
+        Field(description="Whether CDISC's changelog has an entry about this term"),
+    ] = False
+    submission_values: Annotated[
+        list[str],
+        Field(
+            description="The term's submission value in each codelist of this release "
+            "holding it, and in each it leaves. It has one per codelist, which is what "
+            "a reviewer knows it by, so `search` matches them"
+        ),
+    ] = []
+    memberships: Annotated[
+        MembershipChanges,
+        Field(
+            description="Codelists this release adds the term to or removes it from. "
+            "Those it stays in are `codelist_count` less `added`. A membership whose "
+            "submission value merely changes is neither"
+        ),
+    ] = MembershipChanges()
     codelist_count: Annotated[
         int,
         Field(
@@ -319,25 +416,188 @@ class TermSummary(BaseModel):
     ]
 
 
-class TermUsage(BaseModel):
-    """One kind of thing in the MDR database that refers to a term, and how many."""
+class UsageSeverity(StrEnum):
+    """How urgently a group of downstream references needs somebody's attention.
 
-    through: Annotated[
-        str,
+    Listed from most to least severe, which is also the order they are served in.
+    """
+
+    LIVE_STUDY = "LIVE_STUDY"
+    """A study still being worked on that this release reaches: it has no sponsor CT
+    package for the catalogue, so it reads the current terminology."""
+
+    LIVE_STUDY_OLDER_CT_PACKAGE = "LIVE_STUDY_OLDER_CT_PACKAGE"
+    """A study still being worked on, but pinned to a sponsor CT package, which is older
+    than the release by definition: it is not reached until it moves to a newer one."""
+
+    FROZEN_STUDY = "FROZEN_STUDY"
+    """Only locked or released versions of a study refer to the term. Nobody can edit
+    them, so these are the references that cannot be migrated."""
+
+
+class CTPackageImpact(StrEnum):
+    """Whether this release reaches a study, given its sponsor CT package."""
+
+    NO_SPONSOR_PACKAGE = "NO_SPONSOR_PACKAGE"
+    """The study has no sponsor CT package for the catalogue: it reads the current
+    terminology, so the release reaches it as soon as it is imported."""
+
+    SPONSOR_PACKAGE = "SPONSOR_PACKAGE"
+    """The study is pinned to a sponsor CT package. Such a package is always older than
+    the release being imported, so the study keeps seeing what it saw until it moves to a
+    newer one. Which sponsor term and codelist versions the package holds is not looked
+    at here."""
+
+
+class UsageCTPackage(BaseModel):
+    """The sponsor CT package a study is pinned to, for the catalogue the change is in."""
+
+    uid: str
+    name: str
+    cdisc_package: Annotated[
+        str | None,
         Field(
-            description="How the reference reaches the term: `selected in context` "
-            "(through a `CTTermContext` - activity items, unit definitions, ODM items, "
-            "study selections, template categories) or "
-            "`used by name` (a syntax instance built on the term's name)"
+            description="The name of the CDISC CT package the sponsor package extends"
+        ),
+    ] = None
+    catalogue: str | None = None
+
+
+class StudyVersionRef(BaseModel):
+    """One version of a study, as a status and the version number a lock or release has."""
+
+    status: Annotated[
+        str, Field(description="The study status: `DRAFT`, `RELEASED` or `LOCKED`")
+    ]
+    version: str | None = None
+
+
+class UsageItem(BaseModel):
+    """One thing downstream that refers to a term, described for the person who has to
+    decide what to do about it - not for somebody debugging the graph."""
+
+    kind: Annotated[
+        str, Field(description="What sort of thing it is, e.g. `Study objective`")
+    ]
+    uid: Annotated[
+        str | None,
+        Field(
+            description="The thing's own identifier where it has one: a library "
+            "object's uid, or the selection's uid within its study"
+        ),
+    ] = None
+    name: Annotated[
+        str | None,
+        Field(
+            description="What a person would call it. For a study selection that is "
+            "usually the library object it selects, e.g. the objective's text"
+        ),
+    ] = None
+    used_as: Annotated[
+        str | None,
+        Field(
+            description="The role the term plays there, e.g. `Dose frequency` - what "
+            "the relationship says, put into words"
+        ),
+    ] = None
+    context: Annotated[
+        list[str],
+        Field(
+            description="What it belongs to, where its name alone would not place it: "
+            "a dosing is meaningless without the compound it doses, e.g. "
+            "`Study compound: Metformin`"
+        ),
+    ] = []
+    codelist_ids: Annotated[
+        list[str],
+        Field(
+            description="The codelists the term was picked through. Empty where the "
+            "reference does not record one, which is counted as affected: calling it "
+            "harmless would be a guess"
+        ),
+    ] = []
+    status: Annotated[
+        str | None, Field(description="Library objects: the status of the live version")
+    ] = None
+    version: Annotated[
+        str | None, Field(description="Library objects: the live version")
+    ] = None
+    study_versions: Annotated[
+        list[StudyVersionRef],
+        Field(
+            description="Study selections: which versions of the study hold it. A "
+            "selection shared by the working version and a lock appears under both"
+        ),
+    ] = []
+    last_changed_by: Annotated[
+        str | None,
+        Field(description="Who last changed it: the user's name where known"),
+    ] = None
+    last_changed_at: datetime | None = None
+    references: Annotated[
+        int,
+        Field(
+            description="How many references there are from this one thing - an "
+            "activity instance can carry the term on several items"
+        ),
+    ] = 1
+
+
+class StudyUsage(BaseModel):
+    """Everything in one study that refers to a term, with how much it matters."""
+
+    study_uid: str
+    study_id: Annotated[
+        str | None,
+        Field(description="The study's id as people read it, e.g. `ABC-123`"),
+    ] = None
+    acronym: str | None = None
+    status: Annotated[
+        str | None,
+        Field(description="The study's own status: `DRAFT` or `LOCKED`"),
+    ] = None
+    live: Annotated[
+        bool,
+        Field(
+            description="Whether the working (draft) version of the study refers to "
+            "the term, as opposed to only locked or released versions"
         ),
     ]
-    relationship: Annotated[
-        str, Field(description="The relationship the referring node holds")
-    ]
-    consumer_labels: Annotated[
-        list[str], Field(description="Labels of the referring nodes")
-    ]
-    count: int
+    severity: UsageSeverity
+    ct_impact: CTPackageImpact
+    ct_package: Annotated[
+        UsageCTPackage | None,
+        Field(
+            description="The CT package the study is pinned to for the catalogue the "
+            "change is in. Null when it has none"
+        ),
+    ] = None
+    reference_count: int
+    items: list[UsageItem]
+    items_not_shown: Annotated[
+        int, Field(description="How many more there are than `items` lists")
+    ] = 0
+
+
+class DownstreamUsage(BaseModel):
+    """What in the MDR database refers to a term today, grouped for a decision.
+
+    Studies come first and most severe first; the library is last. A library object that
+    a study selects - an activity instance chosen through a study activity instance -
+    is listed in both places, because the two are different decisions.
+    """
+
+    total: Annotated[
+        int, Field(description="References across every study and the library")
+    ] = 0
+    studies: list[StudyUsage] = []
+    library: list[UsageItem] = []
+    library_count: Annotated[
+        int, Field(description="References from the library, listed or not")
+    ] = 0
+    library_not_shown: Annotated[
+        int, Field(description="How many more there are than `library` lists")
+    ] = 0
 
 
 class TermCodelistMembership(BaseModel):
@@ -367,6 +627,14 @@ class TermCodelistMembership(BaseModel):
         MembershipChange | None,
         Field(description="Set when this release opens or closes this membership"),
     ] = None
+    previously_removed_on: Annotated[
+        date | None,
+        Field(
+            description="Set on an `ADDED` membership of a term MDR already holds, when "
+            "an earlier release took it out of this codelist: the day it did. A term is "
+            "never deleted, so this release is putting it back"
+        ),
+    ] = None
     findings: Annotated[
         list[Inconsistency],
         Field(
@@ -395,6 +663,13 @@ class TermDetail(BaseModel):
             "longer ships at all: it is shown only because its memberships close"
         ),
     ] = None
+    catalogues: Annotated[
+        list[str],
+        Field(
+            description="The catalogues of this release that ship a codelist holding "
+            "the term. A concept's history is that of one of them"
+        ),
+    ] = []
     changes: Annotated[
         list[AttributeChange],
         Field(
@@ -421,14 +696,15 @@ class TermDetail(BaseModel):
         ),
     ] = []
     usage: Annotated[
-        list[TermUsage],
+        DownstreamUsage,
         Field(
             description="What in the MDR database refers to the term today, read at "
-            "request time, by kind - the same check the sponsor impact assessment "
-            "counts for `usage_count`. Empty for a term MDR does not hold yet, or one "
-            "nothing refers to"
+            "request time and grouped by where it is: each study, most severe first, "
+            "then the library. The same check the sponsor impact assessment counts for "
+            "`usage_count`, shown in full. Empty for a term MDR does not hold yet, or "
+            "one nothing refers to"
         ),
-    ] = []
+    ] = DownstreamUsage()
     changelog: Annotated[
         list[ChangelogEntry],
         Field(
@@ -469,6 +745,14 @@ class ReleaseInconsistencyStats(BaseModel):
         datetime | None,
         Field(description="Null if sponsor impact has never been assessed"),
     ] = None
+    pending_decisions: Annotated[
+        int,
+        Field(
+            description="Decisions about CDISC conflicts made since the last analysis. "
+            "They are not in the staged values until the release is analysed again, "
+            "and block the import until then."
+        ),
+    ] = 0
 
 
 class ReleaseReviewStats(BaseModel):
@@ -487,6 +771,14 @@ class ReleaseReviewStats(BaseModel):
     not_reviewed: int = 0
 
 
+class CatalogueReviewStats(ReleaseReviewStats):
+    """The walkthrough's progress over the codelists one catalogue ships."""
+
+    catalogue: Annotated[
+        str, Field(description="Catalogue name, for example `SDTM CT`")
+    ]
+
+
 class ReleaseDashboard(BaseModel):
     """Overview of one release: what changed, what's outstanding, review progress."""
 
@@ -502,3 +794,10 @@ class ReleaseDashboard(BaseModel):
     memberships: MembershipChanges
     inconsistencies: ReleaseInconsistencyStats
     review: ReleaseReviewStats
+    catalogue_review: Annotated[
+        list[CatalogueReviewStats],
+        Field(
+            description="`review` per catalogue. A codelist several catalogues ship "
+            "counts under each, so these do not add up to `review`."
+        ),
+    ] = []

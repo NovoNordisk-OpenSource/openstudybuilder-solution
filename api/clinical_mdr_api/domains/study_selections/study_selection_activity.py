@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from clinical_mdr_api.domains.study_selections import study_selection_base
-from clinical_mdr_api.services.user_info import UserInfoService
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.utils import normalize_string
 from common.exceptions import AlreadyExistsException, BusinessLogicException
 

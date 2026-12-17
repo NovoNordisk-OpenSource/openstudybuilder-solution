@@ -1,8 +1,12 @@
+# syntax=docker/dockerfile:1
 ARG NGINX_IMAGE=nginx:alpine
 ARG NODE_IMAGE=node:lts-alpine
 
+FROM scratch AS sbom-assets
+COPY --from=sbom_sources --parents */sbom.md */*/sbom.md /sbom-sources/
+
 ## Build stage
-FROM $NODE_IMAGE as build-stage
+FROM $NODE_IMAGE AS build-stage
 
 WORKDIR /app
 
@@ -12,7 +16,9 @@ RUN npm ci
 
 ## Build the app
 COPY ./ .
-RUN npm run build
+RUN --mount=type=bind,from=sbom-assets,source=/sbom-sources,target=/sbom-sources \
+    SBOM_SOURCE_ROOT=/sbom-sources npm run build \
+    && SBOM_SOURCE_ROOT=/sbom-sources npm run check:sbom-assets
 
 ## Select which nginx config template to ship as the default one.
 ##   gateway (default) - an upstream gateway does the path-based routing,
@@ -31,11 +37,11 @@ RUN test -r "/app/config/nginx/$NGINX_CONF.conf.template" \
 RUN test ! -r /app/config/nginx/default.conf || rm -f /app/config/nginx/default.conf.template*
 
 ## Production stage
-FROM $NGINX_IMAGE as prod-stage
+FROM $NGINX_IMAGE AS prod-stage
 
-## Upgrade the CA bundle at build time instead of trusting the base image to be current (CVE-2026-111943).
-## Name both packages: ca-certificates alone rewrites the bundle file but leaves ca-certificates-bundle at the old version.
-RUN apk upgrade --no-cache ca-certificates ca-certificates-bundle
+## Upgrade all Alpine packages at build time instead of waiting for the base image to be rebuilt
+## (e.g. CVE-2026-111943 in the CA bundle, libxml2 2.13.9-r3). nginx itself is not affected: its repo isn't configured in the image.
+RUN apk upgrade --no-cache
 
 COPY --from=build-stage /app/dist /usr/share/nginx/html
 COPY --from=build-stage /app/sbom.md /usr/share/nginx/html

@@ -4,9 +4,12 @@ This is the path that only ever ran by hand before. Everything here goes through
 service layer, so the repositories' Cypher is what is actually under test.
 """
 
+from datetime import date
+
 from neomodel import db as neomodel_db
 
 from standards_import.models.packages import EffectiveDateStatus
+from standards_import.services import staging_service
 from standards_import.tests.integration.packages import codelist, package, term
 
 DATE = "2025-09-26"
@@ -93,6 +96,18 @@ def test_only_the_membership_disagreement_is_left_for_a_person(release):
     open_items = release.findings(DATE, status="OPEN")
     assert summary.open_inconsistency_count == 1
     assert [item.type.value for item in open_items] == ["INCONSISTENT_TERM_SETS"]
+
+
+def test_a_finding_both_catalogues_raised_counts_on_each_of_them(release):
+    release.upload(SDTM, SEND)
+    release.analyse(DATE)
+
+    summary = staging_service.get_effective_date(date.fromisoformat(DATE))
+
+    assert [
+        (counts.catalogue, counts.open, counts.informational)
+        for counts in summary.catalogue_findings
+    ] == [("SDTM CT", 1, 0), ("SEND CT", 1, 0)]
 
 
 def test_settling_it_and_re_analysing_unblocks_the_release(release):

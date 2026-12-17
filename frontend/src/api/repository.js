@@ -71,14 +71,16 @@ const requestInterceptors = {
       }
     }
 
-    // Check if we need to serialize filters
-    if (
-      config.method === 'get' &&
-      config.params &&
-      config.params.filters &&
-      typeof config.params.filters !== 'string'
-    ) {
-      config.params.filters = JSON.stringify(config.params.filters)
+    // The API reads filters and sort_by as JSON strings. Left as objects,
+    // axios would send filters[name]=... / sort_by[name]=true, which the API
+    // ignores.
+    if (config.method === 'get' && config.params) {
+      for (const key of ['filters', 'sort_by']) {
+        const value = config.params[key]
+        if (value && typeof value !== 'string') {
+          config.params[key] = JSON.stringify(value)
+        }
+      }
     }
 
     return config

@@ -69,7 +69,7 @@ watch(
   }
 )
 
-terms.getTermsByCodelist('criteriaTypes', { unSorted: true }).then((resp) => {
+terms.getTermsByCodelist('criteriaTypes').then((resp) => {
   criteriaTypes.value = resp.data.items
   criteriaTypes.value.forEach((type) => {
     type.sponsor_preferred_name = type.sponsor_preferred_name.replace(

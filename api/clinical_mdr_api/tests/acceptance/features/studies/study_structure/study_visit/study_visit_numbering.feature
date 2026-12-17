@@ -1,5 +1,5 @@
 
-@REQ_ID:1074254
+@REQ_ID:novo-osb-urs-manage-study-design-structure
 Feature: Maintaining Study Visit Numbering in OpenStudyBuilder API
 
 # See shared notes for study visits in file system-tests/cypress/e2e/features/modules/studies/define_study/study_structure/study-visit-intro-notes.txt

@@ -15,6 +15,11 @@ WORKDIR $WORKDIR
 ## Copy dependency metadata into the working directory
 COPY ./pyproject.toml ./uv.lock ./
 
+## The shared osb_auth package, a path dependency at ../osb_auth. It comes from
+## the named build context "osb_auth": docker build --build-context osb_auth=../osb_auth .
+COPY --from=osb_auth ./pyproject.toml ./README.md ../osb_auth/
+COPY --from=osb_auth ./src ../osb_auth/src
+
 # Update package lists, upgrade installed packages and install required system packages
 # and create virtual environment according to uv.lock as root
 RUN apt-get update \

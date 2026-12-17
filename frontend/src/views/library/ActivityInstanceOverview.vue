@@ -2,6 +2,16 @@
   <div v-if="activityInstanceOverview" class="px-4">
     <div class="d-flex page-title">
       {{ activityInstanceOverview.activity_instance.name }}
+      <v-chip
+        v-if="activityInstanceOverview.activity_instance.is_derived"
+        color="primary"
+        variant="tonal"
+        size="small"
+        prepend-icon="mdi-calculator-variant-outline"
+        class="ml-3 align-self-center"
+      >
+        {{ $t('ActivityInstanceOverview.derived') }}
+      </v-chip>
       <HelpButtonWithPanels
         :help-text="$t('_help.ActivityInstanceOverview.general')"
         :items="helpItems"

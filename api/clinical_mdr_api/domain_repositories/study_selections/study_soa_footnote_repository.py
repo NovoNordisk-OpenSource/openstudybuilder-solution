@@ -256,7 +256,7 @@ class StudySoAFootnoteRepository:
         if full_query:
             query.append(
                 dedent(
-                    """ ,name: activity_value.name + ' ' + study_visit.short_visit_label,
+                    """ ,name: s"{activity_value.name} {study_visit.short_visit_label}",
                             visible_in_protocol_soa: study_activity.show_activity_in_protocol_flowchart AND study_visit.show_visit
                     """
                 )
@@ -315,13 +315,13 @@ class StudySoAFootnoteRepository:
         )
         # Referenced items part, sorted by their position in the SoA
         query.append(dedent("""WITH *,
-                apoc.coll.sortMulti(apoc.coll.toSet(referenced_study_activities) +
-                apoc.coll.toSet(referenced_study_activity_subgroups) +
-                apoc.coll.toSet(referenced_study_activity_groups) +
-                apoc.coll.toSet(referenced_study_soa_groups) +
-                apoc.coll.toSet(referenced_study_epochs) +
-                apoc.coll.toSet(referenced_study_visits) +
-                apoc.coll.toSet(referenced_study_activity_schedules),
+                apoc.coll.sortMulti(coll.distinct(referenced_study_activities) +
+                coll.distinct(referenced_study_activity_subgroups) +
+                coll.distinct(referenced_study_activity_groups) +
+                coll.distinct(referenced_study_soa_groups) +
+                coll.distinct(referenced_study_epochs) +
+                coll.distinct(referenced_study_visits) +
+                coll.distinct(referenced_study_activity_schedules),
                     [
                         '^epoch_order',
                         '^visit_order',

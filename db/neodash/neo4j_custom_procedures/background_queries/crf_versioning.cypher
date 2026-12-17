@@ -453,7 +453,7 @@ WITH
   i_ext_attMap,
   i_elem_vendor_nsMap,
   i_att_vendor_nsMap,
-  {`itemterm-submission_value`: apoc.text.join([map IN itemTermMaps | map.`itemterm-submission_value`], ";")} AS itemTermMap
+  {`itemterm-submission_value`: string.join([map IN itemTermMaps | map.`itemterm-submission_value`], ";")} AS itemTermMap
 WITH collection,
   coll_version,
   form,
@@ -876,7 +876,7 @@ WITH
   itemMap,
   descMap,
   aliasMap,
-  {`itemterm-submission_value`: apoc.text.join([map IN itemTermMaps | map.`itemterm-submission_value`], ";")} AS itemTermMap
+  {`itemterm-submission_value`: string.join([map IN itemTermMaps | map.`itemterm-submission_value`], ";")} AS itemTermMap
 WITH form_compare,
   form_version,
   form,
@@ -1123,7 +1123,7 @@ WITH
   itemMap,
   descMap,
   aliasMap,
-  {`itemterm-submission_value`: apoc.text.join([map IN itemTermMaps | map.`itemterm-submission_value`], ";")} AS itemTermMap
+  {`itemterm-submission_value`: string.join([map IN itemTermMaps | map.`itemterm-submission_value`], ";")} AS itemTermMap
 WITH group_compare,
   group_version,
   group,
@@ -1327,8 +1327,8 @@ WITH
   i_elem_vendor_nsMap,
   i_att_vendor_nsMap,
   i_ext_attMap2,
-  {`itemterm-submission_value`: apoc.text.join([map IN itemTermMaps | map.`itemterm-submission_value`], ";")} AS itemTermMap,
-  {`attExt-value`: apoc.text.join([map IN value_i_ext_attMap | map.value], ";")} AS value_i_ext_attMap
+  {`itemterm-submission_value`: string.join([map IN itemTermMaps | map.`itemterm-submission_value`], ";")} AS itemTermMap,
+  {`attExt-value`: string.join([map IN value_i_ext_attMap | map.value], ";")} AS value_i_ext_attMap
 WITH
   item_compare,
   item,
@@ -1570,7 +1570,7 @@ WITH
   collect(i_att_vendor_nsMap) as i_att_vendor_nsMap,
   collect(value_i_ext_attMap) as value_i_ext_attMap ,
   collect(value_i_elem_attMap2) as value_i_elem_attMap2 ,
-  collect({`itemterm-submission_value`: apoc.text.join([map IN itemTermMaps | map.`itemterm-submission_value`], ";")}) AS itemTermMap
+  collect({`itemterm-submission_value`: string.join([map IN itemTermMaps | map.`itemterm-submission_value`], ";")}) AS itemTermMap
 WITH
   item_compare,
   item,

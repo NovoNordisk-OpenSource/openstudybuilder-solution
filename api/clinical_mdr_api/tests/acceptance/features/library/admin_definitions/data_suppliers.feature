@@ -1,4 +1,4 @@
-@REQ_ID:2383812
+@REQ_ID:novo-osb-urs-administrative-definitions
 
 Feature: Manage Library Admin definitions for Data Suppliers in OpenStudyBuilder API 
 

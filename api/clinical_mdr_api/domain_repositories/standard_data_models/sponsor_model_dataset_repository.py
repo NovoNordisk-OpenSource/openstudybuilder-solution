@@ -391,7 +391,13 @@ class SponsorModelDatasetRepository(  # type: ignore[misc]
                 uid__in=ar.sponsor_model_dataset_vo.keys
             )
             keys_dict = {key.uid: key for key in keys}
+            linked_keys: set[str] = set()
             for index, key in enumerate(ar.sponsor_model_dataset_vo.keys):
+                # A key listed twice is linked once, at its first position;
+                # otherwise a second placeholder root with the same uid is created.
+                if key in linked_keys:
+                    continue
+                linked_keys.add(key)
                 if key in keys_dict:
                     # Connect the instance node to its keys - represented by DatasetVariable nodes
                     new_instance.has_key.connect(keys_dict[key], {"order": index})

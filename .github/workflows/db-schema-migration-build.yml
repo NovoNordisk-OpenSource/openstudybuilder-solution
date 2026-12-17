@@ -1,8 +1,8 @@
 name: Db schema migration — build validation
 
 # Invoked by .github/workflows/pr-required-checks.yml when a PR touches
-# db_schema_migration/ (or api/ — the compose stack builds the in-tree api
-# image) or this workflow file. Not triggered directly by `pull_request:` —
+# db_schema_migration/, db_change_framework/, db_data_corrections/ (or api/,
+# since the compose stack builds the in-tree api image) or this workflow file. Not triggered directly by `pull_request:` —
 # the coordinator handles path detection. `workflow_dispatch:` stays for
 # manual runs.
 #
@@ -17,10 +17,12 @@ name: Db schema migration — build validation
 # would no-op regardless), and it is not needed:
 #   - The compose `api` service now builds from the in-tree ../api (see
 #     compose.yaml), not a ./clinical_mdr_api submodule.
-#   - The migration/correction tests this job runs (test_migration_024,
-#     test_correction_022) drive the API over HTTP and seed Neo4j from
-#     in-tree fixtures (tests/data/*), so they need neither the sibling
-#     source repos nor the external, sponsor-private migration-data repo.
+#   - The migration/correction tests this job runs (the pinned migration suite,
+#     and the generic correction runner against the framework `example_batch`)
+#     drive the API over HTTP and seed Neo4j from in-tree fixtures
+#     (tests/data/* and the example task's own data.py), so they need neither
+#     the sibling source repos nor the external, sponsor-private migration-data
+#     repo. Production corrections themselves live in the private repo.
 #     The MDR_MIGRATION_* compound-file env vars the ADO pipeline set are
 #     read nowhere in the exercised code path and have been dropped.
 #
@@ -44,6 +46,8 @@ jobs:
         working-directory: db_schema_migration
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
         with:
@@ -61,33 +65,6 @@ jobs:
             exit 1
           fi
 
-      # ---- SBOM check ------------------------------------------------------
-      - name: Generate SBOM
-        id: sbom
-        run: |
-          uv run poe build-sbom
-          if git diff --exit-code sbom.md; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish SBOM artifact
-        if: steps.sbom.outputs.changed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: db-schema-migration-sbom
-          path: db_schema_migration/sbom.md
-          if-no-files-found: warn
-
-      - name: Fail if SBOM changed
-        if: steps.sbom.outputs.changed == 'true'
-        run: |
-          echo "::error::SBOM (sbom.md) is out of date. Regenerate it locally and commit the changes."
-          git --no-pager diff sbom.md
-          exit 1
-
-
       - name: Ruff
         run: uv run poe lint
 
@@ -96,6 +73,37 @@ jobs:
 
       - name: Isort import ordering check
         run: uv run poe isort --check
+
+      # The shared osb_auth package provides the API auth used above. Its tests
+      # need no network: the identity provider is faked.
+      - name: Lint and test shared osb_auth package
+        working-directory: osb_auth
+        run: |
+          uv lock --check
+          uv sync --group dev
+          uv run ruff check src tests
+          uv run black --check src tests
+          uv run isort --check src tests
+          uv run pytest -q
+
+      # The data corrections moved out of db_schema_migration onto the shared
+      # db_change_framework package; db_data_corrections holds the public
+      # corrections built on it. Both are linted here, and the framework's
+      # tests run against this job's Neo4j in "Test corrections" below.
+      - name: Lint db_change_framework and db_data_corrections
+        run: |
+          for project in db_change_framework db_data_corrections; do
+            echo "::group::$project"
+            (
+              cd "../$project"
+              uv lock --check
+              uv sync --group dev
+              uv run poe lint
+              uv run poe black --check
+              uv run poe isort --check-only
+            )
+            echo "::endgroup::"
+          done
 
       - name: Set UID to runner user
         # The runner host user is UID 1001 on ubuntu-latest, not 1000.
@@ -121,12 +129,7 @@ jobs:
       - name: Free up runner disk space
         # Neo4j enterprise + the api image + uv caches comfortably exceed
         # the ~14 GB free on a stock ubuntu-latest runner.
-        # NOTE: do NOT delete "$AGENT_TOOLSDIRECTORY" here — that's where
-        # actions/setup-python lives, and we run `uv run poe test` natively
-        # on the host (not inside a container).
         uses: ./.github/actions/free-runner-disk-space
-        with:
-          preserve-tool-cache: 'true'
 
       - name: Create reports directory
         run: mkdir -p reports
@@ -170,9 +173,8 @@ jobs:
           # Tests run fully against the local docker-compose stack — no OAuth
           # required. DATABASE_URL is set in $GITHUB_ENV by the "Generate
           # ephemeral NEO4J_PASSWORD" step above; no override needed here.
-          # The migration_024 suite seeds Neo4j from in-tree fixtures
-          # (tests/data/db_before_migration_024.py) and drives the API over
-          # HTTP — it does not read the external migration-data repo, so the
+          # The pinned migration suite seeds Neo4j from in-tree fixtures
+          # and does not read the external migration-data repo, so the
           # MDR_MIGRATION_* compound-file vars from the ADO pipeline are gone.
           DATABASE_NAME: ""
           API_BASE_URL: http://localhost:8000
@@ -188,13 +190,19 @@ jobs:
         # gets skipped. A bare always() would still run this step and fail
         # on a confusing "DATABASE_URL is not set" instead of surfacing the
         # real (lint/lock/sbom) failure.
+        #
+        # Runs db_change_framework's suite: its own tests plus the copy-me
+        # `example_batch` (seed -> apply -> verify -> idempotency, with CDC
+        # change-logs). It needs Neo4j Enterprise + APOC, not the API.
         if: steps.generate-neo4j-password.outcome == 'success' && steps.wait-for-api.outcome == 'success'
+        working-directory: db_change_framework
         env:
           # DATABASE_URL is set in $GITHUB_ENV by the "Generate ephemeral
-          # NEO4J_PASSWORD" step above; no override needed here.
-          DATABASE_NAME: neo4j
-          API_BASE_URL: http://localhost:8000
-        run: uv run poe test_corrections
+          # NEO4J_PASSWORD" step above; no override needed here. A database of
+          # its own keeps the framework suite apart from the migration tests.
+          DATABASE_NAME: dbchangeframeworktest
+          CREATE_DB: "true"
+        run: uv run poe test
 
       - name: Collect container logs
         # Same scoping as "Test corrections": docker compose interpolates
@@ -244,6 +252,36 @@ jobs:
           name: db-schema-migration-coverage-xml
           path: db_schema_migration/reports/coverage.xml
           if-no-files-found: warn
+
+      - name: Scrub correction framework reports
+        # A failing test's traceback in the JUnit XML can carry DATABASE_URL,
+        # so scrub the ephemeral password the same way as the container logs.
+        if: always() && steps.generate-neo4j-password.outcome == 'success'
+        working-directory: db_change_framework
+        run: |
+          if [ -n "${NEO4J_PASSWORD:-}" ]; then
+            grep -rlF -- "$NEO4J_PASSWORD" reports correction_change_logs 2>/dev/null \
+              | xargs -r sed -i "s|${NEO4J_PASSWORD}|***|g" || true
+          fi
+
+      - name: Upload correction framework reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: db-change-framework-reports
+          path: |
+            db_change_framework/reports/
+            db_change_framework/correction_change_logs/
+          if-no-files-found: warn
+          retention-days: 1
+
+      # Before shutdown, so the Neo4j volume and loaded images still count.
+      - name: Report runner disk usage
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/free-runner-disk-space.log" || true
+          df -h / /mnt || true
+          docker system df || true
 
       - name: Shut down docker services
         # Scoped the same way as "Test corrections" above: `docker compose

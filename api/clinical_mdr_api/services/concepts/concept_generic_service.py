@@ -29,9 +29,16 @@ from clinical_mdr_api.models.controlled_terminologies.ct_term import (
     SimpleCTTermAttributes,
     SimpleTermModel,
 )
+from clinical_mdr_api.models.table_schema import (
+    RANKED_SEARCH_MODES,
+    SearchMode,
+    TableSchema,
+    resolve_search_fields,
+)
 from clinical_mdr_api.models.utils import GenericFilteringReturn
 from clinical_mdr_api.repositories._utils import FilterOperator
 from clinical_mdr_api.services._meta_repository import MetaRepository
+from clinical_mdr_api.services._ranked_search import finish_ranked_search
 from clinical_mdr_api.services._utils import (
     calculate_diffs,
     ensure_transaction,
@@ -219,6 +226,20 @@ class ConceptGenericService[AggregateRootType, ModelT: BaseModel = BaseModel](AB
     ):
         return input_property if input_property is not None else previous_property
 
+    def get_table_schema(self) -> TableSchema:
+        """How the listing of the concepts can be searched and filtered. To be defined by the searchable listings."""
+        raise NotImplementedError
+
+    def _get_search_scores(
+        self, search: str, search_mode: SearchMode
+    ) -> dict[str, float]:
+        """Score by uid of the concepts found by a ranked search. To be defined by the listings with ranked modes."""
+        raise NotImplementedError
+
+    def _transform_aggregate_root_to_list_item(self, item_ar: AggregateRootType) -> Any:
+        """Model of an item of the listing, which can hold the score of a ranked search."""
+        return self._transform_aggregate_root_to_pydantic_model(item_ar)
+
     @ensure_transaction(db)
     def get_all_concepts(
         self,
@@ -229,26 +250,66 @@ class ConceptGenericService[AggregateRootType, ModelT: BaseModel = BaseModel](AB
         filter_by: dict[str, dict[str, Any]] | None = None,
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
+        search: str | None = None,
+        search_fields: str | None = None,
+        search_mode: SearchMode = SearchMode.CONTAINS,
         **kwargs,
     ) -> GenericFilteringReturn[Any]:
+        """
+        Returns the concepts matching the scope, the filters and the search.
+
+        :param search: If provided, only the concepts found by the search are returned.
+        :param search_fields: Comma-separated keys of the fields to search, among those the schema
+            of the listing allows for the search mode. By default the fields searched by default.
+        :param search_mode: How to search. The ranked modes (`fulltext`) add a score to the concepts and
+            order them by decreasing score, unless sort_by is provided.
+        """
         self.enforce_library(library)
 
+        fields: list[str] = []
+        if search:
+            fields = resolve_search_fields(
+                self.get_table_schema(), search_mode, search_fields
+            )
+
+        scores: dict[str, float] | None = None
+        if search and search_mode in RANKED_SEARCH_MODES:
+            scores = self._get_search_scores(search, search_mode)
+            if not scores:
+                return GenericFilteringReturn(items=[], total=0)
+
+        # The ranked search finds a small set of concepts, which are all fetched with the generic filtering
+        # and sorting, then paginated here: without explicit sorting they must be ordered by score
         item_ars, total = self.repository.find_all(
             library=library,
-            total_count=total_count,
+            total_count=total_count if scores is None else True,
             sort_by=sort_by,
             filter_by=filter_by,
             filter_operator=filter_operator,
-            page_number=page_number,
-            page_size=page_size,
+            page_number=page_number if scores is None else 1,
+            page_size=page_size if scores is None else 0,
+            uids=list(scores) if scores is not None else None,
+            search_term=None if scores is not None or not search else search,
+            search_properties=None if scores is not None or not search else fields,
+            search_whole_words=search_mode == SearchMode.WORD,
             **kwargs,
         )
 
         items = [
-            self._transform_aggregate_root_to_pydantic_model(concept_ar)
+            self._transform_aggregate_root_to_list_item(concept_ar)
             for concept_ar in item_ars
         ]
-        return GenericFilteringReturn(items=items, total=total)
+        if scores is None:
+            return GenericFilteringReturn(items=items, total=total)
+        return finish_ranked_search(
+            items,
+            scores,
+            lambda item: item.uid,
+            sort_by,
+            page_number,
+            page_size,
+            total_count,
+        )
 
     def get_distinct_values_for_header(
         self,

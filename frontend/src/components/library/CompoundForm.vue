@@ -70,7 +70,6 @@ const emit = defineEmits(['close', 'created', 'updated'])
 
 const formStore = useFormStore()
 
-const compound = ref(null)
 const form = ref(getInitialForm())
 const formRef = ref()
 
@@ -95,14 +94,6 @@ watch(
   },
   { immediate: true }
 )
-watch(
-  () => form.value.name,
-  (value) => {
-    if (value && !compound.value) {
-      form.value.alias_name = value
-    }
-  }
-)
 
 function close() {
   emit('close')
@@ -120,11 +111,10 @@ async function addCompound(data) {
   data.library_name = libConstants.LIBRARY_SPONSOR
   const createdCompound = await compounds.create(data)
   try {
-    // Add alias
+    // Add the compound's name as its preferred alias
     const alias = {}
     alias.compound_uid = createdCompound.data.uid
-    alias.name = data.alias_name
-    alias.name_sentence_case = data.alias_name_sentence_case
+    alias.name = data.name
     alias.is_preferred_synonym = true
     alias.library_name = data.library_name
     alias.abbreviation = null

@@ -1,6 +1,5 @@
 <template>
   <SimpleFormDialog
-    ref="dialog"
     content-class="h-100"
     :title="props.title"
     :open="props.open"
@@ -8,138 +7,45 @@
     @submit="submit"
   >
     <template #body>
-      <div class="mb-6">
-        <v-text-field
+      <template v-if="props.open">
+        <CodelistPicker
           v-if="!props.pairedCodelistMode"
-          v-model="codelistSearch"
-          clearable
-          clear-icon="mdi-close"
-          prepend-inner-icon="mdi-magnify"
-          :label="$t('TermsSelectionForm.search_for_codelists')"
-          color="nnBaseBlue"
-          hide-details
-          @update:model-value="fetchCodelists"
+          v-model="selectedCodelist"
+          only-response-by-default
         />
-        <v-text-field
-          v-else
-          v-model="termSearch"
-          clearable
-          clear-icon="mdi-close"
-          prepend-inner-icon="mdi-magnify"
-          :label="$t('TermsSelectionForm.search_for_term')"
-          color="nnBaseBlue"
-          hide-details
-          @update:model-value="fetchTerms"
-        />
-        <v-radio-group
-          v-if="!props.pairedCodelistMode"
-          v-model="searchMode"
-          inline
-          class="mt-2"
-        >
-          <v-radio
-            value="name"
-            :label="$t('TermsSelectionForm.search_by_codelist')"
-          />
-          <v-radio
-            value="term"
-            :label="$t('TermsSelectionForm.search_by_term')"
-          />
-        </v-radio-group>
-        <div class="d-flex px-2">
-          <template v-if="!props.pairedCodelistMode">
-            <v-switch
-              v-model="searchParams.only_ordinal_codelists"
-              :label="$t('TermsSelectionForm.ordinal_codelists')"
-              class="mr-4"
-              hide-details
-              @update:model-value="_fetchCodelists"
-            />
-            <v-switch
-              v-model="searchParams.only_response_codelists"
-              :label="$t('TermsSelectionForm.response_codelists')"
-              class="mr-4"
-              hide-details
-              @update:model-value="_fetchCodelists"
-            />
-          </template>
-          <v-switch
-            v-if="!props.pairedCodelistMode"
-            v-model="searchParams.match_whole_words"
-            :label="$t('TermsSelectionForm.whole_word_match')"
-            hide-details
-          />
-          <!-- <v-switch
-               v-if="props.pairedCodelistMode"
-               v-model="useFullTextSearch"
-               :label="$t('TermsSelectionForm.semantic_search')"
-               class="ml-4"
-               hide-details
-               /> -->
+        <div v-if="termsCodelistUid" class="mt-4">
+          <div class="dialog-title mb-2">
+            {{ $t('TermsSelectionForm.select_terms') }}
+          </div>
+          <NNTable
+            :key="termsCodelistUid"
+            ref="termsTable"
+            table-id="terms-selection-terms"
+            :headers="termHeaders"
+            :items="terms"
+            :items-length="totalTerms"
+            item-value="term_uid"
+            :show-select="props.multiple"
+            hide-default-switches
+            hide-export-button
+            disable-filtering
+            :modifiable-table="false"
+            elevation="0"
+            :table-height="props.pairedCodelistMode ? '55vh' : '35vh'"
+            advanced-search
+            :search-key="null"
+            :search-fields="[sponsorNameLabel]"
+            :table-schema="tableSchema"
+            @filter="fetchTerms"
+          >
+            <template v-if="!props.multiple" #[`item.select`]="{ item }">
+              <v-radio-group v-model="selectedTerm" hide-details>
+                <v-radio :value="item.term_uid" />
+              </v-radio-group>
+            </template>
+          </NNTable>
         </div>
-      </div>
-      <div>
-        <NNTable
-          v-if="!props.pairedCodelistMode"
-          key="codelistsTable"
-          ref="codelistsTable"
-          table-id="terms-selection-codelists"
-          :headers="codelistHeaders"
-          :items="codelists"
-          :items-length="totalCodelists"
-          item-value="uid"
-          :hide-default-switches="true"
-          :hide-search-field="true"
-          :hide-export-button="true"
-          :disable-filtering="true"
-          :modifiable-table="false"
-          elevation="0"
-          :loading="loadingCodelists"
-          @filter="handleCodelistsFilter"
-        >
-          <template #beforeSearch>
-            <div class="dialog-title">
-              {{ $t('TermsSelectionForm.select_codelist') }}
-            </div>
-          </template>
-          <template #[`item.select`]="{ item }">
-            <v-radio-group v-model="selectedCodelistUid" hide-details>
-              <v-radio :value="item.uid" />
-            </v-radio-group>
-          </template>
-        </NNTable>
-        <NNTable
-          v-if="selectedCodelistUid || props.pairedCodelistMode"
-          key="termsTable"
-          ref="termsTable"
-          class="mt-4"
-          table-id="terms-selection-terms"
-          :headers="termHeaders"
-          :items="terms"
-          :items-length="totalTerms"
-          item-value="term_uid"
-          :show-select="props.multiple"
-          :hide-default-switches="true"
-          :hide-search-field="true"
-          :hide-export-button="true"
-          :disable-filtering="true"
-          :modifiable-table="false"
-          elevation="0"
-          :loading="loadingTerms"
-          @filter="handleTermsFilter"
-        >
-          <template #beforeSearch>
-            <div class="dialog-title">
-              {{ $t('TermsSelectionForm.select_terms') }}
-            </div>
-          </template>
-          <template v-if="!props.multiple" #[`item.select`]="{ item }">
-            <v-radio-group v-model="selectedTerm" hide-details>
-              <v-radio :value="item.term_uid" />
-            </v-radio-group>
-          </template>
-        </NNTable>
-      </div>
+      </template>
     </template>
   </SimpleFormDialog>
 </template>
@@ -147,11 +53,13 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import _debounce from 'lodash/debounce'
 import codelistApi from '@/api/controlledTerminology/codelists'
 import pairedCodelistApi from '@/api/controlledTerminology/pairedCodelists'
+import CodelistPicker from '@/components/library/CodelistPicker.vue'
 import NNTable from '@/components/tools/NNTable.vue'
 import SimpleFormDialog from '@/components/tools/SimpleFormDialog.vue'
+import filteringParameters from '@/utils/filteringParameters'
+import { useTableSchema } from '@/composables/tableSchema'
 
 const props = defineProps({
   open: Boolean,
@@ -159,6 +67,8 @@ const props = defineProps({
     type: String,
     default: null,
   },
+  // The terms of the codelist and of its paired codelist, with the
+  // submission values of both, instead of choosing a codelist
   pairedCodelistMode: {
     type: Boolean,
     default: false,
@@ -175,20 +85,10 @@ const termSelection = defineModel('termSelection', { type: [String, Array] })
 
 const { t } = useI18n()
 
-const codelistHeaders = [
-  { title: '', key: 'select', sortable: false, width: '50px' },
-  { title: t('TermsSelectionForm.library'), key: 'library_name' },
-  {
-    title: t('TermsSelectionForm.sponsor_name'),
-    key: 'sponsor_preferred_name',
-  },
-  { title: t('TermsSelectionForm.submission_value'), key: 'submission_value' },
-  { title: 'UID', key: 'uid' },
-]
+// The columns of the terms of a codelist, as on the page of the codelist
 const termHeaders = computed(() => {
-  const headers = props.pairedCodelistMode
+  const submissionValues = props.pairedCodelistMode
     ? [
-        { title: t('TermsSelectionForm.library'), key: 'library_name' },
         {
           title: t('TermsSelectionForm.name_submission_value'),
           key: 'name_submission_value',
@@ -197,20 +97,27 @@ const termHeaders = computed(() => {
           title: t('TermsSelectionForm.code_submission_value'),
           key: 'code_submission_value',
         },
-        { title: t('TermsSelectionForm.concept_id'), key: 'concept_id' },
       ]
     : [
-        { title: t('TermsSelectionForm.library'), key: 'library_name' },
         {
-          title: t('TermsSelectionForm.sponsor_name'),
-          key: 'sponsor_preferred_name',
-        },
-        {
-          title: t('TermsSelectionForm.submission_value'),
+          title: t('CodelistTermsView.submission_value'),
           key: 'submission_value',
         },
-        { title: t('TermsSelectionForm.concept_id'), key: 'concept_id' },
       ]
+  const headers = [
+    { title: t('_global.library'), key: 'library_name' },
+    {
+      title: t('CodelistTermsView.sponsor_name'),
+      key: 'sponsor_preferred_name',
+    },
+    ...submissionValues,
+    { title: t('CtCatalogueTable.concept_id'), key: 'concept_id' },
+    {
+      title: t('CtCatalogueTable.nci_pref_name'),
+      key: 'nci_preferred_name',
+    },
+    { title: t('_global.definition'), key: 'definition' },
+  ]
   if (!props.multiple) {
     headers.unshift({
       title: '',
@@ -221,107 +128,59 @@ const termHeaders = computed(() => {
   }
   return headers
 })
+const sponsorNameLabel = t('CodelistTermsView.sponsor_name')
 
-const codelists = ref([])
-const codelistsTable = ref()
-const dialog = ref()
-const codelistPage = ref(1)
-const codelistSearch = ref('')
-const loadingCodelists = ref(false)
-const loadingTerms = ref(false)
-const searchMode = ref('name')
-const searchParams = ref({
-  only_response_codelists: true,
-})
-const selectedCodelistUid = ref(null)
+// Which fields can be searched is declared by the API
+const { schema: tableSchema } = useTableSchema(() =>
+  props.pairedCodelistMode
+    ? pairedCodelistApi.getTermsTableSchema()
+    : codelistApi.getTermsTableSchema()
+)
+
+const selectedCodelist = ref(null)
 const selectedTerm = ref(null)
-const termPage = ref(1)
-const termSearch = ref([])
 const terms = ref([])
 const termsTable = ref()
-const totalCodelists = ref(0)
 const totalTerms = ref(0)
-// const useFullTextSearch = ref(true)
 
-async function _fetchCodelists() {
-  if (!codelistSearch.value || codelistSearch.value === '') {
-    reset()
-    return
+const termsCodelistUid = computed(() =>
+  props.pairedCodelistMode
+    ? codelist.value
+    : selectedCodelist.value?.codelist_uid
+)
+
+function fetchTerms(filters, options, filtersUpdated) {
+  const params = filteringParameters.prepareParameters(
+    options,
+    filters,
+    filtersUpdated
+  )
+  const searchTerm = (options?.search ?? termsTable.value?.search ?? '').trim()
+  if (searchTerm) {
+    params.search = searchTerm
+    params.search_mode = termsTable.value?.searchMode
+    if (termsTable.value?.searchFieldsParam) {
+      params.search_fields = termsTable.value.searchFieldsParam
+    }
   }
-  loadingCodelists.value = true
-  selectedCodelistUid.value = null
-  selectedTerm.value = null
-  if (termsTable.value) termsTable.value.selected = []
-  try {
-    const params = {
-      ...searchParams.value,
-      page_number: codelistPage.value,
-      search_string: codelistSearch.value,
-    }
-    let resp
-    if (searchMode.value === 'name') {
-      resp = await codelistApi.search(params)
-    } else {
-      resp = await codelistApi.searchByTerm(params)
-    }
-    codelists.value = resp.data.items
-    totalCodelists.value = resp.data.total
-  } finally {
-    loadingCodelists.value = false
-  }
-}
-const fetchCodelists = _debounce(_fetchCodelists, 300)
-
-async function _fetchTerms() {
-  loadingTerms.value = true
-  try {
-    const params = {
-      page_number: termPage.value,
-      total_count: true,
-    }
-    if (termSearch.value && termSearch.value.length) {
-      params.filters = { '*': { v: [termSearch.value] } }
-    }
-    let resp
-    if (props.pairedCodelistMode) {
-      resp = await pairedCodelistApi.getCodelistTerms(codelist.value, params)
-    } else {
-      resp = await codelistApi.getCodelistTerms(
-        selectedCodelistUid.value,
-        params
-      )
-    }
-    terms.value = resp.data.items
-    totalTerms.value = resp.data.total
-  } finally {
-    loadingTerms.value = false
-  }
-}
-
-const fetchTerms = _debounce(_fetchTerms, 300)
-
-function handleCodelistsFilter(filters, options) {
-  codelistPage.value = options.page
-  _fetchCodelists()
-}
-
-function handleTermsFilter(filters, options) {
-  termPage.value = options.page
-  _fetchTerms()
+  const api = props.pairedCodelistMode ? pairedCodelistApi : codelistApi
+  api
+    .getCodelistTerms(termsCodelistUid.value, params)
+    .then((resp) => {
+      terms.value = resp.data.items
+      totalTerms.value = resp.data.total
+    })
+    .catch(() => {
+      terms.value = []
+      totalTerms.value = 0
+    })
 }
 
 function reset() {
-  codelists.value = []
-  totalCodelists.value = 0
-  codelistPage.value = 1
+  selectedCodelist.value = null
+  selectedTerm.value = null
   terms.value = []
   totalTerms.value = 0
-  termPage.value = 1
-  if (termsTable.value) termsTable.value.selected = []
-  selectedTerm.value = null
-  selectedCodelistUid.value = null
-  codelistSearch.value = ''
-  termSearch.value = []
 }
 
 function close() {
@@ -331,7 +190,7 @@ function close() {
 
 function submit() {
   if (!props.pairedCodelistMode) {
-    codelist.value = selectedCodelistUid.value
+    codelist.value = selectedCodelist.value?.codelist_uid ?? null
   }
   if (props.multiple) {
     const selected = termsTable.value?.selected || []
@@ -343,15 +202,10 @@ function submit() {
   close()
 }
 
-watch(selectedCodelistUid, () => {
-  if (selectedCodelistUid.value) {
-    _fetchTerms()
-  }
+// The terms and the selection of the previous codelist do not apply to another
+watch(termsCodelistUid, () => {
+  selectedTerm.value = null
+  terms.value = []
+  totalTerms.value = 0
 })
 </script>
-
-<style lang="scss" scoped>
-.codelist {
-  cursor: pointer;
-}
-</style>

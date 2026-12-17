@@ -1,4 +1,4 @@
-@REQ_ID:1074254
+@REQ_ID:novo-osb-urs-study-properties
 Feature: Studies - Define Study - Study Properties - Age Rules
 
     Background: User is logged in and study has been selected

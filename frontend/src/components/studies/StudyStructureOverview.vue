@@ -9,7 +9,7 @@
     <template v-else>
       <v-sheet
         :elevation="4"
-        :height="200"
+        :min-height="200"
         class="pa-5 text-nn-blue"
         border
         rounded="lg"
@@ -57,11 +57,15 @@
           </v-col>
         </v-row>
         <v-row>
-          <v-col cols="4">
-            <div class="text-body-large line-height-125">
-              {{ $t('StudyStructureOverview.study_design_class') }}
-            </div>
-            <div class="text-headline-small font-weight-bold mt-1">
+          <v-col cols="6">
+            <StudyDesignClassSwitch
+              v-if="designClass && canEditDesignClass"
+              class="mt-1"
+              style="max-width: 560px"
+              :design-class="designClass"
+              @saved="onDesignClassSaved"
+            />
+            <div v-else class="text-headline-small font-weight-bold mt-1">
               {{ designClass }}
             </div>
           </v-col>
@@ -200,15 +204,21 @@
 <script setup>
 import armsApi from '@/api/arms'
 import cohortsApi from '@/api/cohorts'
+import StudyDesignClassSwitch from '@/components/studies/StudyDesignClassSwitch.vue'
+import { useAccessGuard } from '@/composables/accessGuard'
 import visitConstants from '@/constants/visits'
 import { useStudiesGeneralStore } from '@/stores/studies-general'
 import { useEpochsStore } from '@/stores/studies-epochs'
-import { onMounted, ref, computed } from 'vue'
+import { inject, onMounted, ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+const emit = defineEmits(['designClassChanged'])
+
 const { t } = useI18n()
+const roles = inject('roles')
 const studiesGeneralStore = useStudiesGeneralStore()
 const epochsStore = useEpochsStore()
+const accessGuard = useAccessGuard()
 
 const arms = ref([])
 const branches = ref([])
@@ -219,6 +229,11 @@ const cohorts = ref([])
 const designClass = ref('')
 const sourceVariable = ref({})
 
+const canEditDesignClass = computed(
+  () =>
+    accessGuard.checkPermission(roles.STUDY_WRITE) &&
+    studiesGeneralStore.selectedStudyVersion === null
+)
 const studyEpochs = computed(() => {
   return epochsStore.studyEpochs
 })
@@ -235,7 +250,14 @@ const visibleStudyEpochs = computed(() => {
   )
 })
 
-onMounted(() => {
+onMounted(fetchOverviewData)
+
+function fetchOverviewData() {
+  // Branches are appended to and the source variable is only overwritten when
+  // present, so clear them first; otherwise a reload keeps stale values
+  branches.value = []
+  cohorts.value = []
+  sourceVariable.value = {}
   try {
     epochsStore.fetchStudyEpochs({
       studyUid: studiesGeneralStore.selectedStudy.uid,
@@ -290,7 +312,14 @@ onMounted(() => {
   } catch (error) {
     console.error(error)
   }
-})
+}
+
+function onDesignClassSaved(newClass) {
+  designClass.value = newClass
+  // Switching to assisted removes the branch arms
+  fetchOverviewData()
+  emit('designClassChanged')
+}
 
 function getDesignCellByBranch(studyEpochUid, branchArmUid) {
   try {

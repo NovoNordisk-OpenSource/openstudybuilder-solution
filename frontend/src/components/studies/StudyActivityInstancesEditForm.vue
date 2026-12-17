@@ -125,6 +125,7 @@ import study from '@/api/study'
 import terms from '@/api/controlledTerminology/terms'
 import dataSuppliers from '@/api/dataSuppliers'
 import { escapeHTML, sanitizeHTML } from '@/utils/sanitize'
+import { getSdtmigVersionLabel } from '@/utils/activityItemCtTerms'
 import instancesActions from '@/constants/instancesActions'
 
 const notificationHub = inject('notificationHub')
@@ -385,7 +386,13 @@ function transformInstances(instances) {
       const label = escapeHTML(item.activity_item_class.name)
       const values =
         item.ct_terms.length > 0
-          ? item.ct_terms.map((term) => escapeHTML(term.name))
+          ? item.ct_terms.map((term) => {
+              const versionLabel = getSdtmigVersionLabel(term, t)
+              const name = versionLabel
+                ? `${term.name} (${versionLabel})`
+                : term.name
+              return escapeHTML(name)
+            })
           : item.unit_definitions.map((unit) => escapeHTML(unit.name))
 
       lines.push(`${label}: ${values.join(', ')}`)

@@ -10,6 +10,7 @@ from neomodel.sync_.match import (
     RelationNameResolver,
 )
 
+from clinical_mdr_api.domain_repositories._utils.helpers import get_root_or_raise
 from clinical_mdr_api.domain_repositories.library_item_repository import (
     LibraryItemRepositoryImplBase,
     _AggregateRootType,
@@ -17,6 +18,7 @@ from clinical_mdr_api.domain_repositories.library_item_repository import (
 from clinical_mdr_api.domain_repositories.models.biomedical_concepts import (
     ActivityInstanceClassRoot,
     ActivityInstanceClassValue,
+    ActivityItemClassRel,
 )
 from clinical_mdr_api.domain_repositories.models.generic import (
     Library,
@@ -233,7 +235,20 @@ class ActivityInstanceClassRepository(  # type: ignore[misc]
         **_kwargs,
     ) -> ActivityInstanceClassAR:
         dataset_class = root.maps_dataset_class.get_or_none()
-        activity_item_classes = root.has_activity_item_class.all()
+        # One query for all item class links. Reading each link's properties via
+        # `relationship(root)` cost one round trip per property per item class.
+        rows, _ = db.cypher_query(
+            """
+            MATCH (:ActivityInstanceClassRoot {uid: $uid})
+                  -[rel:HAS_ITEM_CLASS]->(item_class:ActivityItemClassRoot)
+            RETURN item_class.uid, rel
+            """,
+            {"uid": root.uid},
+        )
+        item_class_links = [
+            (item_class_uid, ActivityItemClassRel.inflate(rel))
+            for item_class_uid, rel in rows
+        ]
 
         return ActivityInstanceClassAR.from_repository_values(
             uid=root.uid,
@@ -248,21 +263,15 @@ class ActivityInstanceClassRepository(  # type: ignore[misc]
                 dataset_class_uid=dataset_class.uid if dataset_class else None,
                 activity_item_classes=[
                     ActivityInstanceClassActivityItemClassRelVO(
-                        uid=activity_item_class.uid,
-                        mandatory=activity_item_class.has_activity_instance_class.relationship(
-                            root
-                        ).mandatory,
-                        is_adam_param_specific_enabled=activity_item_class.has_activity_instance_class.relationship(
-                            root
-                        ).is_adam_param_specific_enabled,
-                        is_additional_optional=activity_item_class.has_activity_instance_class.relationship(
-                            root
-                        ).is_additional_optional,
-                        is_default_linked=activity_item_class.has_activity_instance_class.relationship(
-                            root
-                        ).is_default_linked,
+                        uid=item_class_uid,
+                        mandatory=link.mandatory,
+                        is_adam_param_specific_enabled=link.is_adam_param_specific_enabled,
+                        is_additional_optional=link.is_additional_optional,
+                        is_default_linked=link.is_default_linked,
+                        is_for_derived=link.is_for_derived,
+                        is_for_collected=link.is_for_collected,
                     )
-                    for activity_item_class in activity_item_classes
+                    for item_class_uid, link in item_class_links
                 ],
             ),
             library=LibraryVO.from_input_values_2(
@@ -274,8 +283,11 @@ class ActivityInstanceClassRepository(  # type: ignore[misc]
 
     def patch_mappings(self, uid: str, dataset_class_uid: str) -> None:
         root = ActivityInstanceClassRoot.nodes.get(uid=uid)
+        # Look up before disconnecting, so an unknown uid keeps the old mapping.
+        dataset_class = get_root_or_raise(
+            DatasetClass, dataset_class_uid, "Dataset Class"
+        )
         root.maps_dataset_class.disconnect_all()
-        dataset_class = DatasetClass.nodes.get(uid=dataset_class_uid)
         root.maps_dataset_class.connect(dataset_class)
 
     def get_mapped_datasets(
@@ -314,7 +326,7 @@ class ActivityInstanceClassRepository(  # type: ignore[misc]
             """
         query += """
             WITH DISTINCT aicr.uid AS uid, aicv.name AS name, d.uid AS dataset_uid, parent_d.uid AS parent_dataset_uid ORDER BY name, dataset_uid, parent_dataset_uid 
-            WITH uid, name, apoc.coll.sort(apoc.coll.toSet(collect(dataset_uid) + collect(parent_dataset_uid))) AS dataset_uids WHERE size(dataset_uids) > 0
+            WITH uid, name, coll.sort(coll.distinct(collect(dataset_uid) + collect(parent_dataset_uid))) AS dataset_uids WHERE size(dataset_uids) > 0
             RETURN uid, name, dataset_uids
         """
 

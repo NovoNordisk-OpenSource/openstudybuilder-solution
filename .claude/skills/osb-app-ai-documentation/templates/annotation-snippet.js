@@ -5,7 +5,7 @@
 // re-inject after every page change. It provides:
 //
 //   osbFind(text, opts)         -> Element   exact-text lookup of a UI control
-//   osbAnnotate(target, opts)   -> rect      red box (+ arrow + label + letter badge)
+//   osbAnnotate(target, opts)   -> rect      red box + EITHER arrow+label (name it) OR letter badge (point to it)
 //   osbAnnotateClear()                       remove annotations only
 //   osbMask(target, opts)       -> rect      opaque cover over sensitive content
 //   osbMaskMatching(regex, opts)-> count     cover every text node match (emails, IDs)
@@ -14,7 +14,12 @@
 // Convention (mask FIRST, annotated SECOND, clean THIRD — masks stay on for both):
 //   1. evaluate(this file)
 //   2. evaluate(() => { osbMaskMatching(/[\w.+-]+@[\w-]+\.[\w.-]+/); osbMask('img[src*="company_logo"]', { all: true }) })
-//   3. evaluate(() => osbAnnotate(osbFind('Add activity'), { arrow: 'auto', label: 'Add activity', mark: 'A' }))
+//   3. evaluate(() => {
+//        // procedure shot — the guide text says "(A)":   box + letter only
+//        osbAnnotate(osbFind('Add activity'), { mark: 'A' })
+//        // orientation shot — teach the UI name:          box + arrow + label only
+//        osbAnnotate(el, { arrow: { x: 600, y: 80 }, label: 'Search bar' })
+//      })
 //   4. browser_take_screenshot  -> annotated-<...>.png
 //   5. evaluate(() => osbAnnotateClear())
 //   6. browser_take_screenshot  -> <...>.png        (clean sidecar, still masked)
@@ -23,6 +28,8 @@
 // Style is hard-coded red (#e01e28) to match the NeoDash guides and
 // documentation_portal/docs/public/images/user_guides/neodash_elements_overview.png.
 // Badges are LETTERS (A, B, C) — digits mean ordered steps in the guides.
+// Use one kind per screenshot: label+arrow names a UI element, a letter lets the
+// reader follow the guide text. Avoid arrow:"auto" (draws odd diagonals).
 //
 // Positions are measured in document coordinates (viewport rect + scroll offset).
 // Prefer VIEWPORT screenshots when a Vuetify dialog/menu is open: dialogs are
@@ -137,8 +144,9 @@
 
   // Public: osbAnnotate(target, opts)
   //   target     : CSS selector string or a live Element (use osbFind for labels)
-  //   opts.arrow : "auto" | {x, y}   arrow origin (document coordinates)
-  //   opts.label : string            red callout text at the arrow origin
+  //   opts.arrow : {x, y}            centre of the label chip (document coordinates); the
+  //                                  arrow runs from the chip to the nearest box edge
+  //   opts.label : string            red callout text in the chip
   //   opts.mark  : "A"               small letter badge on the box's top-left corner
   window.osbAnnotate = function osbAnnotate(target, opts = {}) {
     const svg = ensureRoot(ANN_ID, true);
@@ -157,30 +165,38 @@
     svg.appendChild(box);
 
     if (opts.arrow) {
+      // Label chip is CENTRED on the arrow origin {x, y} (document coordinates); the
+      // arrow runs from the chip edge to the nearest point on the box, so it never
+      // crosses the target. "auto" puts the chip up-left of the box (rarely good).
       let ox, oy;
       if (opts.arrow === "auto" || opts.arrow === true) {
-        ox = Math.max(12, b.left - 140);
-        oy = Math.max(12, b.top - 60);
+        ox = Math.max(60, b.left - 100);
+        oy = Math.max(20, b.top - 50);
       } else {
         ox = opts.arrow.x;
         oy = opts.arrow.y;
       }
-      const line = document.createElementNS(NS, "line");
-      line.setAttribute("x1", ox);
-      line.setAttribute("y1", oy);
-      line.setAttribute("x2", b.left);
-      line.setAttribute("y2", b.top);
-      line.setAttribute("stroke", RED);
-      line.setAttribute("stroke-width", "3");
-      line.setAttribute("marker-end", "url(#osb-arrowhead)");
-      svg.appendChild(line);
+      const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+      const fs = 15, padX = 8;
+      const w = opts.label ? opts.label.length * (fs * 0.62) + padX * 2 : 0;
+      const h = opts.label ? fs + 12 : 0;
+      const bx0 = b.left - 3, by0 = b.top - 3, bx1 = b.left + b.width + 3, by1 = b.top + b.height + 3;
+      const tx = clamp(ox, bx0, bx1), ty = clamp(oy, by0, by1);
+      const sx = clamp(tx, ox - w / 2, ox + w / 2), sy = clamp(ty, oy - h / 2, oy + h / 2);
+      if (Math.hypot(tx - sx, ty - sy) > 6) {
+        const line = document.createElementNS(NS, "line");
+        line.setAttribute("x1", sx);
+        line.setAttribute("y1", sy);
+        line.setAttribute("x2", tx);
+        line.setAttribute("y2", ty);
+        line.setAttribute("stroke", RED);
+        line.setAttribute("stroke-width", "3");
+        line.setAttribute("marker-end", "url(#osb-arrowhead)");
+        svg.appendChild(line);
+      }
 
       if (opts.label) {
-        const padX = 8, fs = 15;
-        const w = opts.label.length * (fs * 0.62) + padX * 2;
-        const h = fs + 12;
-        const lx = Math.max(2, ox - w);
-        const ly = Math.max(2, oy - h / 2);
+        const lx = ox - w / 2, ly = oy - h / 2;
         const rect = document.createElementNS(NS, "rect");
         rect.setAttribute("x", lx);
         rect.setAttribute("y", ly);
@@ -192,8 +208,9 @@
         rect.setAttribute("stroke-width", "2");
         svg.appendChild(rect);
         const text = document.createElementNS(NS, "text");
-        text.setAttribute("x", lx + padX);
-        text.setAttribute("y", ly + h / 2 + fs * 0.35);
+        text.setAttribute("x", ox);
+        text.setAttribute("y", oy + fs * 0.35);
+        text.setAttribute("text-anchor", "middle");
         text.setAttribute("fill", RED);
         text.setAttribute("font-family", "Arial, Helvetica, sans-serif");
         text.setAttribute("font-size", fs);

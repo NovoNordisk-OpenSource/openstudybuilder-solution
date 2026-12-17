@@ -75,5 +75,11 @@ async function waitForJobCompletion(jobUid, jobName) {
 }
 
 export default {
+  getJobs(params) {
+    return repository.get(resource, { params })
+  },
+  getJob(jobUid) {
+    return repository.get(`${resource}/${jobUid}`)
+  },
   waitForJobCompletion,
 }

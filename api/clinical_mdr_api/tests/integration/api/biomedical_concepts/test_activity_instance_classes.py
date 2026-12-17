@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from neomodel import db
 
 from clinical_mdr_api.main import app
 from clinical_mdr_api.models.biomedical_concepts.activity_instance_class import (
@@ -531,6 +532,38 @@ def test_edit_activity_instance_class(api_client):
     assert_response_status_code(response, 200)
 
 
+def _mapped_dataset_class_uids(activity_instance_class_uid: str) -> list[str]:
+    rows, _ = db.cypher_query(
+        """
+        MATCH (:ActivityInstanceClassRoot {uid: $uid})
+            -[:MAPS_DATASET_CLASS]->(dataset_class:DatasetClass)
+        RETURN dataset_class.uid
+        """,
+        params={"uid": activity_instance_class_uid},
+    )
+    return [row[0] for row in rows]
+
+
+@pytest.mark.parametrize("dataset_class_uid", ["", "DatasetClass_unknown"])
+def test_patch_mappings_unknown_dataset_class_keeps_mapping(
+    api_client, dataset_class_uid
+):
+    activity_instance_class = TestUtils.create_activity_instance_class(
+        name=f"mapping kept for '{dataset_class_uid}'"
+    )
+    url = f"/activity-instance-classes/{activity_instance_class.uid}/model-mappings"
+    response = api_client.patch(url, json={"dataset_class_uid": dataset_class.uid})
+    assert_response_status_code(response, 200)
+
+    response = api_client.patch(url, json={"dataset_class_uid": dataset_class_uid})
+
+    assert_response_status_code(response, 404)
+    assert response.json()["type"] == "NotFoundException"
+    assert _mapped_dataset_class_uids(activity_instance_class.uid) == [
+        dataset_class.uid
+    ]
+
+
 def test_post_activity_instance_class(api_client):
     response = api_client.post(
         "/activity-instance-classes",
@@ -957,6 +990,50 @@ def test_get_activity_item_classes_for_instance_class(api_client):
     )
     res = response.json()
     assert len(res) == 0
+
+
+def test_get_activity_item_classes_for_instance_class_collected_derived_filters(
+    api_client,
+):
+    instance_class_uid = activity_instance_classes_all[25].uid
+    url = f"/activity-instance-classes/{instance_class_uid}/activity-item-classes"
+
+    # New links get the defaults: collected, not derived
+    response = api_client.get(f"{url}?is_for_collected=true&is_for_derived=false")
+    assert_response_status_code(response, 200)
+    assert [el["name"] for el in response.json()] == ["name A", "name B"]
+
+    # Mark the link to "name B" as derived only, on the parent class as well,
+    # since links inherited from the parent are returned too
+    uids = [instance_class_uid, activity_instance_classes_all[20].uid]
+    db.cypher_query(
+        """
+        MATCH (aic:ActivityInstanceClassRoot)-[rel:HAS_ITEM_CLASS]->
+            (:ActivityItemClassRoot)-[:LATEST]->(:ActivityItemClassValue {name: 'name B'})
+        WHERE aic.uid IN $uids
+        SET rel.is_for_collected = false, rel.is_for_derived = true
+        """,
+        {"uids": uids},
+    )
+    try:
+        response = api_client.get(f"{url}?is_for_collected=true")
+        assert [el["name"] for el in response.json()] == ["name A"]
+
+        response = api_client.get(f"{url}?is_for_derived=true")
+        assert [el["name"] for el in response.json()] == ["name B"]
+
+        # Without the filters, everything is returned
+        response = api_client.get(url)
+        assert len(response.json()) == 2
+    finally:
+        db.cypher_query(
+            """
+            MATCH (aic:ActivityInstanceClassRoot)-[rel:HAS_ITEM_CLASS]->()
+            WHERE aic.uid IN $uids
+            SET rel.is_for_collected = true, rel.is_for_derived = false
+            """,
+            {"uids": uids},
+        )
 
 
 def test_get_activity_instance_class_parent_overview(api_client: TestClient) -> None:

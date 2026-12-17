@@ -1,4 +1,4 @@
-@REQ_ID:1074254
+@REQ_ID:novo-osb-urs-manage-study-design-structure
 Feature: Studies - Define Study - Study Structure - Design Matrix
 
     As a system user,

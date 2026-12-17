@@ -14,6 +14,8 @@ When('Action is confirmed by clicking continue', () => cy.clickButton('continue-
 
 When('Action is confirmed by clicking save', () => cy.clickButton('save-button'))
 
+Then('The dialog window is no longer available', () => cy.get('.v-overlay[role="dialog"]').should('not.exist'))
+
 Then('The form is no longer available', () => cy.get('[data-cy="form-body"]').should('not.exist'))
 
 Then('The form is opened and visible', () => cy.get('[data-cy="form-body"]').should("be.visible"))

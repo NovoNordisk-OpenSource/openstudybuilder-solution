@@ -1,4 +1,4 @@
-@REQ_ID:1070683 @pending_implementation
+@REQ_ID:novo-osb-urs-data-collection-standards @pending_implementation
 
 Feature: Top Admin - Multilingual CRFs
 

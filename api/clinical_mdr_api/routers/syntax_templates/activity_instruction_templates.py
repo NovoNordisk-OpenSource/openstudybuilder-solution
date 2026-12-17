@@ -469,6 +469,7 @@ Once the activity instruction template has been approved, only the surrounding t
             "model": ErrorResponse,
             "description": "Not Found - The activity instruction template with the specified 'activity_instruction_template_uid' could not be found.",
         },
+        409: _generic_descriptions.ERROR_409,
     },
 )
 def edit(
@@ -769,6 +770,7 @@ def get_parameters(
             "model": ErrorResponse,
             "description": "Not Found - The activity instruction template with the specified 'activity_instruction_template_uid' could not be found.",
         },
+        409: _generic_descriptions.ERROR_409,
     },
 )
 def create_pre_instance(

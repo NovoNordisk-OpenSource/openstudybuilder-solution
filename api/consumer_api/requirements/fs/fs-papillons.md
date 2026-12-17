@@ -30,6 +30,54 @@ Response must include information about schedule of activities, i.e. matrix of a
 | ---------------------------- | ---------------------- |
 | tests/v1/test_api_studies.py | test_get_papillons_soa |
 
+# Trial Summary
+
+## FS-ConsumerApi-Papillons-TrialSummary-Get-010 [`URS-ConsumerApi-Studies-Papillons`]
+
+Consumers must be able to retrieve the SDTM Trial Summary (TS) rows of a released study version in the Papillons-suitable format by calling the `GET /papillons/trial-summary` endpoint.
+
+### Request
+
+Consumer must send the `study_uid` query parameter.
+
+Endpoint must support the following optional query parameters:
+
+- study_value_version
+- datetime
+- page_size
+- page_number
+
+If both `study_value_version` and `datetime` are omitted, the latest released study version must be used. `study_value_version` must select that released version; `datetime` must select the latest version released at or before that datetime; if none was released by then, the response must be an empty list. A `study_value_version` that is not a released version must return 404. Providing both must be refused with 400.
+
+### Response
+
+Response must include the TS rows (`STUDYID`, `DOMAIN`, `TSSEQ`, `TSPARMCD`, `TSPARM`, `TSVAL`, `TSVALNF`, `TSVALCD`, `TSVCDREF`, `TSVCDVER`) of the selected released version, equal to the main API's SDTM TS listing for the same version, with `TSSEQ` numbered 1, 2, ... within each `TSPARMCD`, together with the study version used.
+
+A parameter with a null flavor must have `TSVALNF` set and `TSVAL`, `TSVALCD` and `TSVCDREF` empty.
+
+An unknown study must return 404. A study without a released version must return an empty list.
+
+### Test coverage
+
+| Test File                                 | Test Function                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------- |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_defaults_to_latest_released_version              |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_selects_released_version_by_study_value_version  |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_selects_released_version_by_datetime             |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_refuses_version_and_datetime_together_400        |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_datetime_after_latest_lock_selects_latest_release |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_datetime_while_first_release_locked_selects_it    |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_datetime_before_any_release_is_empty             |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_malformed_datetime_400                           |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_nonexistent_study_value_version_is_404           |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_unreleased_study_value_version_is_404            |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_rows_match_main_ts_listing_plus_tsseq            |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_tsseq_numbered_within_each_tsparmcd              |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_pagination_slices_the_rows                       |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_null_flavour_only_in_tsvalnf                     |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_unknown_study_is_404                             |
+| tests/v1/test_papillons_trial_summary.py  | test_trial_summary_study_without_released_version_is_empty          |
+
 # Non-Standard Variables
 
 ## FS-ConsumerApi-Papillons-NonStandardVariables-Get-010 [`URS-ConsumerApi-Library-Papillons-NonStandardVariables`]
@@ -103,6 +151,98 @@ Response must include an `auxiliary_devices` list, ordered by `order`. Each item
 | tests/v1/test_api_study_metadata.py   | test_get_study_metadata_returns_200_and_shape              |
 | tests/v1/test_api_study_metadata.py   | test_get_study_metadata_auxiliary_devices_shape_and_content |
 
+## FS-ConsumerApi-Papillons-StudyMetadata-MeddraVersions-Get-010 [`URS-ConsumerApi-Studies-Papillons`]
+
+Consumers must be able to retrieve the MedDRA version selected for a study by calling the `GET /papillons/study-metadata` endpoint.
+
+### Request
+
+Same parameters as the rest of `GET /papillons/study-metadata`: `project_id` and `study_number`, optionally `subpart` and one of `study_version_number` or `datetime`.
+
+### Response
+
+Response must include a `meddra_version` object (`null` when the study has none), holding only a dictionary term from the MedDRA library; selections of other dictionaries (e.g. SNOMED) must not appear. A study has at most one MedDRA version. It must hold the selection `uid`, its `order`, its `description`, and the selected MedDRA version term (`term`) with its `term_uid`, `name`, `dictionary_id` (the version, e.g. `27.1`), dictionary codelist (`codelist_uid`, `codelist_name`) and `library_name`.
+
+### Test coverage
+
+| Test File                             | Test Function                                                       |
+| ------------------------------------- | ------------------------------------------------------------------- |
+| tests/v1/test_api_study_metadata.py   | test_get_study_metadata_returns_200_and_shape                       |
+| tests/v1/test_api_study_metadata.py   | test_get_study_metadata_meddra_version_shape_and_content           |
+
+## FS-ConsumerApi-Papillons-StudyMetadata-Subgroups-Get-010 [`URS-ConsumerApi-Studies-Papillons`]
+
+Consumers must be able to retrieve the subgroup factors selected for a study, with their subgroup levels, by calling the `GET /papillons/study-metadata` endpoint.
+
+### Request
+
+Same parameters as the rest of `GET /papillons/study-metadata`: `project_id` and `study_number`, optionally `subpart_acronym` and one of `study_value_version` or `datetime`.
+
+### Response
+
+Response must include a `subgroup_factors` list, ordered by `order`. Each item must hold the factor `uid`, `order`, `name`, `short_name`, `code`, `desc`, the library activity instance measuring the factor (`activity_instance` with `uid`, `name`, `nci_concept_id`, `nci_concept_name`, `param_code`, `topic_code` and `version`, null when not set) and its `subgroup_levels`, ordered by level order.
+
+Each subgroup level must hold the level `uid`, `order`, `name`, `short_name`, `code`, `desc` and the selected data response value term (`data_response_value`, null when not set), resolved with its codelist at the study's CT package date like other CT terms in this response. Levels are only returned nested in their factor; there is no standalone list of subgroup levels.
+
+### Test coverage
+
+| Test File                           | Test Function                                         |
+| ----------------------------------- | ----------------------------------------------------- |
+| tests/v1/test_api_study_metadata.py | test_get_study_metadata_returns_200_and_shape         |
+| tests/v1/test_api_study_metadata.py | test_get_study_metadata_subgroup_factors_and_levels   |
+
+## FS-ConsumerApi-Papillons-StudyMetadata-DesignPopulations-Get-010 [`URS-ConsumerApi-Studies-Papillons`]
+
+Consumers must be able to retrieve the design populations defined for a study, with the study cohorts linked to them, by calling the `GET /papillons/study-metadata` endpoint.
+
+### Request
+
+Same parameters as the rest of `GET /papillons/study-metadata`: `project_id` and `study_number`, optionally `subpart_acronym` and one of `study_value_version` or `datetime`.
+
+### Response
+
+Response must include a `design_populations` list, ordered by `order`. Each item must hold the population `uid`, `order`, `group_id`, `name`, `definition`, `notes`, `population_type` (`GENERAL` or `STUDY_BRANCHING`), the library activity instance linked to the population (`activity_instance` with `uid`, `name`, `nci_concept_id`, `nci_concept_name`, `param_code`, `topic_code` and `version`, null when not set) and its `cohorts`, ordered by cohort order.
+
+Each nested cohort must hold the cohort `uid`, `order`, `name`, `short_name`, `code`, `no_subject`, `desc` and the selected data response value term (`data_response_value`, null when not set), resolved with its codelist at the study's CT package date like other CT terms in this response. Only cohorts linked to the population are nested in it; a population without linked cohorts has an empty `cohorts` list. The existing top-level `cohorts` list is unchanged and continues to list all study cohorts.
+
+### Test coverage
+
+| Test File                           | Test Function                                              |
+| ----------------------------------- | ---------------------------------------------------------- |
+| tests/v1/test_api_study_metadata.py | test_get_study_metadata_returns_200_and_shape              |
+| tests/v1/test_api_study_metadata.py | test_get_study_metadata_design_populations_with_cohorts    |
+
+## FS-ConsumerApi-Papillons-StudyMetadata-Compounds-Get-010 [`URS-ConsumerApi-Studies-Papillons`]
+
+Consumers must be able to retrieve the compounds selected for a study, and the dosings of those compounds, by calling the `GET /papillons/study-metadata` endpoint.
+
+### Request
+
+Same parameters as the rest of `GET /papillons/study-metadata`: `project_id` and `study_number`, optionally `subpart_acronym` and one of `study_value_version` or `datetime`.
+
+### Response
+
+Response must include a `compounds` list, ordered by compound `order`. Each item must hold the study compound `uid`, its `order`, the library compound (`compound_uid`, `compound_name`), the type of treatment as a conflict-aware CT term object (`type_of_treatment`, null when not set), the dosage forms of the compound's pharmaceutical products as a list of conflict-aware CT term objects (`dosage_forms`, empty when there are none), and `other_information`.
+
+Response must include a `compound_dosings` list, ordered by dose `order`. Dose order is numbered across all the study's dosings, not per compound. Each item must hold the dosing `uid`, its `order`, the study compound it belongs to (`study_compound_uid`, which joins to `compounds[].uid`) and its study element (`element_uid`, which joins to `elements[].uid`).
+
+The dose and the dose frequency of a dosing are each either a library value or study level free text, never both. Both sides must be returned, with the unused side null:
+
+- dose: `dose_value`, `dose_unit_uid` and `dose_unit_name`, or `free_text_dose_value`
+- dose frequency: `dose_frequency` as a conflict-aware CT term object, or `free_text_dose_frequency`
+
+Each dosing must also hold the activity instance used to collect the dose, when set: its library uid (`dose_collection_activity_instance_uid`), its name (`dose_collection_activity_instance_name`) and its topic code (`dose_collection_topic_cd`, the same value `GET /papillons/soa` returns as `topic_cd`).
+
+CT terms are resolved at the study's CT package date. The compound name and the dose unit name are the current library names.
+
+### Test coverage
+
+| Test File                             | Test Function                                       |
+| ------------------------------------- | --------------------------------------------------- |
+| tests/v1/test_api_study_metadata.py   | test_get_study_metadata_returns_200_and_shape       |
+| tests/v1/test_api_study_metadata.py   | test_get_study_metadata_compounds_shape_and_content |
+| tests/v1/test_api_study_metadata.py   | test_get_study_metadata_compounds_locked_version    |
+
 # Topic Code Definitions
 
 ## FS-ConsumerApi-Papillons-TopicCdDef-Get-010 [`URS-ConsumerApi-Library-Papillons-TopicCodeDefinitions`]
@@ -153,3 +293,102 @@ Activity instances that have never been approved (Draft only) must not be includ
 | tests/v1/test_papillons_topic_cd_def.py    | test_datetime_between_two_final_versions_returns_the_earlier_one |
 | tests/v1/test_papillons_topic_cd_def.py    | test_datetime_before_creation_returns_nothing |
 | tests/v1/test_papillons_topic_cd_def.py    | test_invalid_parameters_are_rejected |
+
+# Library endpoints in the Papillons group
+
+## FS-ConsumerApi-Papillons-Library-Get-010 [`URS-ConsumerApi-Library-Papillons-Library`]
+
+Consumers must be able to retrieve library CT codelists, CT codelist terms, activities, activity instances and activity item classes within the Papillons group by calling the following endpoints:
+
+- `GET /papillons/ct/codelists` (same as `GET /library/ct/codelists`)
+- `GET /papillons/ct/codelist-terms` (same as `GET /library/ct/codelist-terms`)
+- `GET /papillons/activities` (same as `GET /library/activities`)
+- `GET /papillons/activity-instances` (same as `GET /library/activity-instances`)
+- `GET /papillons/activity-item-classes` (same as `GET /library/activity-item-classes`)
+
+### Request
+
+Each endpoint must accept the same query parameters, with the same defaults and validation, as its Library endpoint.
+
+### Response
+
+Each endpoint must return the same items, in the same order and shape, as its Library endpoint for the same request. Only the paths in the pagination links differ: they point to the Papillons endpoint.
+
+### Test coverage
+
+| Test File                          | Test Function                                      |
+| ---------------------------------- | -------------------------------------------------- |
+| tests/v1/test_papillons_library.py | test_papillons_items_equal_library                 |
+| tests/v1/test_papillons_library.py | test_papillons_pagination_links_use_papillons_path |
+| tests/v1/test_papillons_library.py | test_papillons_invalid_page_size_is_400            |
+| tests/v1/test_papillons_library.py | test_papillons_routes_are_tagged_papillons         |
+
+# CT Catalogues
+
+## FS-ConsumerApi-Papillons-CTCatalogues-Get-010 [`URS-ConsumerApi-Library-Papillons-ControlledTerminologyPackages`]
+
+Consumers must be able to retrieve the list of CT catalogues by calling the `GET /papillons/ct/catalogues` endpoint.
+
+### Request
+
+Endpoint must support the following optional query parameters:
+
+- library_name
+- page_size
+- page_number
+
+### Response
+
+Response must be a paginated list with one item per CT catalogue: its `name`, and the `library_name` of the library that contains it (`null` when no library contains it), sorted by ascending name.
+
+With `library_name`, only the catalogues of that library must be returned; an unknown library must return an empty page.
+
+### Test coverage
+
+| Test File                                         | Test Function                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------ |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_catalogues_fields_and_sorted_by_name                       |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_catalogues_catalogue_without_library_has_null_library_name |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_catalogues_filter_library_name                             |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_catalogues_unknown_library_empty_page                      |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_catalogues_pagination                                      |
+
+# CT Packages
+
+## FS-ConsumerApi-Papillons-CTPackages-Get-010 [`URS-ConsumerApi-Library-Papillons-ControlledTerminologyPackages`]
+
+Consumers must be able to retrieve the list of CT packages by calling the `GET /papillons/ct/packages` endpoint.
+
+### Request
+
+Endpoint must support the following optional query parameters:
+
+- catalogue_name
+- standards_only (default `true`)
+- sponsor_only (default `false`; when `true`, it overrides `standards_only`)
+- sort_by (`name`, `effective_date` or `catalogue_name`; default `name`)
+- sort_order
+- page_size
+- page_number
+
+### Response
+
+Response must be a paginated list with one item per CT package and the fields `uid`, `catalogue_name`, `name`, `label`, `description`, `href`, `registration_status`, `source`, `extends_package`, `import_date`, `effective_date` and `author_username`.
+
+By default, only standard packages (packages that extend no package) must be returned; with `sponsor_only`, only sponsor packages; with `standards_only=false`, both. With `catalogue_name`, only that catalogue's packages must be returned; an unknown catalogue must return an empty page.
+
+### Test coverage
+
+| Test File                                         | Test Function                                                 |
+| ------------------------------------------------- | ------------------------------------------------------------- |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_default_returns_standard_packages_only       |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_sponsor_only                                 |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_standards_only_false_returns_all_with_fields |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_filter_catalogue_name                        |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_unknown_catalogue_empty_page                 |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_sorting                                      |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_sort_by_catalogue_name_differs_from_name     |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_default_sort_is_name                         |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_pagination                                   |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_invalid_sort_by_is_400                       |
+| tests/v1/test_papillons_ct_catalogues_packages.py | test_ct_packages_invalid_page_size_is_400                     |

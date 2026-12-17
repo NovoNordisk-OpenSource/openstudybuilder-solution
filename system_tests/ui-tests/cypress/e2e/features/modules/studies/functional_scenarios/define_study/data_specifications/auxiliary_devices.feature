@@ -1,10 +1,14 @@
-@REQ_ID:XXX
+@REQ_ID:novo-osb-urs-study-data-specification
 Feature: Studies - Define Study - Data Specificaitons - Auxiliary Devices
 
     Background: User is logged in and study has been selected
         Given The user is logged in
         And User selects study with id 'CDISC DEV-9876'
 
+    Scenario: [Test data] User must be able to turn on study auxiliary devises feature flag and prepare the test data
+        When [API] The feature flag 'study_auxiliary_devices' is enabled
+        And [API] The selected study Auxiliary Devices are cleared
+    
     @smoke_test
     Scenario: [Navigation] User must be able to navigate to Study Auxiliary Devices page using side menu
         And The '/studies' page is opened
@@ -52,7 +56,7 @@ Feature: Studies - Define Study - Data Specificaitons - Auxiliary Devices
         And Form save button is clicked
         Then The auxiliary device is added to the table
 
-    Scenario: [Actions][Edit] User must be able to remove Auxiliary Devices from study
+    Scenario: [Actions][Remove] User must be able to remove Auxiliary Devices from study
         Given [API] The auxiliary device exists for current study
         Given The page 'data_specifications/auxiliary_devices' is opened for current study
         When The user intercepts the auxiliary device delete request
@@ -99,5 +103,5 @@ Feature: Studies - Define Study - Data Specificaitons - Auxiliary Devices
         Given [API] The auxiliary device exists for current study
         Given The page 'data_specifications/auxiliary_devices' is opened for current study
         When The user intercepts audit trail request
-        When The 'History' option is clicked from the three dot menu list for auxiliary device
+        When The 'History' option is clicked from the three dot menu list
         Then The audit trail panel for auxiliary devices is displaying relevant audit information

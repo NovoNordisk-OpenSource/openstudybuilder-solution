@@ -30,12 +30,13 @@
             />
           </v-col>
         </v-row>
+        <!-- Read-only display of the chosen element. Bound one way, because
+             resetting the form would otherwise write into a cleared element. -->
         <template v-if="form.study_element">
           <v-row>
             <v-col cols="6">
               <v-text-field
-                v-if="form.study_element"
-                v-model="form.study_element.order"
+                :model-value="form.study_element.order"
                 :label="$t('StudyCompoundDosingForm.element_order')"
                 data-cy="study-element-order"
                 row
@@ -48,7 +49,7 @@
           <v-row>
             <v-col cols="6">
               <v-text-field
-                v-model="form.study_element.element_type.term_name"
+                :model-value="form.study_element.element_type?.term_name"
                 :label="$t('StudyCompoundDosingForm.element_type')"
                 data-cy="study-element-type"
                 row
@@ -58,7 +59,7 @@
             </v-col>
             <v-col cols="6">
               <v-text-field
-                v-model="form.study_element.element_subtype.term_name"
+                :model-value="form.study_element.element_subtype?.term_name"
                 :label="$t('StudyCompoundDosingForm.element_subtype')"
                 data-cy="study-element-subtype"
                 row
@@ -70,7 +71,7 @@
           <v-row>
             <v-col cols="6">
               <v-text-field
-                v-model="form.study_element.name"
+                :model-value="form.study_element.name"
                 :label="$t('StudyCompoundDosingForm.element_name')"
                 data-cy="study-element-name"
                 row
@@ -80,7 +81,7 @@
             </v-col>
             <v-col cols="6">
               <v-text-field
-                v-model="form.study_element.short_name"
+                :model-value="form.study_element.short_name"
                 :label="$t('StudyCompoundDosingForm.element_short_name')"
                 data-cy="study-element-short-name"
                 row
@@ -92,7 +93,7 @@
           <v-row>
             <v-col cols="12">
               <v-text-field
-                v-model="form.study_element.description"
+                :model-value="form.study_element.description"
                 :label="$t('StudyCompoundDosingForm.element_description')"
                 data-cy="study-element-description"
                 row
@@ -755,14 +756,20 @@ onMounted(() => {
 })
 
 function getAllProductIngredients() {
-  form.value.study_compound.medicinal_product.pharmaceutical_products.forEach(
-    (item) =>
-      pharmaceuticalProducts.getObject(item.uid).then((resp) => {
-        const ingredients = resp.data.formulations
-          .map((formulation) => formulation.ingredients)
-          .flat()
-        allIngredients.value = ingredients
-      })
+  // The compound is cleared when the form resets after a save or cancel
+  const products =
+    form.value.study_compound?.medicinal_product?.pharmaceutical_products
+  if (!products) {
+    allIngredients.value = []
+    return
+  }
+  products.forEach((item) =>
+    pharmaceuticalProducts.getObject(item.uid).then((resp) => {
+      const ingredients = resp.data.formulations
+        .map((formulation) => formulation.ingredients)
+        .flat()
+      allIngredients.value = ingredients
+    })
   )
 }
 
@@ -806,6 +813,7 @@ async function submit() {
   data.study_element_uid = data.study_element.element_uid
   delete data.study_element
   data.study_compound_uid = data.study_compound.study_compound_uid
+  delete data.study_compound
   delete data.study_activity_instance
 
   // Each pair — dose_value_uid/free_text_dose_value and

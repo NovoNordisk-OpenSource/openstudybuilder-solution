@@ -10,6 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from clinical_mdr_api.domains.enums import StudyDesignClassEnum
+from clinical_mdr_api.domains.study_selections.study_selection_cohort import (
+    StudyCohortType,
+)
 from clinical_mdr_api.main import app
 from clinical_mdr_api.models.study_selections.study import Study
 from clinical_mdr_api.models.study_selections.study_selection import StudySelectionArm
@@ -482,16 +485,19 @@ def test_derived_number_of_subjects_property(api_client):
         json={"value": StudyDesignClassEnum.MANUAL.value},
     )
     assert_response_status_code(response, 200)
-    # Verify StudyBranchArms are removed when switching from Cohort stepper to Study with arms only
+    # Verify StudyBranchArms are kept when switching from Cohort stepper to Study with arms only
     response = api_client.get(f"/studies/{test_study.uid}/study-branch-arms")
     assert_response_status_code(response, 200)
     study_branch_arms = response.json()["items"]
-    assert len(study_branch_arms) == 0
-    # Verify StudyCohorts are removed when switching from Cohort stepper to Study with arms only
+    assert len(study_branch_arms) == 3
+    # Verify StudyCohorts are kept when switching from Cohort stepper to Study with arms only,
+    # showing their own number_of_subjects rather than the sum of their StudyBranchArms
     response = api_client.get(f"/studies/{test_study.uid}/study-cohorts")
     assert_response_status_code(response, 200)
     study_cohorts = response.json()["items"]
-    assert len(study_cohorts) == 0
+    assert len(study_cohorts) == 2
+    assert study_cohorts[0]["number_of_subjects"] == 30
+    assert study_cohorts[1]["number_of_subjects"] == 70
 
     response = api_client.get(f"/studies/{test_study.uid}/study-arms")
     assert_response_status_code(response, 200)
@@ -528,12 +534,13 @@ def test_derived_number_of_subjects_property(api_client):
     assert len(study_arms) == 1
     assert study_arms[0]["number_of_subjects"] == 0
 
+    # The cohorts kept from the Cohort stepper are still there, along with the new one
     response = api_client.get(f"/studies/{test_study.uid}/study-cohorts")
     assert_response_status_code(response, 200)
     study_cohorts = response.json()["items"]
-    assert len(study_cohorts) == 1
-    assert study_cohorts[0]["number_of_subjects"] == 0
-    assert study_cohorts[0]["name"] == orphaned_cohort.name
+    assert len(study_cohorts) == 3
+    assert all(cohort["number_of_subjects"] == 0 for cohort in study_cohorts)
+    assert orphaned_cohort.name in [cohort["name"] for cohort in study_cohorts]
 
     # Verify StudyBranchArms are removed when switching from Study with arms only to Cohort stepper
     response = api_client.get(f"/studies/{test_study.uid}/study-branch-arms")
@@ -569,14 +576,14 @@ def test_study_arms_branches_and_cohorts_endpoint(api_client):
         study_uid=test_study.uid,
         name="cohort name 1",
         short_name="cohort name 1",
-        arm_uids=[study_arm.arm_uid],
+        cohort_type=StudyCohortType.STUDY_BRANCHING,
     )
 
     study_cohort_2 = TestUtils.create_study_cohort(
         study_uid=test_study.uid,
         name="cohort name 2",
         short_name="cohort name 2",
-        arm_uids=[study_arm.arm_uid],
+        cohort_type=StudyCohortType.STUDY_BRANCHING,
     )
 
     study_branch_arm_1 = TestUtils.create_study_branch_arm(
@@ -832,7 +839,7 @@ def test_study_branch_arm_is_not_updated_when_same_payload_is_sent(api_client):
         study_uid=test_study.uid,
         name="cohort name 1",
         short_name="cohort name 1",
-        arm_uids=[study_arm.arm_uid],
+        cohort_type=StudyCohortType.STUDY_BRANCHING,
     )
     study_branch_arm = TestUtils.create_study_branch_arm(
         study_uid=test_study.uid,

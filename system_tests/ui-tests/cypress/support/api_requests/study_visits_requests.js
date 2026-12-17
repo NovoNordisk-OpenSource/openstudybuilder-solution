@@ -1,6 +1,6 @@
 const ctTermUrl = (codelistName) => `/ct/codelists/terms?page_size=100&codelist_submission_value=${codelistName}`
 const studyEpochsUrl = (study_uid) =>  `/studies/${study_uid}/study-epochs`
-const studyVisitsUrl = (study_uid) =>  `/studies/${study_uid}/study-visits`
+const studyVisitsUrl = (study_uid) =>  `/studies/${study_uid}/study-visits?page_size=0`
 const studyActivitySchedulesUrl = (study_uid) =>  `/studies/${study_uid}/study-activity-schedules`
 const studyVisitsTotalCountUrl = (study_uid) =>  `/studies/${study_uid}/study-visits?total_count=true`
 const studyVisitUrl = (study_uid, visit_uid) => `/studies/${study_uid}/study-visits/${visit_uid}`

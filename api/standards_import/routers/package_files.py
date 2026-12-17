@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Path, Query, Request, status
 
 from common.auth import rbac
 from common.auth.dependencies import security
+from common.models.iso_dates import ISO_8601_DATE
 from standards_import.common import ERROR_RESPONSES, NOT_FOUND_RESPONSES
 from standards_import.models.changelog import ChangelogEntry, StagedChangelogFile
 from standards_import.models.jobs import Job
@@ -90,6 +91,7 @@ async def upload_package_file(request: Request) -> StagedPackageFile:
 def get_package_files(
     effective_date: Annotated[
         date | None,
+        ISO_8601_DATE,
         Query(description="Only return files belonging to this effective date"),
     ] = None,
 ) -> list[StagedPackageFile]:
@@ -120,7 +122,9 @@ instead of appearing to have fewer of them than were uploaded.""",
 )
 def get_package_diff_summaries(
     effective_date: Annotated[
-        date, Query(description="Effective date of the release to summarise")
+        date,
+        ISO_8601_DATE,
+        Query(description="Effective date of the release to summarise"),
     ],
 ) -> list[PackageDiffSummary]:
     return ct_diff_service.get_diff_summaries(effective_date)
@@ -145,7 +149,7 @@ def get_previous_release(
         str, Path(description="Catalogue name, for example `SDTM CT`")
     ],
     effective_date: Annotated[
-        date, Query(description="Effective date of the package to diff")
+        date, ISO_8601_DATE, Query(description="Effective date of the package to diff")
     ],
 ) -> PreviousReleaseInfo:
     return ct_diff_service.get_previous_release(catalogue, effective_date)
@@ -180,7 +184,7 @@ def get_package_diff(
         str, Path(description="Catalogue name, for example `SDTM CT`")
     ],
     effective_date: Annotated[
-        date, Query(description="Effective date of the package to diff")
+        date, ISO_8601_DATE, Query(description="Effective date of the package to diff")
     ],
     include_changelog: Annotated[
         bool,
@@ -225,7 +229,9 @@ def get_concept_history(
         str, Path(description="Concept id of the codelist or term, e.g. `C12360`")
     ],
     effective_date: Annotated[
-        date, Query(description="Effective date of the release the history ends at")
+        date,
+        ISO_8601_DATE,
+        Query(description="Effective date of the release the history ends at"),
     ],
     releases: Annotated[
         int,
@@ -274,8 +280,9 @@ and then nothing — it records what it found, and that is the only thing it wri
 Published entries whose name does not end with an effective date cannot be placed under a
 catalogue and are counted rather than failing the run.
 
-Needs `STANDARDS_IMPORT_CDISC_API_BASE_URL` to be configured; without it the call is
-refused immediately rather than starting a job that could only fail, which would be
+Reads from the CDISC Library at `STANDARDS_IMPORT_CDISC_API_BASE_URL`, which defaults to
+`https://library.cdisc.org/api`. If it has been set to empty, the call is refused
+immediately rather than starting a job that could only fail, which would be
 indistinguishable from CDISC having published nothing new. Refused as well while another
 discovery run is already in progress — there is one at a time, not one per release.
 
@@ -332,7 +339,9 @@ afterwards, which is what turns these into review items.""",
 )
 async def upload_pairing_file(
     request: Request,
-    effective_date: Annotated[date, Path(description="Effective date of the release")],
+    effective_date: Annotated[
+        date, ISO_8601_DATE, Path(description="Effective date of the release")
+    ],
     source_file: Annotated[
         str, Query(description="Name to record this workbook under, e.g. the filename")
     ],
@@ -349,7 +358,9 @@ async def upload_pairing_file(
     summary="List the codelist pairings uploaded for this release",
 )
 def get_pairing_files(
-    effective_date: Annotated[date, Path(description="Effective date of the release")],
+    effective_date: Annotated[
+        date, ISO_8601_DATE, Path(description="Effective date of the release")
+    ],
 ) -> list[dict[str, Any]]:
     return staging_service.get_pairings(effective_date)
 
@@ -399,7 +410,9 @@ these in the legacy binary `.xls` format; an `.xlsx` re-saved from one is not re
 )
 async def upload_changelog_file(
     request: Request,
-    effective_date: Annotated[date, Path(description="Effective date of the release")],
+    effective_date: Annotated[
+        date, ISO_8601_DATE, Path(description="Effective date of the release")
+    ],
     source_file: Annotated[
         str,
         Query(description="Name to record this spreadsheet under, e.g. the filename"),
@@ -433,7 +446,9 @@ reach entries about a codelist CDISC retired in this release: with no codelist l
 the package, there is no row in that view for one to appear under.""",
 )
 def get_changelog(
-    effective_date: Annotated[date, Path(description="Effective date of the release")],
+    effective_date: Annotated[
+        date, ISO_8601_DATE, Path(description="Effective date of the release")
+    ],
     catalogue: Annotated[
         str | None, Query(description="Only this catalogue, for example `SDTM CT`")
     ] = None,

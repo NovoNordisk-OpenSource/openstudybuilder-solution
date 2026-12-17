@@ -99,7 +99,7 @@ def db_get_list_of_studies_with_versions():
         WITH collect(DISTINCT sr_deleted.uid) AS deleted_uids, sr, hv, sv        
         WHERE not sr.uid in deleted_uids
         WITH DISTINCT sr.uid as uid, [item IN collect(hv) | {number: item.version, status: item.status}] AS versions
-        RETURN uid, apoc.coll.toSet([v IN versions WHERE v.number IS NOT NULL | v.number]) AS version_numbers
+        RETURN uid, coll.distinct([v IN versions WHERE v.number IS NOT NULL | v.number]) AS version_numbers
         ORDER BY uid
     """
     response, _ = db.cypher_query(query)

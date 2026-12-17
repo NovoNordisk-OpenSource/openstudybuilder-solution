@@ -1,4 +1,4 @@
-@REQ_ID:1070679
+@REQ_ID:novo-osb-urs-sponsor-ct-for-cdisc-ct
 Feature: Library - Code Lists - Trial Summary Parameters - General Functionality
 
     As a user, I want to verify that the Trial Summary Parameters generic functions work correctly.

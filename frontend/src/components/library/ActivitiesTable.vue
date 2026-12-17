@@ -47,6 +47,11 @@
       :modifiable-table="!isExpand()"
       :disable-filtering="source === 'activities-by-grouping'"
       :hide-search-field="source === 'activities-by-grouping'"
+      :advanced-search="source !== 'activities-by-grouping'"
+      :search-key="source === 'activities-by-grouping' ? '*' : null"
+      :search-fields="[nameSearchLabel]"
+      :search-field-labels="searchFieldLabels"
+      :table-schema="tableSchema"
       :initial-sort-by="[{ key: 'name', order: 'asc' }]"
       :history-config="{
         excludedHeaders: historyExcludedHeaders,
@@ -383,6 +388,9 @@
       <template #[`item.activities.name`]="{ item }">
         {{ activitiesDisplay(item) }}
       </template>
+      <template #[`item.is_derived`]="{ item }">
+        {{ $filters.yesno(item.is_derived) }}
+      </template>
       <template #[`item.is_research_lab`]="{ item }">
         {{ $filters.yesno(item.is_research_lab) }}
       </template>
@@ -637,6 +645,7 @@ import ActivityInstanceLinkingForm from '@/components/library/ActivityInstanceLi
 import ActivitiesCreateSponsorFromRequestedForm from '@/components/library/ActivitiesCreateSponsorFromRequestedForm.vue'
 import libConstants from '@/constants/libraries'
 import { useAccessGuard } from '@/composables/accessGuard'
+import { useTableSchema } from '@/composables/tableSchema'
 import NCIConceptLink from '@/components/tools/NCIConceptLink.vue'
 import filteringParameters from '@/utils/filteringParameters'
 import statuses from '@/constants/statuses'
@@ -663,6 +672,13 @@ const featureFlagsStore = useFeatureFlagsStore()
 const notificationHub = inject('notificationHub')
 const roles = inject('roles')
 const tableRef = ref()
+// Which fields can be searched and filtered is declared by the API. The expandable
+// tab of the groups has no search bar, nor the endpoint describing it
+const { schema: tableSchema } = useTableSchema(() =>
+  props.source === 'activities-by-grouping'
+    ? Promise.resolve({ data: null })
+    : activitiesApi.getTableSchema(props.source)
+)
 const groupFormRef = ref()
 
 const baseActions = [
@@ -938,6 +954,8 @@ const instantiationsHeaders = [
     key: 'activity_instance_class.name',
   },
   { title: t('ActivityTable.instance'), key: 'name' },
+  { title: t('ActivityTable.is_derived'), key: 'is_derived' },
+  { title: t('ActivityTable.abbreviation'), key: 'abbreviation' },
   {
     title: t('ActivityTable.nci_concept_id'),
     key: 'nci_concept_id',
@@ -1085,7 +1103,7 @@ const isStatusLoading = ref(false)
 const onlyArchivedLibrary = ref(false)
 
 const statusTabs = [
-  { value: 'all', label: 'All' },
+  { value: 'all', label: t('_global.all') },
   { value: 'final', label: 'Final' },
   { value: 'retired', label: 'Retired' },
   { value: 'draft', label: 'Draft' },
@@ -1143,6 +1161,29 @@ const currentHeaders = computed(() => {
       return instantiationsHeaders
   }
   return []
+})
+
+// The name is labelled after the tab ("Activity", "Instance", ...)
+const nameSearchLabel = computed(
+  () => currentHeaders.value.find((header) => header.key === 'name')?.title
+)
+// The other searchable fields are named as their column, wherever the tabs show it
+const searchFieldLabels = computed(() => {
+  const labels = Object.fromEntries(
+    [
+      ...activitiesHeaders,
+      ...requestedHeaders,
+      ...activityGroupHeaders,
+      ...instantiationsHeaders,
+    ]
+      .filter((header) => header.key !== 'name' && header.title)
+      .map((header) => [header.key, header.title])
+  )
+  // Only the requested activities have a request
+  if (!props.requested) {
+    delete labels.request_rationale
+  }
+  return labels
 })
 
 const newWizardStepper = computed(() => {
@@ -1493,11 +1534,24 @@ function fetchActivities(filters, options, filtersUpdated) {
       props.source !== 'activities-by-grouping'
         ? props.source
         : 'activity-groups'
-    activitiesApi.get(params, source).then((resp) => {
-      activities.value = transformItems(resp.data.items)
-      total.value = resp.data.total
-      isStatusLoading.value = false
-    })
+    const searchTerm = (options?.search ?? tableRef.value?.search ?? '').trim()
+    if (searchTerm && props.source !== 'activities-by-grouping') {
+      params.search = searchTerm
+      params.search_mode = tableRef.value?.searchMode
+      if (tableRef.value?.searchFieldsParam) {
+        params.search_fields = tableRef.value.searchFieldsParam
+      }
+    }
+    activitiesApi
+      .get(params, source)
+      .then((resp) => {
+        activities.value = transformItems(resp.data.items)
+        total.value = resp.data.total
+        isStatusLoading.value = false
+      })
+      .catch(() => {
+        isStatusLoading.value = false
+      })
     if (groupFormRef.value) {
       groupFormRef.value.getGroups()
     }

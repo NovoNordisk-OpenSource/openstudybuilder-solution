@@ -18,11 +18,14 @@ from clinical_mdr_api.services.controlled_terminologies.ct_package import (
 from common.auth import rbac
 from common.auth.dependencies import security
 from common.models.error import ErrorResponse
+from common.models.iso_dates import ISO_8601_DATE
 
 # Prefixed with "/ct"
 router = APIRouter()
 
 CTCodelistUid = Path(description="The unique id of the CTCodelist")
+
+CatalogueName = Annotated[str, Query(max_length=255)]
 
 
 @router.get(
@@ -39,6 +42,7 @@ def get_packages(
     catalogue_name: Annotated[
         str | None,
         Query(
+            max_length=255,
             description="If specified, only packages from given catalogue are returned.",
         ),
     ] = None,
@@ -77,9 +81,10 @@ def get_packages(
     },
 )
 def get_packages_changes_between_codelists_and_terms(
-    catalogue_name: str,
+    catalogue_name: CatalogueName,
     old_package_date: Annotated[
         date,
+        ISO_8601_DATE,
         Query(
             description="The date for the old package, for instance '2020-03-27'"
             "\n_the possible dates for given catalogue_name can be retrieved by the /ct/packages/dates endpoint",
@@ -87,6 +92,7 @@ def get_packages_changes_between_codelists_and_terms(
     ],
     new_package_date: Annotated[
         date,
+        ISO_8601_DATE,
         Query(
             description="The datetime for the new package, for instance '2020-06-26'"
             "\n_the possible dates for given catalogue_name can be retrieved by the /ct/packages/dates endpoint",
@@ -112,10 +118,11 @@ def get_packages_changes_between_codelists_and_terms(
     },
 )
 def get_packages_changes_between_codelist_and_all_associated_terms(
-    catalogue_name: str,
+    catalogue_name: CatalogueName,
     codelist_uid: Annotated[str, CTCodelistUid],
     old_package_date: Annotated[
         date,
+        ISO_8601_DATE,
         Query(
             description="The date for the old package, for instance '2020-03-27'"
             "\n_the possible dates for given catalogue_name can be retrieved by the /ct/packages/dates endpoint",
@@ -123,6 +130,7 @@ def get_packages_changes_between_codelist_and_all_associated_terms(
     ],
     new_package_date: Annotated[
         date,
+        ISO_8601_DATE,
         Query(
             description="The date for the new package, for instance '2020-06-26'"
             "\n_the possible dates for given catalogue_name can be retrieved by the /ct/packages/dates endpoint",
@@ -148,7 +156,7 @@ def get_packages_changes_between_codelist_and_all_associated_terms(
         404: _generic_descriptions.ERROR_404,
     },
 )
-def get_package_dates(catalogue_name: str) -> CTPackageDates:
+def get_package_dates(catalogue_name: CatalogueName) -> CTPackageDates:
     ct_package_service = CTPackageService()
     return ct_package_service.get_all_effective_dates(catalogue_name=catalogue_name)
 
@@ -181,6 +189,7 @@ def create(
     ],
     effective_date: Annotated[
         date,
+        ISO_8601_DATE,
         Body(
             description="The effective date of the package, for instance '2020-09-27'"
         ),

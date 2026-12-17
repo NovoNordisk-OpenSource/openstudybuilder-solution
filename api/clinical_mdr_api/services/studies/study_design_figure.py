@@ -800,8 +800,13 @@ class StudyDesignFigureService:
         return optimal_width, min_width
 
     def _get_text_size_px(self, text: str) -> tuple[int, int]:
-        """Returns width and height (in pixels) of given text if rendered with font and size"""
-        return self.font.getbbox(text)[2:4]
+        """Returns width and height (in pixels) of given text if rendered with font and size
+
+        Line breaks are measured as spaces: the raqm layout engine fails with
+        "raqm_layout() failed." on them, and SVG <text> collapses them to a
+        space anyway. Names are free text, so they can contain them.
+        """
+        return self.font.getbbox(" ".join(text.splitlines()))[2:4]
 
     def _get_words_size_px(self, text: str) -> tuple[tuple[str, int, int]]:
         """Returns a tuple of (word, width, height) in pixels of each word of a text if rendered with font and size"""

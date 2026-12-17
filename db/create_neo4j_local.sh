@@ -72,6 +72,7 @@ docker run -d \
     -e NEO4J_server_http_listen__address=:"$NEO4J_MDR_HTTP_PORT" \
     -e NEO4J_server_https_listen__address=:"$NEO4J_MDR_HTTPS_PORT" \
     -e NEO4J_server_metrics_enabled=false \
+    -e NEO4J_db_tx__log_preallocate=false \
     --env=NEO4J_PLUGINS='["apoc"]' \
     neo4j:enterprise
 # If you see some 'Unable to find the transaction entry for the given change identifier' coming from

@@ -18,7 +18,7 @@ from clinical_mdr_api.domains.study_definition_aggregates.study_metadata import 
     StudyStatus,
     StudyVersionMetadataVO,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
+from clinical_mdr_api.domains.user_info import UserInfoService
 from common.exceptions import BusinessLogicException, ValidationException
 
 

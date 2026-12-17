@@ -140,9 +140,19 @@
           :label="$t('StandardsImport.title_case')"
           hide-details
         />
+        <!-- A rule outlives this decision, so what it is for has to be written down. -->
         <v-textarea
           v-model="note"
           :label="$t('StandardsImport.note')"
+          :rules="
+            savingAsRule
+              ? [(value) => formRules.required((value || '').trim())]
+              : []
+          "
+          :hint="
+            savingAsRule ? $t('StandardsImport.rule_note_hint') : undefined
+          "
+          :persistent-hint="savingAsRule"
           rows="2"
         />
         <v-checkbox
@@ -258,6 +268,7 @@ const needsSteps = computed(() =>
 const canSaveAsRule = computed(
   () => selectedStrategyDescription.value?.can_save_as_rule ?? true
 )
+const savingAsRule = computed(() => canSaveAsRule.value && saveAsRule.value)
 
 // A candidate value can come from several catalogues at once, so flatten the
 // lists and de-duplicate rather than reading a single `catalogue` field.
@@ -330,7 +341,7 @@ function submit() {
   if (strategy.value === 'USE_SUBMISSION_VALUE') {
     data.title_case = titleCase.value
   }
-  if (canSaveAsRule.value && saveAsRule.value) {
+  if (savingAsRule.value) {
     data.save_as_rule = true
     data.rule_scope = ruleScope.value
   }

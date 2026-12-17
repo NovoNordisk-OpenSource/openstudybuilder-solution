@@ -8,15 +8,13 @@ from clinical_mdr_api.models.system import (
     SystemSettings,
 )
 from clinical_mdr_api.repositories import system as repository
+from clinical_mdr_api.utils.api_version import get_api_version
 from common.config import settings
 
 
 def get_system_information():
-    # avoid circular import
-    from clinical_mdr_api.main import app
-
     return SystemInformation(
-        api_version=app.version,
+        api_version=get_api_version(),
         db_version=repository.get_neo4j_version(),
         db_name=get_database_name(),
         build_id=get_build_id(),

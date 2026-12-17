@@ -41,6 +41,10 @@ def check_no_diff_in_file(path1, path2, skip_paths):
             for d in dirs2
             if not any(path.join(root2, d).startswith(p) for p in skip_paths)
         ]
+        # The two walks are compared step by step, so they must visit the
+        # directories in the same order. os.walk uses the file system's order.
+        dirs1.sort()
+        dirs2.sort()
         dirs1set = set(dirs1)
         dirs2set = set(dirs2)
         if dirs1set != dirs2set:
@@ -76,7 +80,11 @@ def check_no_diff_in_file(path1, path2, skip_paths):
                     return False
     print("-------------------- Test Output ------------------------")
 
-    if not list_of_new_files and not list_of_changed_files:
+    if (
+        not list_of_new_files
+        and not list_of_changed_files
+        and not list_of_missing_files
+    ):
         print("Test completed successfully")
         print("--------------------- Test Complete ------------------------")
         return True

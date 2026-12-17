@@ -58,7 +58,7 @@ class TimePointRepository(SimpleConceptGenericRepository[TimePointAR]):
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     term_root,
                     codelist_submission_value=settings.time_ref_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             value_node.has_time_reference.connect(selected_term_node)

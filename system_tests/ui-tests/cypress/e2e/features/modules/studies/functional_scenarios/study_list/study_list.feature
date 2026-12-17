@@ -1,4 +1,4 @@
-@REQ_ID:987736
+@REQ_ID:novo-osb-urs-create-study-definition
 Feature: Studies - Study List - Study List
 
     Background: User must be logged in

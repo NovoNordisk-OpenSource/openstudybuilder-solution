@@ -697,6 +697,8 @@ def test_edit_activity_item_class(api_client):
                     "is_adam_param_specific_enabled": False,
                     "is_additional_optional": True,
                     "is_default_linked": True,
+                    "is_for_derived": True,
+                    "is_for_collected": False,
                 }
             ],
             "change_description": "updated item class",
@@ -720,6 +722,8 @@ def test_edit_activity_item_class(api_client):
     assert ic_after_edit["is_adam_param_specific_enabled"] is False
     assert ic_after_edit["is_additional_optional"] is True
     assert ic_after_edit["is_default_linked"] is True
+    assert ic_after_edit["is_for_derived"] is True
+    assert ic_after_edit["is_for_collected"] is False
     assert res["version"] == "0.2"
     assert res["status"] == "Draft"
     assert res["possible_actions"] == ["approve", "delete", "edit"]
@@ -745,6 +749,22 @@ def test_edit_activity_item_class(api_client):
     assert ic_after_edit["is_adam_param_specific_enabled"] is False
     assert ic_after_edit["is_additional_optional"] is True
     assert ic_after_edit["is_default_linked"] is True
+    assert (
+        next(
+            x
+            for x in get_res["activity_instance_classes"]
+            if x["uid"] == activity_instance_class_after_edit.uid
+        )["is_for_derived"]
+        is True
+    )
+    assert (
+        next(
+            x
+            for x in get_res["activity_instance_classes"]
+            if x["uid"] == activity_instance_class_after_edit.uid
+        )["is_for_collected"]
+        is False
+    )
     assert get_res["version"] == "0.2"
     assert get_res["status"] == "Draft"
     assert get_res["possible_actions"] == ["approve", "delete", "edit"]
@@ -820,6 +840,8 @@ def test_post_activity_item_class(api_client):
     assert res["activity_instance_classes"][0]["is_adam_param_specific_enabled"] is True
     assert res["activity_instance_classes"][0]["is_additional_optional"] is False
     assert res["activity_instance_classes"][0]["is_default_linked"] is False
+    assert res["activity_instance_classes"][0]["is_for_derived"] is False
+    assert res["activity_instance_classes"][0]["is_for_collected"] is True
     assert res["version"] == "0.1"
     assert res["status"] == "Draft"
     assert res["possible_actions"] == ["approve", "delete", "edit"]

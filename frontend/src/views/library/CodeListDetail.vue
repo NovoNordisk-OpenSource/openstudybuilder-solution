@@ -8,6 +8,16 @@
       <span class="ml-2 text-secondary">{{ codelistNames.codelist_uid }}</span>
       <v-spacer />
       <v-btn
+        v-if="isSponsorCodelist"
+        class="mr-2"
+        size="small"
+        data-cy="edit-catalogues-button"
+        :title="$t('CodeListDetail.edit_catalogues')"
+        :disabled="!accessGuard.checkPermission($roles.LIBRARY_WRITE)"
+        icon="mdi-pencil-outline"
+        @click="showCataloguesForm = true"
+      />
+      <v-btn
         size="small"
         :title="$t('CodelistTable.show_terms')"
         icon="mdi-dots-horizontal"
@@ -298,6 +308,20 @@
       />
     </v-dialog>
     <v-dialog
+      v-model="showCataloguesForm"
+      persistent
+      max-width="800px"
+      @keydown.esc="showCataloguesForm = false"
+    >
+      <CodelistCataloguesForm
+        v-if="showCataloguesForm"
+        :codelist-uid="codelistNames.codelist_uid"
+        :catalogue-names="codelistNames.catalogue_names"
+        @close="showCataloguesForm = false"
+        @updated="updateCatalogues"
+      />
+    </v-dialog>
+    <v-dialog
       v-model="showAddPairedCodelistForm"
       persistent
       max-width="1024px"
@@ -333,6 +357,8 @@ import controlledTerminology from '@/api/controlledTerminology'
 import CodelistAttributesForm from '@/components/library/CodelistAttributesForm.vue'
 import CodelistSponsorValuesForm from '@/components/library/CodelistSponsorValuesForm.vue'
 import CodelistAddPairedForm from '@/components/library/CodelistAddPairedForm.vue'
+import CodelistCataloguesForm from '@/components/library/CodelistCataloguesForm.vue'
+import libConstants from '@/constants/libraries'
 import dataFormating from '@/utils/dataFormating'
 import HistoryTable from '@/components/tools/HistoryTable.vue'
 import StatusChip from '@/components/tools/StatusChip.vue'
@@ -385,6 +411,11 @@ const showAttributesForm = ref(false)
 const showHistory = ref(false)
 const showSponsorValuesForm = ref(false)
 const showAddPairedCodelistForm = ref(false)
+const showCataloguesForm = ref(false)
+
+const isSponsorCodelist = computed(
+  () => codelistNames.value.library_name === libConstants.LIBRARY_SPONSOR
+)
 
 const namesHistoryTitle = computed(() => {
   return t('CodeListDetail.names_history_title', {
@@ -504,6 +535,10 @@ function openCodelistTerms() {
     name: 'CodelistTerms',
     params: { codelist_id: codelistNames.value.codelist_uid },
   })
+}
+function updateCatalogues(data) {
+  codelistNames.value.catalogue_names = data.catalogue_names
+  attributes.value.catalogue_names = data.catalogue_names
 }
 function closeAddPairedForm() {
   showAddPairedCodelistForm.value = false

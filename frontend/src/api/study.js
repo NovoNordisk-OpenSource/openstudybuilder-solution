@@ -47,10 +47,9 @@ export default {
   },
   getStudy(studyUid, ignoreErrors, specificStudyVersion) {
     const params = {
-      ignoreErrors: ignoreErrors,
       specificStudyVersion: specificStudyVersion ? specificStudyVersion : null,
     }
-    return repository.get(`${resource}/${studyUid}`, { params })
+    return repository.get(`${resource}/${studyUid}`, { params, ignoreErrors })
   },
   getStudySnapshotHistory(studyUid, params) {
     return repository.get(`${resource}/${studyUid}/snapshot-history`, {
@@ -113,11 +112,10 @@ export default {
     )
   },
   getSoAPreferredTimeUnit(studyUid) {
-    const params = {
+    return repository.get(`${resource}/${studyUid}/time-units`, {
+      params: { for_protocol_soa: true },
       ignoreErrors: true,
-      for_protocol_soa: true,
-    }
-    return repository.get(`${resource}/${studyUid}/time-units`, { params })
+    })
   },
   getSoAPreferences(studyUid) {
     return repository.get(`${resource}/${studyUid}/soa-preferences`)
@@ -767,6 +765,32 @@ export default {
   getSoASplits(studyUid) {
     return repository.get(`${resource}/${studyUid}/soa-splits`)
   },
+  saveProtocolSoaRowOrder(studyUid, data) {
+    return repository.put(
+      `${resource}/${studyUid}/protocol-soa-row-order`,
+      data
+    )
+  },
+  getProtocolSoaCustomRows(studyUid) {
+    return repository.get(`${resource}/${studyUid}/protocol-soa-custom-rows`)
+  },
+  createProtocolSoaCustomRow(studyUid, data) {
+    return repository.post(
+      `${resource}/${studyUid}/protocol-soa-custom-rows`,
+      data
+    )
+  },
+  updateProtocolSoaCustomRow(studyUid, customRowUid, data) {
+    return repository.patch(
+      `${resource}/${studyUid}/protocol-soa-custom-rows/${customRowUid}`,
+      data
+    )
+  },
+  deleteProtocolSoaCustomRow(studyUid, customRowUid) {
+    return repository.delete(
+      `${resource}/${studyUid}/protocol-soa-custom-rows/${customRowUid}`
+    )
+  },
   exportStudyDetailedSoa(studyUid) {
     const headers = { Accept: 'text/csv' }
     return repository.get(`${resource}/${studyUid}/detailed-soa-exports`, {
@@ -933,6 +957,11 @@ export default {
       params,
     })
   },
+  getStudyDesignPopulationDataResponseValues(studyUid, sdpUid) {
+    return repository.get(
+      `${resource}/${studyUid}/study-design-populations/${sdpUid}/data-response-values`
+    )
+  },
   getStudyDesignPopulation(studyUid, sdpUid) {
     return repository.get(
       `${resource}/${studyUid}/study-design-populations/${sdpUid}`
@@ -944,10 +973,26 @@ export default {
       data
     )
   },
-  updateStudyDesignPopulation(studyUid, sdpUid, data) {
+  getStudyDesignPopulationDataResponseValueConflicts(
+    studyUid,
+    sdpUid,
+    activityInstanceUid
+  ) {
+    return repository.get(
+      `${resource}/${studyUid}/study-design-populations/${sdpUid}/data-response-value-conflicts`,
+      { params: { activity_instance_uid: activityInstanceUid } }
+    )
+  },
+  updateStudyDesignPopulation(
+    studyUid,
+    sdpUid,
+    data,
+    clearDataResponseValues = false
+  ) {
     return repository.patch(
       `${resource}/${studyUid}/study-design-populations/${sdpUid}`,
-      data
+      data,
+      { params: { clear_data_response_values: clearDataResponseValues } }
     )
   },
   updateStudyDesignPopulationOrder(studyUid, sdpUid, newOrder) {
@@ -1093,6 +1138,36 @@ export default {
       `studies/${studyUid}/study-standard-versions/audit-trail`
     )
   },
+  getStudyDictionarySelections(studyUid) {
+    return repository.get(`${resource}/${studyUid}/study-dictionary-selections`)
+  },
+  createStudyDictionarySelection(studyUid, data) {
+    return repository.post(
+      `${resource}/${studyUid}/study-dictionary-selections`,
+      data
+    )
+  },
+  updateStudyDictionarySelection(studyUid, dictionarySelectionUid, data) {
+    return repository.patch(
+      `${resource}/${studyUid}/study-dictionary-selections/${dictionarySelectionUid}`,
+      data
+    )
+  },
+  deleteStudyDictionarySelection(studyUid, dictionarySelectionUid) {
+    return repository.delete(
+      `${resource}/${studyUid}/study-dictionary-selections/${dictionarySelectionUid}`
+    )
+  },
+  getStudyDictionarySelectionAuditTrail(studyUid, dictionarySelectionUid) {
+    return repository.get(
+      `studies/${studyUid}/study-dictionary-selections/${dictionarySelectionUid}/audit-trail`
+    )
+  },
+  getStudyDictionarySelectionsAuditTrail(studyUid) {
+    return repository.get(
+      `studies/${studyUid}/study-dictionary-selections/audit-trail`
+    )
+  },
   getPharmaCm(studyUid) {
     return repository.get(`${resource}/${studyUid}/pharma-cm`)
   },
@@ -1128,6 +1203,9 @@ export default {
       params,
     })
   },
+  createStudyDataSupplier(studyUid, data) {
+    return repository.post(`studies/${studyUid}/study-data-suppliers`, data)
+  },
   getStudyDataSupplier(studyUid, studyDataSupplierUid) {
     return repository.get(
       `studies/${studyUid}/study-data-suppliers/${studyDataSupplierUid}`
@@ -1144,7 +1222,7 @@ export default {
     )
   },
   updateStudyDataSupplier(studyUid, studyDataSupplierUid, data) {
-    return repository.put(
+    return repository.patch(
       `studies/${studyUid}/study-data-suppliers/${studyDataSupplierUid}`,
       data
     )

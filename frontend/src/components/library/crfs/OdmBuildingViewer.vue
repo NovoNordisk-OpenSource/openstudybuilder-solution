@@ -267,6 +267,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useShake } from '@/composables/shake'
 import { useCrfExportActions } from '@/composables/crfExportActions'
+import { auth } from '@/plugins/auth'
 
 const props = defineProps({
   typeProp: {
@@ -549,6 +550,7 @@ async function loadXml() {
       let iframeDoc = iframe.contentDocument
       iframeDoc.write(doc.value)
       iframeDoc.close()
+      auth.watchFrameActivity(iframe.contentWindow)
     } else {
       const resp = await crfs.getXml(data.value)
       const parser = new DOMParser()
@@ -568,6 +570,7 @@ async function loadXml() {
       let iframeDoc = iframe.contentDocument
       iframeDoc.write(doc.value)
       iframeDoc.close()
+      auth.watchFrameActivity(iframe.contentWindow)
     }
   } finally {
     loading.value = false

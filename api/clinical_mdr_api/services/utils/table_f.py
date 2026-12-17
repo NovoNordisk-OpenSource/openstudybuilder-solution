@@ -11,7 +11,7 @@ from openpyxl.styles import NamedStyle
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 from openpyxl.worksheet.worksheet import Worksheet
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from clinical_mdr_api.domains.study_selections.study_selection_base import SoAItemType
 from clinical_mdr_api.services.utils.docx_builder import DocxBuilder
@@ -166,6 +166,24 @@ class TableRow(BaseModel):
         int | None,
         Field(description="Integer that represents SoAItem associated with given row"),
     ] = None
+    merged: Annotated[
+        bool | None,
+        Field(
+            description="Hidden row of a SoA group merged with others on top of the "
+            "Protocol SoA, with nothing beneath it"
+        ),
+    ] = None
+    # An activity group row of the rows merged across SoA groups on top of the Protocol SoA, a
+    # top-level row whatever rows come before it. Not serialized, so the tables do not change.
+    _merged_group: bool = PrivateAttr(default=False)
+
+    @property
+    def merged_group(self) -> bool:
+        return self._merged_group
+
+    @merged_group.setter
+    def merged_group(self, value: bool) -> None:
+        self._merged_group = value
 
     def __init__(self, cells=None, **kwargs):
         if cells is not None:
@@ -342,6 +360,7 @@ def tables_to_html(
     tables: Iterable[TableWithFootnotes],
     css_style: str | None = None,
     include_uids: bool = False,
+    include_hidden_rows: bool = False,
 ) -> str:
     """Renders a list of TableWithFootnotes into an HTML document with multiple tables
 
@@ -352,6 +371,8 @@ def tables_to_html(
     :type tables: Iterable, TableWithFootnotes
     :param css_style: CSS text to be added as <style type="text/css"> tag in the HTML head.
     :type css_style: str
+    :param include_uids: Adds the uids of the cells, and the level of the body rows, as attributes.
+    :param include_hidden_rows: Renders the hidden body rows with the `soa-row-hidden` class.
     :return: The rendered HTML document as a string.
     :rtype: str
     """
@@ -374,10 +395,18 @@ def tables_to_html(
 
             with tag("tbody"):
                 for row in table.rows[table.num_header_rows :]:
-                    if row.hide:
+                    if row.hide and not include_hidden_rows:
                         continue
 
-                    with tag("tr"):
+                    row_attrs: dict[str, Any] = {}
+                    if include_uids and row.level is not None:
+                        row_attrs["object-level"] = row.level
+                    if include_uids and (row.merged or row.merged_group):
+                        row_attrs["soa-merged"] = "heading" if row.merged else "group"
+                    if row.hide:
+                        row_attrs["klass"] = "soa-row-hidden"
+
+                    with tag("tr", **row_attrs):
                         for i, cell in enumerate(row.cells):
                             if cell.span == 0:
                                 continue

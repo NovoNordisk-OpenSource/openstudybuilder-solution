@@ -8,6 +8,9 @@ from clinical_mdr_api.domain_repositories.concepts.activities.activity_instance_
     ActivityInstanceGroupingsRepository,
     ActivityInstanceRepository,
 )
+from clinical_mdr_api.domain_repositories.preferences_repository import (
+    PreferencesRepository,
+)
 from clinical_mdr_api.domains.concepts.activities.activity_instance import (
     ActivityInstanceAR,
     ActivityInstanceAttributesAR,
@@ -36,12 +39,19 @@ from clinical_mdr_api.models.concepts.activities.activity_instance import (
     ActivityInstanceGroupingsBatchInput,
     ActivityInstanceGroupingsEditInput,
     ActivityInstanceGroupingsVersion,
+    ActivityInstanceListItem,
     ActivityInstanceOverview,
     ActivityInstanceVersion,
     SimplifiedActivityItem,
 )
 from clinical_mdr_api.models.concepts.activities.activity_item import (
+    ActivityItem,
     CompactUnitDefinition,
+)
+from clinical_mdr_api.models.table_schema import (
+    SearchMode,
+    TableSchema,
+    build_table_schema,
 )
 from clinical_mdr_api.models.utils import BaseModel
 from clinical_mdr_api.services._utils import ensure_transaction
@@ -60,6 +70,31 @@ class ActivityInstanceService(
     repository_interface = ActivityInstanceRepository
     version_class = ActivityInstanceVersion
 
+    @staticmethod
+    def get_table_schema() -> TableSchema:
+        return build_table_schema(
+            ActivityInstanceListItem,
+            search_modes=(SearchMode.CONTAINS, SearchMode.WORD, SearchMode.FULLTEXT),
+        )
+
+    def _get_search_scores(
+        self, search: str, search_mode: SearchMode
+    ) -> dict[str, float]:
+        preferences = PreferencesRepository().get_global_preferences()
+        return self._repos.activity_search_repository.search_activity_instance_scores(
+            search, preferences["fulltext_search_max_results"]
+        )
+
+    def _transform_aggregate_root_to_list_item(
+        self, item_ar: ActivityInstanceAR
+    ) -> ActivityInstanceListItem:
+        return ActivityInstanceListItem.from_activity_ar(
+            activity_ar=item_ar,
+            find_activity_hierarchy_by_uid=self._repos.activity_repository.find_by_uid_2,
+            find_activity_subgroup_by_uid=self._repos.activity_subgroup_repository.find_by_uid_2,
+            find_activity_group_by_uid=self._repos.activity_group_repository.find_by_uid_2,
+        )
+
     def _get_parent_class_uid(self, uid: str) -> str | None:
         """Get parent class UID for a given activity instance class UID"""
         parent = self._repos.activity_instance_class_repository.get_parent_class(uid)
@@ -74,6 +109,61 @@ class ActivityInstanceService(
             find_activity_subgroup_by_uid=self._repos.activity_subgroup_repository.find_by_uid_2,
             find_activity_group_by_uid=self._repos.activity_group_repository.find_by_uid_2,
         )
+
+    @ensure_transaction(db)
+    def create(
+        self, concept_input: BaseModel, preview: bool = False
+    ) -> ActivityInstance:
+        response_model = super().create(concept_input, preview)
+        if (
+            preview
+            and response_model.is_derived
+            and self._has_us_conventional_unit(response_model.activity_items)
+        ):
+            if not concept_input.conv_unit_topic_code and response_model.topic_code:
+                response_model.conv_unit_topic_code = (
+                    f"{response_model.topic_code}_CONV"
+                )
+            if (
+                not concept_input.adam_conv_unit_param_code
+                and response_model.adam_param_code
+            ):
+                response_model.adam_conv_unit_param_code = (
+                    self._generate_conv_unit_adam_code(response_model.adam_param_code)
+                )
+        return response_model
+
+    def _has_us_conventional_unit(
+        self, activity_items: list[ActivityItem] | None
+    ) -> bool:
+        for item in activity_items or []:
+            if not item.unit_definitions:
+                continue
+            activity_item_class = (
+                self._repos.activity_item_class_repository.find_by_uid_2(
+                    item.activity_item_class.uid
+                )
+            )
+            if (
+                activity_item_class
+                and activity_item_class.name == "us_conventional_unit"
+            ):
+                return True
+        return False
+
+    def _generate_conv_unit_adam_code(self, adam_param_code: str) -> str:
+        # ADaM parameter codes are limited to 8 characters, "C" marks the conventional unit
+        code = f"{adam_param_code[:7]}C"
+        sequence_number = 0
+        while (
+            code == adam_param_code
+            or self.repository.exists_by("adam_conv_unit_param_code", code)
+            or self.repository.exists_by("adam_param_code", code)
+        ):
+            sequence_number += 1
+            suffix = f"C{sequence_number}"
+            code = f"{adam_param_code[: 8 - len(suffix)]}{suffix}"
+        return code
 
     def _create_aggregate_root(
         self,
@@ -96,6 +186,7 @@ class ActivityInstanceService(
                         uid=ct_term.term_uid,
                         name=None,
                         codelist_uid=ct_term.codelist_uid,
+                        from_sdtmig_version=ct_term.from_sdtmig_version,
                     )
                     for ct_term in item.ct_terms
                 ]
@@ -135,6 +226,14 @@ class ActivityInstanceService(
                 is_legacy_usage=concept_input.is_legacy_usage,
                 is_derived=concept_input.is_derived,
                 legacy_description=concept_input.legacy_description,
+                default_number_of_decimals=concept_input.default_number_of_decimals,
+                adam_param=concept_input.adam_param,
+                adam_conv_unit_param_code=concept_input.adam_conv_unit_param_code,
+                adam_conv_unit_param=concept_input.adam_conv_unit_param,
+                conv_unit_topic_code=concept_input.conv_unit_topic_code,
+                derivation_specification=concept_input.derivation_specification,
+                derivation_data_model_catalogue=concept_input.derivation_data_model_catalogue,
+                derived_from_activity_instance_uids=concept_input.derived_from_activity_instance_uids,
                 activity_groupings=(
                     [
                         ActivityInstanceGroupingVO(
@@ -302,6 +401,7 @@ class ActivityInstanceAttributesService(
                         uid=ct_term.term_uid,
                         name=None,
                         codelist_uid=ct_term.codelist_uid,
+                        from_sdtmig_version=ct_term.from_sdtmig_version,
                     )
                     for ct_term in item.ct_terms
                 ]
@@ -341,6 +441,14 @@ class ActivityInstanceAttributesService(
                 is_legacy_usage=concept_input.is_legacy_usage,
                 is_derived=concept_input.is_derived,
                 legacy_description=concept_input.legacy_description,
+                default_number_of_decimals=concept_input.default_number_of_decimals,
+                adam_param=concept_input.adam_param,
+                adam_conv_unit_param_code=concept_input.adam_conv_unit_param_code,
+                adam_conv_unit_param=concept_input.adam_conv_unit_param,
+                conv_unit_topic_code=concept_input.conv_unit_topic_code,
+                derivation_specification=concept_input.derivation_specification,
+                derivation_data_model_catalogue=concept_input.derivation_data_model_catalogue,
+                derived_from_activity_instance_uids=concept_input.derived_from_activity_instance_uids,
                 activity_instance_class_uid=concept_input.activity_instance_class_uid,
                 activity_instance_class_name=None,
                 activity_items=activity_items,
@@ -453,6 +561,7 @@ class ActivityInstanceAttributesService(
                             uid=ct_term.term_uid,
                             name=None,
                             codelist_uid=ct_term.codelist_uid,
+                            from_sdtmig_version=ct_term.from_sdtmig_version,
                         )
                         for ct_term in activity_item.ct_terms
                     ]
@@ -529,9 +638,41 @@ class ActivityInstanceAttributesService(
                     if concept_edit_input.is_legacy_usage is not None
                     else item.concept_vo.is_legacy_usage
                 ),
-                is_derived=concept_edit_input.is_derived or item.concept_vo.is_derived,
+                is_derived=(
+                    concept_edit_input.is_derived
+                    if concept_edit_input.is_derived is not None
+                    else item.concept_vo.is_derived
+                ),
                 legacy_description=get_edit_input_or_previous_value(
                     concept_edit_input, item.concept_vo, "legacy_description"
+                ),
+                default_number_of_decimals=get_edit_input_or_previous_value(
+                    concept_edit_input, item.concept_vo, "default_number_of_decimals"
+                ),
+                adam_param=get_edit_input_or_previous_value(
+                    concept_edit_input, item.concept_vo, "adam_param"
+                ),
+                adam_conv_unit_param_code=get_edit_input_or_previous_value(
+                    concept_edit_input, item.concept_vo, "adam_conv_unit_param_code"
+                ),
+                adam_conv_unit_param=get_edit_input_or_previous_value(
+                    concept_edit_input, item.concept_vo, "adam_conv_unit_param"
+                ),
+                conv_unit_topic_code=get_edit_input_or_previous_value(
+                    concept_edit_input, item.concept_vo, "conv_unit_topic_code"
+                ),
+                derivation_specification=get_edit_input_or_previous_value(
+                    concept_edit_input, item.concept_vo, "derivation_specification"
+                ),
+                derivation_data_model_catalogue=get_edit_input_or_previous_value(
+                    concept_edit_input,
+                    item.concept_vo,
+                    "derivation_data_model_catalogue",
+                ),
+                derived_from_activity_instance_uids=get_edit_input_or_previous_value(
+                    concept_edit_input,
+                    item.concept_vo,
+                    "derived_from_activity_instance_uids",
                 ),
                 activity_instance_class_uid=concept_edit_input.activity_instance_class_uid
                 or item.concept_vo.activity_instance_class_uid,

@@ -1,4 +1,4 @@
-@REQ_ID:1070674
+@REQ_ID:novo-osb-urs-status-versioning-library-elements
 
 Feature: Library - Code Lists - CT Packages
 

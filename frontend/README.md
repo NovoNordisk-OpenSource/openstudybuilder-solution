@@ -14,7 +14,20 @@ Edit the ``config.json`` file and update or define the following variables:
 "OAUTH_METADATA_URL": "<URL to the OpenID Connect Metadata document>",
 "OAUTH_API_APP_ID": "<Application ID of the clinical-mdr-api>",
 "OAUTH_UI_APP_ID": "<Application ID of OpenStudyBuilder UI>",
+"IDLE_TIMEOUT_ENABLED": "true",
+"IDLE_TIMEOUT_MINUTES": "15",
 ```
+
+With authentication enabled, users are signed out after a period of inactivity:
+
+- **Timeout:** `IDLE_TIMEOUT_MINUTES`, default 15, fractions allowed, minimum 1. Smaller values are raised to 1 minute; non-numeric or non-positive values fall back to 15. Both log a console warning.
+- **Switch:** `IDLE_TIMEOUT_ENABLED` is on by default, also when the key is missing from `config.json`. Only an explicit off value (`false`, `0`, `off`, `no`, `n`, `f`) disables it, and `IDLE_TIMEOUT_MINUTES` is then ignored. Any other unrecognised value keeps it on with a console warning.
+- **Container image:** set both with environment variables of the same names.
+- **Warning:** a countdown is shown before the logout, for one minute or half the limit, whichever is shorter.
+- **What counts as activity:** mouse, keyboard, scroll and touch input in any StudyBuilder tab of the same browser, including inside the CRF and ICH M11 protocol viewers. Activity in other applications or tabs (for example NeoDash) does not count. A long-running operation that the user just waits for (for example a large export or import) also counts as idle, so the user has to choose "Stay signed in" in the warning, or the logout interrupts it.
+- **Reloads:** the last-activity time is kept in `localStorage`, so reloading an idle tab does not reset the clock.
+
+To let that logout skip the Entra account picker, add the optional `login_hint` claim to the UI app registration (Token configuration → Add optional claim → ID → `login_hint`). Without it, logout still works but shows the picker. After an unattended idle logout nobody completes the picker, so the app session ends but the Entra single sign-on session stays alive until someone does.
 
 ## Project setup
 ```
@@ -30,6 +43,31 @@ npm run dev
 ```
 npm run build
 ```
+
+### Component SBOM assets
+
+Each component's `sbom.md` is the source of truth. The Vite plugin in
+`scripts/sbomAssets.mjs` serves these files directly in development and emits
+unchanged copies under the existing `sbom-*.md` URLs in every build mode.
+Do not create or commit SBOM copies in `public/`. Missing sources fail startup
+or the build. Add a component by extending the plugin's `sbomSources` mapping;
+CI uses the same mapping to trigger frontend validation on source changes.
+
+Run from `frontend/`:
+
+```sh
+npm run test:sbom
+npm run build
+npm run check:sbom-assets
+docker build --build-context sbom_sources=.. .
+```
+
+Docker requires BuildKit and the `sbom_sources` named context. The Compose
+files provide it automatically. Containerized development mounts the repository
+read-only for SBOM access. `SBOM_SOURCE_ROOT` can override the repository root
+when sources are supplied elsewhere; preserve their component-relative paths.
+The source root is only needed during development or building, not at runtime.
+An already-deployed frontend retains the SBOMs from its build until rebuilt.
 
 ### Run your integration tests
 See [README.md of the system_tests directory.](../system_tests/README.md)

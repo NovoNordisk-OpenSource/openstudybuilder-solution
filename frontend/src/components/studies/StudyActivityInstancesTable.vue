@@ -35,6 +35,9 @@
         <v-btn v-for="tab in statusTabs" :key="tab.value" :value="tab.value">
           <v-icon v-if="tab.icon" :color="tab.color">{{ tab.icon }}</v-icon>
           {{ tab.label }}
+          <v-tooltip v-if="tab.tooltip" activator="parent" location="top">
+            {{ tab.tooltip }}
+          </v-tooltip>
         </v-btn>
       </v-btn-toggle>
       <v-btn
@@ -494,8 +497,18 @@ const actions = [
 const selectedStatusTab = ref('all')
 const statusTabs = [
   { value: 'all', label: t('_global.all') },
-  { value: 'updated', icon: 'mdi-alert-circle-outline', color: 'error' },
-  { value: 'reviewed', icon: 'mdi-alert-outline', color: 'warning' },
+  {
+    value: 'updated',
+    icon: 'mdi-alert-circle-outline',
+    color: 'error',
+    tooltip: t('StudyActivityInstances.updated_tooltip'),
+  },
+  {
+    value: 'reviewed',
+    icon: 'mdi-alert-outline',
+    color: 'warning',
+    tooltip: t('StudyActivityInstances.reviewed_tooltip'),
+  },
 ]
 const defaultFilters = computed(() => {
   // Use the current headers (already filtered by editMode) and exclude actions
@@ -752,6 +765,9 @@ function actionsMenuBadge(item) {
       icon: item.keep_old_version
         ? 'mdi-alert-outline'
         : 'mdi-alert-circle-outline',
+      tooltip: item.keep_old_version
+        ? t('StudyActivityInstances.reviewed_tooltip')
+        : t('StudyActivityInstances.updated_tooltip'),
     }
   }
   return undefined

@@ -123,7 +123,7 @@ class StudyEventRepository(OdmGenericRepository[OdmStudyEventAR]):
             + ", ".join(self._get_computed_field_expressions().values())
             + """
             WITH *,
-            apoc.coll.toSet([form in forms | form.uid]) AS form_uids
+            coll.distinct([form in forms | form.uid]) AS form_uids
             """
         )
 

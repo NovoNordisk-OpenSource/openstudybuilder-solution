@@ -4,6 +4,7 @@ from typing import Any
 
 from neomodel import db
 
+from clinical_mdr_api.domain_repositories._utils.transactions import ensure_transaction
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_codelist_attributes_repository import (
     CTCodelistAttributesRepository,
 )
@@ -38,7 +39,6 @@ from clinical_mdr_api.models.odms.common_models import (
     OdmTranslatedTextModel,
 )
 from clinical_mdr_api.models.odms.item_group import OdmItemGroup
-from clinical_mdr_api.services._utils import ensure_transaction
 from common.config import settings
 from common.utils import convert_to_datetime
 
@@ -254,11 +254,11 @@ class ItemGroupRepository(OdmGenericRepository[OdmItemGroupAR]):
             + ", ".join(self._get_computed_field_expressions().values())
             + """
             WITH *,
-            apoc.coll.toSet([sdtm_domain in sdtm_domains | sdtm_domain.term_uid]) AS sdtm_domain_uids,
-            apoc.coll.toSet([item in items | item.uid]) AS item_uids,
-            apoc.coll.toSet([vendor_element in vendor_elements | vendor_element.uid]) AS vendor_element_uids,
-            apoc.coll.toSet([vendor_attribute in vendor_attributes | vendor_attribute.uid]) AS vendor_attribute_uids,
-            apoc.coll.toSet([vendor_element_attribute in vendor_element_attributes | vendor_element_attribute.uid]) AS vendor_element_attribute_uids
+            coll.distinct([sdtm_domain in sdtm_domains | sdtm_domain.term_uid]) AS sdtm_domain_uids,
+            coll.distinct([item in items | item.uid]) AS item_uids,
+            coll.distinct([vendor_element in vendor_elements | vendor_element.uid]) AS vendor_element_uids,
+            coll.distinct([vendor_attribute in vendor_attributes | vendor_attribute.uid]) AS vendor_attribute_uids,
+            coll.distinct([vendor_element_attribute in vendor_element_attributes | vendor_element_attribute.uid]) AS vendor_element_attribute_uids
             """
         )
 

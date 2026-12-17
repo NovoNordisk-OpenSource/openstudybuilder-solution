@@ -6,6 +6,7 @@ const { When, Then, Given } = require("@badeball/cypress-cucumber-preprocessor")
 
 let groupName, subgroupName, secondSubgroup, activityName, instanceName
 let trimmedStartDate
+let instanceClassUid
 
 Then('User intercepts linked subgroups to group request', () => cy.intercept('/api/concepts/activities/activity-groups/*/subgroups?*').as('linkedSubgroupsToGroup'))
 
@@ -344,6 +345,12 @@ When('{int} result is present in the {string} table', (numberOfResults, tableNam
     cy.contains('.section-header', tableName).parent().within(() => cy.get('table tbody tr').should('have.length', numberOfResults))
 })
 
+When('Correct number of filtered items is present in the Activity Item Classes table for {string}', (name) => {
+    cy.getCountOfMatchingItemClasses(instanceClassUid, name).then(num => {
+        cy.contains('.section-header', 'Activity Item Classes').parent().within(() => cy.get('table tbody tr').should('have.length', num))
+    })
+})
+
 Then("Activity Item Class {string} with value {string} and type {string} is present in the table", (itemClass, value, type) => {
     cy.contains('.section-header', 'Activity Items').parent().within(() => {
         cy.contains('table tbody tr', itemClass).invoke('index').then(rowIndex => {
@@ -352,6 +359,8 @@ Then("Activity Item Class {string} with value {string} and type {string} is pres
         })
     })
 })
+
+When('[API] Instance class uid is fetched for {string}', (name) => cy.getInstancelassUid(name).then(uid => instanceClassUid = uid))
 
 When('[API] A subgroup connected to two to groups is created', () => {
     cy.createTwoGroups(), cy.approveTwoGroups()

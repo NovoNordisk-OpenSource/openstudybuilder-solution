@@ -54,9 +54,7 @@ When('User selects last value for linked Activity Instance', () => cy.selectLast
 When('I select an Activity Item Class from the table', () => cy.get('.v-overlay table tbody tr input[type="checkbox"]').first().check())
 
 When('I select created Form from the Form Name dropdown list', () => {
-    cy.get('.v-label').contains('Form Name').parent().parent().find('.v-field__input').click();
-    cy.get('.v-overlay__content .v-list', { timeout: 10000 }).should('be.visible');
-    cy.get('.v-overlay__content .v-list-item').contains(formName).scrollIntoView().click();
+    cy.get('.v-label').contains('Form Name').parent().parent().find('.v-field__input').type(formName);
 });
 
 When('User waits for CRF Viewer data to load', () => {
@@ -118,6 +116,11 @@ Then('I can see no linked Activity Item Class in the Form View', () => {
 Then('The Edit Item page does not show any linked Activity Instances', () => {
     cy.contains('.v-card-title', 'Activity Instance Item 1').should('not.exist')
     cy.get('.v-col').contains('No Activity Instance Links').should('be.visible')
+})
+
+Then('The Edit Item page does not show the Instance that was added before clicking RESET button', () => {
+    cy.contains('.v-card-title', 'Activity Instance Item 1').should('exists')
+    cy.contains('.v-card-title', 'Activity Instance Item 2').should('not.exist')
 })
 
 Then('I can see the CRF Item in the CRF Tree', () => cy.contains('.crf-tree-node .node-content', itemName))

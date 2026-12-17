@@ -5,6 +5,8 @@ services:
       args:
         UID: "${UID:-1000}"
       context: ./
+      additional_contexts:
+        osb_auth: ../osb_auth
       dockerfile: Dockerfile
     command: uv run poe export
     environment:

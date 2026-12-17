@@ -29,7 +29,7 @@ from starlette.responses import Response
 from clinical_mdr_api.domains.concepts.unit_definitions.unit_definition import (
     UnitDefinitionAR,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
+from clinical_mdr_api.domains.user_info import UserInfoService
 from common.config import settings
 from common.utils import get_field_type, get_sub_fields
 
@@ -56,6 +56,7 @@ ALLOWED_HTML_ATTRIBUTES: dict[Any, Any] = {}
 
 EXCLUDE_PROPERTY_ATTRIBUTES_FROM_SCHEMA = {
     "remove_from_wildcard",
+    "table_schema",
     "source",
     "exclude_from_model_validate",
     "is_json",

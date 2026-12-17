@@ -146,7 +146,8 @@ const getAliases = (filters, options, filtersUpdated) => {
       null,
       filtersUpdated
     )
-    params.search = options.search
+    // Called without options on mount, before the table has any
+    params.search = options?.search
     params.op = operator.value ? 'eq' : 'co'
     params.fields = 'context,name'
     crfs.getAliases(params).then((resp) => {

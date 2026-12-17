@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../helpers/test.js'
 import { setupConsoleSpy } from '../helpers/consoleSpy.js'
 import { seedDemoAuth } from '../helpers/seedAuth.js'
 
@@ -132,6 +132,11 @@ const FORM_CASES = [
     label: 'Add CT standard version',
     path: '/studies/Study_000001/data_standard_versions',
     addCy: 'add-ct-standard-version',
+  },
+  {
+    label: 'Import sponsor model version',
+    path: '/library/sponsor-sdtm',
+    addCy: 'import-sponsor-model',
   },
   // Deferred:
   //   add-term-button — gated by `codelistAttributes.extensible`; only visible

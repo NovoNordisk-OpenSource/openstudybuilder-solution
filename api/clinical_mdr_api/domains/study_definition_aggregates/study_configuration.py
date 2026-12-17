@@ -233,6 +233,15 @@ class FieldConfiguration:
         return cls._field_config
 
     @classmethod
+    def dictionary_term_field_names(cls) -> frozenset[str]:
+        """Names of fields holding dictionary term UIDs rather than CT term UIDs."""
+        return frozenset(
+            e.study_field_name
+            for e in cls.default_field_config()
+            if e.is_dictionary_term
+        )
+
+    @classmethod
     def registry_identifier_vcdref_map(cls) -> dict[str, str]:
         """Return {field_name: ts_vcdref} for all REGISTRY-type fields that have a ts_vcdref."""
         configs: list[StudyFieldConfigurationEntry] = cls.default_field_config()

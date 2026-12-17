@@ -26,7 +26,7 @@ dependencies = [
     "authlib~=1.9.0",
     "pyjwt~=2.15.0",
     "cryptography~=50.0.0",
-    "httpx~=0.28.1",
+    "httpx2~=2.16",
     "starlette-context==0.5.1",
     "python-multipart~=0.0.32",
     "beautifulsoup4~=4.15.0",
@@ -48,6 +48,8 @@ dependencies = [
     "pyasn1~=0.6.5",
     "pillow~=13.0.0",
     "mako~=1.4.3",
+    "sentence-transformers~=5.1",
+    "torch~=2.14",  # direct so [tool.uv.sources] can pin it to the CPU-only index
 ]
 
 [build-system]
@@ -74,7 +76,21 @@ constraint-dependencies = [
     "joserfc>=1.7.6",  # CVE-2026-119284
 ]
 
+# torch is only used for CPU inference (sentence-transformers embeddings). The default
+# PyPI Linux wheel bundles the CUDA runtime via ~15 nvidia-* packages (several GB), so
+# on Linux resolve torch from the CPU-only index. macOS/Windows PyPI wheels are already CPU.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [dependency-groups]
+coverage-report = [
+    "coverage~=7.16.2",
+]
 dev = [
     "msgpack~=1.2.3",
     "pytest>=9.0.3",
@@ -93,7 +109,7 @@ dev = [
     "pytest-asyncio~=1.4.0",
     "pytest-xdist~=3.8.0",
     "parameterized~=0.9.0",
-    "schemathesis~=4.21.4",
+    "schemathesis~=4.33.1",
     "allure-pytest==2.16.2",
     "pre-commit~=4.6.0",
     "opencensus-ext-zipkin~=0.2.2",
@@ -126,11 +142,13 @@ dev = [
 omit = ["**/tests/*"]
 data_file = "reports/.coverage"
 branch = true
-include = [
-    "clinical_mdr_api/*",
-    "consumer_api/*",
-    "common/*",
-    "extensions/*",
+relative_files = true
+source = [
+    "clinical_mdr_api",
+    "consumer_api",
+    "common",
+    "extensions",
+    "standards_import",
 ]
 
 [tool.black]
@@ -358,8 +376,14 @@ cmd = """
     openapi.json
 """
 
-[tool.poe.tasks.schemathesis-studies]
-ref = 'schemathesis --phases=examples,coverage,fuzzing --include-path-regex="^/stud" --report-junit-path=reports/schemathesis-studies.xml'
+# The studies and other shards are each split in two so no CI job runs much
+# longer than the rest. `study-[a-e]` and `(criteria|endpoint|objective)` are
+# cut points that halve the recorded run times, not domain boundaries.
+[tool.poe.tasks.schemathesis-studies-1]
+ref = 'schemathesis --phases=examples,coverage,fuzzing --include-path-regex="^/studies/[^/]+/study-[a-e]" --report-junit-path=reports/schemathesis-studies-1.xml'
+
+[tool.poe.tasks.schemathesis-studies-2]
+ref = 'schemathesis --phases=examples,coverage,fuzzing --include-path-regex="^/stud" --exclude-path-regex="^/studies/[^/]+/study-[a-e]" --report-junit-path=reports/schemathesis-studies-2.xml'
 
 [tool.poe.tasks.schemathesis-concepts]
 ref = 'schemathesis --phases=examples,coverage,fuzzing --include-path-regex="^/(concepts|activity)" --report-junit-path=reports/schemathesis-concepts.xml'
@@ -367,8 +391,11 @@ ref = 'schemathesis --phases=examples,coverage,fuzzing --include-path-regex="^/(
 [tool.poe.tasks.schemathesis-ct-odm]
 ref = 'schemathesis --phases=examples,coverage,fuzzing --include-path-regex="^/(ct|standards|dictionaries|odm)" --report-junit-path=reports/schemathesis-ct-odm.xml'
 
-[tool.poe.tasks.schemathesis-other]
-ref = 'schemathesis --phases=examples,coverage,fuzzing --exclude-path-regex="^/(stud|concepts|activity|ct|standards|dictionaries|odm)" --report-junit-path=reports/schemathesis-other.xml'
+[tool.poe.tasks.schemathesis-other-1]
+ref = 'schemathesis --phases=examples,coverage,fuzzing --include-path-regex="^/(criteria|endpoint|objective)" --report-junit-path=reports/schemathesis-other-1.xml'
+
+[tool.poe.tasks.schemathesis-other-2]
+ref = 'schemathesis --phases=examples,coverage,fuzzing --exclude-path-regex="^/(stud|concepts|activity|ct|standards|dictionaries|odm|criteria|endpoint|objective)" --report-junit-path=reports/schemathesis-other-2.xml'
 
 [tool.poe.tasks.schemathesis-stateful]
 ref = 'schemathesis --phases=stateful --report-junit-path=reports/schemathesis-stateful.xml'
@@ -502,3 +529,65 @@ forbidden_modules = [
     "standards_import.repositories",
 ]
 allow_indirect_imports = "True"
+
+# Contract 5: the DDD layers of clinical_mdr_api (see api/.claude/rules/architecture.md).
+# A higher layer may import any lower one; a lower layer must not import a higher one,
+# directly or indirectly. models/ is not a layer here: domains -> models is covered by
+# contract 6.
+#
+# The ignored imports are the violations that existed when the contract was added. They
+# are a ratchet, not an allowlist: do not add to them. When one is fixed, delete its line
+# (import-linter reports an ignore that no longer matches anything as an error).
+[[tool.importlinter.contracts]]
+name = "clinical_mdr_api DDD layers: routers > services > domain_repositories > domains"
+type = "layers"
+layers = [
+    "clinical_mdr_api.routers",
+    "clinical_mdr_api.services",
+    "clinical_mdr_api.domain_repositories",
+    "clinical_mdr_api.domains",
+]
+ignore_imports = [
+    # Domain modules, repositories and API models resolve user names through
+    # UserInfoService. They all import it from domains.user_info, so this one edge is
+    # the only route from them up to the services layer. Import UserInfoService from
+    # domains.user_info below the service layer; never add a second edge like this.
+    "clinical_mdr_api.domains.user_info -> clinical_mdr_api.services.user_info",
+    # Domain modules importing neomodel classes from the repository layer.
+    "clinical_mdr_api.domains.study_selections.study_selection_arm -> clinical_mdr_api.domain_repositories.models.study_selections",
+]
+
+# Contract 6: the domain layer must not depend on the Pydantic API models. Only direct
+# imports are checked; indirect paths through other layers are contract 5's concern.
+# The ignored imports are a ratchet, as for contract 5.
+[[tool.importlinter.contracts]]
+name = "clinical_mdr_api.domains must not import clinical_mdr_api.models"
+type = "forbidden"
+source_modules = [
+    "clinical_mdr_api.domains",
+]
+forbidden_modules = [
+    "clinical_mdr_api.models",
+]
+allow_indirect_imports = "True"
+ignore_imports = [
+    # Domain modules holding CT term references as API models. They all import them
+    # from domains.ct_term_models, so this is the only edge from the domain layer to
+    # models.controlled_terminologies.ct_term. Import these models from
+    # domains.ct_term_models in the domain layer; never add a second edge like this.
+    "clinical_mdr_api.domains.ct_term_models -> clinical_mdr_api.models.controlled_terminologies.ct_term",
+    "clinical_mdr_api.domains.biomedical_concepts.activity_instance_class -> clinical_mdr_api.models.standard_data_models.dataset_class",
+    "clinical_mdr_api.domains.concepts.activities.activity_item -> clinical_mdr_api.models.concepts.activities.activity_item",
+    "clinical_mdr_api.domains.odms.condition -> clinical_mdr_api.models.odms.common_models",
+    "clinical_mdr_api.domains.odms.form -> clinical_mdr_api.models.odms.common_models",
+    "clinical_mdr_api.domains.odms.item -> clinical_mdr_api.models.odms.common_models",
+    "clinical_mdr_api.domains.odms.item -> clinical_mdr_api.models.odms.item",
+    "clinical_mdr_api.domains.odms.item -> clinical_mdr_api.models.utils",
+    "clinical_mdr_api.domains.odms.item_group -> clinical_mdr_api.models.odms.common_models",
+    "clinical_mdr_api.domains.odms.method -> clinical_mdr_api.models.odms.common_models",
+    "clinical_mdr_api.domains.study_selections.study_selection_endpoint -> clinical_mdr_api.models.utils",
+    "clinical_mdr_api.domains.syntax_pre_instances.activity_instruction_pre_instance -> clinical_mdr_api.models.generic_models",
+    "clinical_mdr_api.domains.syntax_pre_instances.footnote_pre_instance -> clinical_mdr_api.models.generic_models",
+    "clinical_mdr_api.domains.syntax_templates.activity_instruction_template -> clinical_mdr_api.models.generic_models",
+    "clinical_mdr_api.domains.syntax_templates.footnote_template -> clinical_mdr_api.models.generic_models",
+]

@@ -24,12 +24,12 @@ from clinical_mdr_api.domains.controlled_terminologies.ct_codelist_attributes im
     CTCodelistAttributesAR,
     CTCodelistAttributesVO,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemMetadataVO,
     LibraryItemStatus,
     LibraryVO,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
 from common.exceptions import BusinessLogicException
 from common.utils import convert_to_datetime
 

@@ -1,0 +1,114 @@
+# Single repo-wide config: `pre-commit install` once, from the repo root.
+# pre-commit runs every hook from the git root, so each tool is wrapped by
+# _tools/hooks/run_in.py, which cd's into the component and rewrites the
+# filenames relative to it. Tools come from each component's own uv env
+# (`uv sync --group dev` there first).
+repos:
+  - repo: local
+    hooks:
+      - id: api-isort
+        name: api isort
+        entry: python3 _tools/hooks/run_in.py api uv run --no-sync isort
+        language: system
+        types: [python]
+        files: ^api/
+      - id: api-black
+        name: api black
+        entry: python3 _tools/hooks/run_in.py api uv run --no-sync black -q
+        language: system
+        types: [python]
+        files: ^api/
+      - id: api-ruff
+        name: api ruff
+        entry: python3 _tools/hooks/run_in.py api uv run poe lint
+        language: system
+        types: [python]
+        files: ^api/
+        pass_filenames: false
+        require_serial: true
+      - id: db_schema_migration-isort
+        name: db_schema_migration isort
+        entry: python3 _tools/hooks/run_in.py db_schema_migration uv run --no-sync isort
+        language: system
+        types: [python]
+        files: ^db_schema_migration/
+      - id: db_schema_migration-black
+        name: db_schema_migration black
+        entry: python3 _tools/hooks/run_in.py db_schema_migration uv run --no-sync black -q
+        language: system
+        types: [python]
+        files: ^db_schema_migration/
+      - id: db_schema_migration-ruff
+        name: db_schema_migration ruff
+        entry: python3 _tools/hooks/run_in.py db_schema_migration uv run poe lint
+        language: system
+        types: [python]
+        files: ^db_schema_migration/
+        pass_filenames: false
+        require_serial: true
+      - id: verifications-isort
+        name: verifications isort
+        entry: python3 _tools/hooks/run_in.py verifications uv run --no-sync isort
+        language: system
+        types: [python]
+        files: ^verifications/
+      - id: verifications-black
+        name: verifications black
+        entry: python3 _tools/hooks/run_in.py verifications uv run --no-sync black -q
+        language: system
+        types: [python]
+        files: ^verifications/
+      - id: verifications-ruff
+        name: verifications ruff
+        entry: python3 _tools/hooks/run_in.py verifications uv run poe lint
+        language: system
+        types: [python]
+        files: ^verifications/
+        pass_filenames: false
+        require_serial: true
+      - id: import_sponsor_data-isort
+        name: import_sponsor_data isort
+        entry: python3 _tools/hooks/run_in.py import_sponsor_data uv run --no-sync isort
+        language: system
+        types: [python]
+        files: ^import_sponsor_data/
+      - id: import_sponsor_data-black
+        name: import_sponsor_data black
+        entry: python3 _tools/hooks/run_in.py import_sponsor_data uv run --no-sync black -q
+        language: system
+        types: [python]
+        files: ^import_sponsor_data/
+      - id: import_sponsor_data-ruff
+        name: import_sponsor_data ruff
+        entry: python3 _tools/hooks/run_in.py import_sponsor_data uv run poe lint
+        language: system
+        types: [python]
+        files: ^import_sponsor_data/
+        pass_filenames: false
+        require_serial: true
+      - id: api-mypy
+        name: api mypy
+        entry: python3 _tools/hooks/run_in.py api uv run poe mypy
+        language: system
+        types: [python]
+        files: ^api/
+        pass_filenames: false
+      - id: api-check-openapi-changes
+        name: api check-openapi-changes
+        entry: python3 _tools/hooks/run_in.py api ./.git-hooks/check-openapi-changes.sh
+        language: system
+        files: ^api/
+        pass_filenames: false
+        require_serial: true
+      - id: frontend-prettier
+        name: frontend prettier
+        entry: python3 _tools/hooks/run_in.py frontend npx --no-install prettier --write
+        language: system
+        types_or: [javascript, jsx, ts, tsx, vue]
+        files: ^frontend/
+      - id: frontend-eslint
+        name: frontend eslint
+        entry: python3 _tools/hooks/run_in.py frontend npx --no-install eslint --fix
+        language: system
+        types_or: [javascript, jsx, ts, tsx, vue]
+        files: ^frontend/

@@ -1,4 +1,4 @@
-@REQ_ID:2332142
+@REQ_ID:novo-osb-urs-library-write-read-access
 @pending_implementation
 
 Feature: OpenStudyBuilder: Standards Developer access privilege

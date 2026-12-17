@@ -8,7 +8,7 @@
 | aiosignal                | 1.4.0        | [Apache 2.0](#aiosignal)                    |
 | anyio                    | 4.15.1       | [MIT](#anyio)                               |
 | attrs                    | 26.1.0       | [MIT](#attrs)                               |
-| Authlib                  | 1.9.1        | [BSD-3-Clause](#authlib)                    |
+| Authlib                  | 1.9.4        | [BSD-3-Clause](#authlib)                    |
 | azure-core               | 1.41.0       | [MIT](#azure-core)                          |
 | azure-identity           | 1.25.3       | [MIT](#azure-identity)                      |
 | certifi                  | 2026.10.19   | [MPL-2.0](#certifi)                         |
@@ -21,9 +21,8 @@
 | google-auth              | 2.58.0       | [Apache 2.0](#google-auth)                  |
 | googleapis-common-protos | 1.75.3       | [Apache-2.0](#googleapis-common-protos)     |
 | h11                      | 0.16.0       | [MIT](#h11)                                 |
-| httpcore                 | 1.0.9        | [BSD-3-Clause](#httpcore)                   |
-| httpx                    | 0.28.1       | [BSD-3-Clause](#httpx)                      |
-| httpx_auth               | 0.23.1       | [see below](#httpx_auth)                    |
+| httpcore2                | 2.16.0       | [BSD-3-Clause](#httpcore2)                  |
+| httpx2                   | 2.16.0       | [BSD-3-Clause](#httpx2)                     |
 | idna                     | 3.19         | [BSD-3-Clause](#idna)                       |
 | iniconfig                | 2.3.0        | [MIT](#iniconfig)                           |
 | Jinja2                   | 3.1.6        | [see below](#jinja2)                        |
@@ -37,7 +36,7 @@
 | opencensus               | 0.11.4       | [Apache-2.0](#opencensus)                   |
 | opencensus-context       | 0.1.3        | [Apache-2.0](#opencensus-context)           |
 | opencensus-ext-azure     | 1.1.15       | [Apache-2.0](#opencensus-ext-azure)         |
-| opentelemetry-api        | 1.45.1       | [Apache-2.0](#opentelemetry-api)            |
+| opentelemetry-api        | 1.45.2       | [Apache-2.0](#opentelemetry-api)            |
 | packaging                | 26.3         | [Apache-2.0 OR BSD-2-Clause](#packaging)    |
 | pluggy                   | 1.6.0        | [MIT](#pluggy)                              |
 | propcache                | 0.5.2        | [Apache-2.0](#propcache)                    |
@@ -57,6 +56,7 @@
 | requests                 | 2.34.2       | [Apache-2.0](#requests)                     |
 | six                      | 1.17.0       | [MIT](#six)                                 |
 | starlette                | 1.6.0        | [BSD-3-Clause](#starlette)                  |
+| truststore               | 0.10.5       | [MIT](#truststore)                          |
 | typing_extensions        | 4.16.0       | [PSF-2.0](#typing_extensions)               |
 | urllib3                  | 2.8.0        | [MIT](#urllib3)                             |
 | yarl                     | 1.25.1       | [Apache-2.0](#yarl)                         |
@@ -2082,8 +2082,9 @@
     OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
     WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-### httpcore
+### httpcore2
 
+    Copyright © 2026 to present Pydantic Services Inc. and individual contributors.
     Copyright © 2020, [Encode OSS Ltd](https://www.encode.io/).
     All rights reserved.
 
@@ -2112,8 +2113,9 @@
     OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-### httpx
+### httpx2
 
+    Copyright © 2026 to present Pydantic Services Inc. and individual contributors.
     Copyright © 2019, [Encode OSS Ltd](https://www.encode.io/).
     All rights reserved.
 
@@ -2126,30 +2128,6 @@
     * Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
     THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-### httpx_auth
-
-    MIT License
-
-    Copyright (c) 2024 Colin Bounouar
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE.
 
 ### idna
 
@@ -5196,6 +5174,30 @@
     CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
     OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+### truststore
+
+    The MIT License (MIT)
+
+    Copyright (c) 2022 Seth Michael Larson
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.
 
 ### typing_extensions
 

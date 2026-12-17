@@ -30,7 +30,6 @@ UNIT,min*nmol/L,min*nmol/L,min*nmol/L,Minute Times Picomole per Milliliter,,,,A 
 UNIT,mL/Week,mL/Week,mL/Week,Milliliter per Week,,,,A unit of measure expressed in milliliter(s) per week
 UNIT,mm2/usec,mm2/usec,mm2/usec,Millimeter Squared per Microsecond,,,,A unit of millimeter squared divided by microsecond
 UNIT,mU/kg/min,mU/kg/min,mU/kg/min,Milliunits per Kilogram per Minute,,,,A unit of milliunit(s) per kilogram per minute
-UNIT,mU/kg/min,mU/kg/min,mU/kg/min,Milliunit per Kilogram per Minute.,,,,An arbitrary unit of substance content expressed in milliunit(s) per kilogram per minute.
 UNIT,NO UNIT,NO UNIT,NO UNIT,No Unit,,,,"Used to express no unit i.e., NULL"
 UNIT,Score,Score,Score,Score,,,,A unit of measure referring to grading or rating of the result or entity.
 UNIT,U/week,U/week,U/week,Units per Week,,,,A unit of measure equal to units per week

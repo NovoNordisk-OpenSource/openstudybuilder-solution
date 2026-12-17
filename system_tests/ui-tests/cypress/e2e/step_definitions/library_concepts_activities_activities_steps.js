@@ -142,7 +142,7 @@ Then('[API] Study Activity is created and not approved', () => createActivityVia
 
 Then('[API] Study Activity is created', () => getGroupAndSubgroupAndCreateActivity())
 
-When('[API] Activity in status Draft exists', () => createActivityViaApiSimplified())
+When('[API] Activity in status Draft in version < 1.0 exists', () => createActivityViaApiSimplified())
 
 When('[API] Activity is approved', () => cy.approveActivity())
 

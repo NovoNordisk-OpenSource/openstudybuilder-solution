@@ -820,7 +820,7 @@ def test_adding_selection5(api_client):
         "code": "Cohort_code_6",
         "description": "desc...",
         "number_of_subjects": 1,
-        "arm_uids": [STUDY_ARM_2_UID],
+        "cohort_type": "STUDY_BRANCHING",
         "branch_arm_uids": [STUDY_BRANCH_ARM_1_UID],
     }
     response = api_client.post("/studies/study_root/study-cohorts", json=data)
@@ -908,30 +908,7 @@ def test_adding_selection5(api_client):
     assert res["branch_arm_roots"][0]["arm_root"]["change_type"] is None
     assert res["branch_arm_roots"][0]["arm_root"]["accepted_version"] is False
 
-    assert res["arm_roots"][0]["study_uid"] == "study_root"
-    assert res["arm_roots"][0]["order"] == 2
-    assert res["arm_roots"][0]["arm_uid"] == STUDY_ARM_2_UID
-    assert res["arm_roots"][0]["name"] == "StudyArm_000002"
-    assert res["arm_roots"][0]["short_name"] == "StudyArm_000002"
-    assert res["arm_roots"][0]["code"] == "Arm_code_2"
-    assert res["arm_roots"][0]["description"] == "desc..."
-    assert res["arm_roots"][0]["randomization_group"] == "Arm_randomizationGroup_2"
-    assert res["arm_roots"][0]["number_of_subjects"] == 100
-    assert res["arm_roots"][0]["arm_type"]["term_uid"] == "ArmType_0002"
-    assert res["arm_roots"][0]["arm_type"]["term_name"] == "Arm Type 2"
-    assert res["arm_roots"][0]["arm_type"]["codelist_uid"] == "CTCodelist_00004"
-    assert res["arm_roots"][0]["arm_type"]["codelist_name"] == "Arm Type"
-    assert res["arm_roots"][0]["arm_type"]["codelist_submission_value"] == "ARMTTP"
-    assert res["arm_roots"][0]["arm_type"]["order"] == 2
-    assert res["arm_roots"][0]["arm_type"]["submission_value"] == "Arm Type 2"
-    assert res["arm_roots"][0]["arm_type"]["queried_effective_date"] is None
-    assert res["arm_roots"][0]["arm_type"]["date_conflict"] is False
-    assert res["arm_roots"][0]["start_date"] is not None
-    assert res["arm_roots"][0]["author_username"] == "unknown-user@example.com"
-    assert res["arm_roots"][0]["end_date"] is None
-    assert res["arm_roots"][0]["status"] is None
-    assert res["arm_roots"][0]["change_type"] is None
-    assert res["arm_roots"][0]["accepted_version"] is False
+    assert res["arm_roots"] is None
     assert res["description"] == "desc..."
     assert res["number_of_subjects"] == 1
     assert res["author_username"] == "unknown-user@example.com"
@@ -944,7 +921,7 @@ def test_adding_selection_21(api_client):
         "code": "Cohort_code_7",
         "description": "desc...",
         "number_of_subjects": 1,
-        "arm_uids": [STUDY_ARM_2_UID],
+        "cohort_type": "STUDY_BRANCHING",
         "branch_arm_uids": [STUDY_BRANCH_ARM_1_UID, STUDY_BRANCH_ARM_2_UID],
     }
     response = api_client.post("/studies/study_root/study-cohorts", json=data)
@@ -1097,30 +1074,7 @@ def test_adding_selection_21(api_client):
     assert res["branch_arm_roots"][1]["arm_root"]["change_type"] is None
     assert res["branch_arm_roots"][1]["arm_root"]["accepted_version"] is False
 
-    assert res["arm_roots"][0]["study_uid"] == "study_root"
-    assert res["arm_roots"][0]["order"] == 2
-    assert res["arm_roots"][0]["arm_uid"] == STUDY_ARM_2_UID
-    assert res["arm_roots"][0]["name"] == "StudyArm_000002"
-    assert res["arm_roots"][0]["short_name"] == "StudyArm_000002"
-    assert res["arm_roots"][0]["code"] == "Arm_code_2"
-    assert res["arm_roots"][0]["description"] == "desc..."
-    assert res["arm_roots"][0]["randomization_group"] == "Arm_randomizationGroup_2"
-    assert res["arm_roots"][0]["number_of_subjects"] == 100
-    assert res["arm_roots"][0]["arm_type"]["term_uid"] == "ArmType_0002"
-    assert res["arm_roots"][0]["arm_type"]["term_name"] == "Arm Type 2"
-    assert res["arm_roots"][0]["arm_type"]["codelist_uid"] == "CTCodelist_00004"
-    assert res["arm_roots"][0]["arm_type"]["codelist_name"] == "Arm Type"
-    assert res["arm_roots"][0]["arm_type"]["codelist_submission_value"] == "ARMTTP"
-    assert res["arm_roots"][0]["arm_type"]["order"] == 2
-    assert res["arm_roots"][0]["arm_type"]["submission_value"] == "Arm Type 2"
-    assert res["arm_roots"][0]["arm_type"]["queried_effective_date"] is None
-    assert res["arm_roots"][0]["arm_type"]["date_conflict"] is False
-    assert res["arm_roots"][0]["start_date"] is not None
-    assert res["arm_roots"][0]["author_username"] == "unknown-user@example.com"
-    assert res["arm_roots"][0]["end_date"] is None
-    assert res["arm_roots"][0]["status"] is None
-    assert res["arm_roots"][0]["change_type"] is None
-    assert res["arm_roots"][0]["accepted_version"] is False
+    assert res["arm_roots"] is None
     assert res["description"] == "desc..."
     assert res["number_of_subjects"] == 1
     assert res["author_username"] == "unknown-user@example.com"
@@ -1217,30 +1171,7 @@ def test_get_specific4(api_client):
     assert res["branch_arm_roots"][0]["arm_root"]["accepted_version"] is False
     assert len(res["branch_arm_roots"]) == 1
 
-    assert res["arm_roots"][0]["study_uid"] == "study_root"
-    assert res["arm_roots"][0]["order"] == 2
-    assert res["arm_roots"][0]["arm_uid"] == STUDY_ARM_2_UID
-    assert res["arm_roots"][0]["name"] == "StudyArm_000002"
-    assert res["arm_roots"][0]["short_name"] == "StudyArm_000002"
-    assert res["arm_roots"][0]["code"] == "Arm_code_2"
-    assert res["arm_roots"][0]["description"] == "desc..."
-    assert res["arm_roots"][0]["randomization_group"] == "Arm_randomizationGroup_2"
-    assert res["arm_roots"][0]["number_of_subjects"] == 100
-    assert res["arm_roots"][0]["arm_type"]["term_uid"] == "ArmType_0002"
-    assert res["arm_roots"][0]["arm_type"]["term_name"] == "Arm Type 2"
-    assert res["arm_roots"][0]["arm_type"]["codelist_uid"] == "CTCodelist_00004"
-    assert res["arm_roots"][0]["arm_type"]["codelist_name"] == "Arm Type"
-    assert res["arm_roots"][0]["arm_type"]["codelist_submission_value"] == "ARMTTP"
-    assert res["arm_roots"][0]["arm_type"]["order"] == 2
-    assert res["arm_roots"][0]["arm_type"]["submission_value"] == "Arm Type 2"
-    assert res["arm_roots"][0]["arm_type"]["queried_effective_date"] is None
-    assert res["arm_roots"][0]["arm_type"]["date_conflict"] is False
-    assert res["arm_roots"][0]["start_date"] is not None
-    assert res["arm_roots"][0]["author_username"] == "unknown-user@example.com"
-    assert res["arm_roots"][0]["end_date"] is None
-    assert res["arm_roots"][0]["status"] is None
-    assert res["arm_roots"][0]["change_type"] is None
-    assert res["arm_roots"][0]["accepted_version"] is False
+    assert res["arm_roots"] is None
     assert res["author_username"] == "unknown-user@example.com"
     assert res["end_date"] is None
     assert res["status"] is None
@@ -1522,7 +1453,7 @@ def test_all_history_of_all_selection_study_cohort(
     assert res[11]["change_type"] == "Create"
     assert res[11]["accepted_version"] is False
     assert res[11]["branch_arm_roots_uids"] == ["StudyBranchArm_000001"]
-    assert res[11]["arm_roots_uids"] == [STUDY_ARM_2_UID]
+    assert res[11]["arm_roots_uids"] is None
     assert res[11]["changes"] == []
     assert res[12]["study_uid"] == "study_root"
     assert res[12]["order"] == 6
@@ -1546,7 +1477,7 @@ def test_all_history_of_all_selection_study_cohort(
             STUDY_BRANCH_ARM_2_UID,
         ]
     )
-    assert res[12]["arm_roots_uids"] == [STUDY_ARM_2_UID]
+    assert res[12]["arm_roots_uids"] is None
     assert res[12]["changes"] == []
 
 

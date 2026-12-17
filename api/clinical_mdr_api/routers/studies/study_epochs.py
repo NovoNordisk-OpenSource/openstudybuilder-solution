@@ -18,6 +18,7 @@ from common.auth import rbac
 from common.auth.dependencies import security
 from common.config import settings
 from common.models.error import ErrorResponse
+from common.models.iso_dates import ISO_8601_DATE
 
 studyUID = Path(description="The unique id of the study.")
 
@@ -575,6 +576,7 @@ def patch_update_epoch(
 def get_all_configs(
     terms_at_specific_date: Annotated[
         date | None,
+        ISO_8601_DATE,
         Query(
             description="""If specified, allowed configurations with specified date is returned.
 

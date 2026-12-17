@@ -5,6 +5,9 @@ from neomodel import db
 from clinical_mdr_api.domain_repositories.study_selections.study_criteria_repository import (
     SelectionHistory,
 )
+from clinical_mdr_api.domains.study_selections.study_design_population import (
+    StudyDesignPopulationType,
+)
 from clinical_mdr_api.domains.study_selections.study_selection_criteria import (
     StudySelectionCriteriaAR,
     StudySelectionCriteriaVO,
@@ -1105,6 +1108,10 @@ class StudyCriteriaSelectionService(StudySelectionMixin):
         """
         repos = self._repos
         try:
+            # Takes the study write lock before the populations are validated
+            selection_aggregate = repos.study_criteria_repository.find_by_study(
+                study_uid=study_uid, for_update=True
+            )
             if selection_input.study_design_population_uids:
                 population_vos = (
                     repos.study_design_population_repository.find_all_by_study(
@@ -1121,10 +1128,19 @@ class StudyCriteriaSelectionService(StudySelectionMixin):
                     missing_uids,
                     msg=f"Study Design Population(s) with UID(s) '{missing_uids}' don't exist.",
                 )
+                requested_uids = set(selection_input.study_design_population_uids)
+                non_general_uids = sorted(
+                    vo.uid
+                    for vo in population_vos
+                    if vo.uid in requested_uids
+                    and vo.population_type != StudyDesignPopulationType.GENERAL
+                )
+                exceptions.ValidationException.raise_if(
+                    non_general_uids,
+                    msg=f"Criteria can only be linked to General Study Design Populations; "
+                    f"population(s) '{non_general_uids}' are of a different type.",
+                )
 
-            selection_aggregate = repos.study_criteria_repository.find_by_study(
-                study_uid=study_uid, for_update=True
-            )
             current_vo, _ = selection_aggregate.get_specific_criteria_selection(
                 study_criteria_uid=study_selection_uid
             )

@@ -364,6 +364,9 @@ class ConceptGenericRepository[AggregateRootType](LibraryItemRepositoryImplBase,
         total_count: bool = False,
         return_all_versions: bool = False,
         uids: list[str] | None = None,
+        search_term: str | None = None,
+        search_properties: list[str] | None = None,
+        search_whole_words: bool = False,
         **kwargs,
     ) -> tuple[list[AggregateRootType], int]:
         """
@@ -381,6 +384,12 @@ class ConceptGenericRepository[AggregateRootType](LibraryItemRepositoryImplBase,
         :param filter_operator:
         :param total_count:
         :param return_all_versions:
+        :param uids: If provided, only the concepts with these uids are fetched
+        :param search_term: If provided, only the concepts containing it in one of the search_properties are
+            fetched. It applies in addition to the filters, whatever the filter operator
+        :param search_properties: Cypher aliases (as set up by the alias clause) to look for search_term in.
+            They must have been validated against the table schema
+        :param search_whole_words: If True, search_term must be found as whole words, not inside a word
         :return GenericFilteringReturn[AggregateRootType]:
         """
         match_clause = (
@@ -409,6 +418,9 @@ class ConceptGenericRepository[AggregateRootType](LibraryItemRepositoryImplBase,
             library=library,
             **kwargs,
         )
+        if search_term:
+            # The minimal count only knows of the filters: it would count the concepts that were not found
+            minimal_count_query = None
         filtering_active = minimal_count_query is None
 
         query = CypherQueryBuilder(
@@ -424,6 +436,9 @@ class ConceptGenericRepository[AggregateRootType](LibraryItemRepositoryImplBase,
             wildcard_properties_list=self.wildcard_properties_list,
             format_filter_sort_keys=self.format_filter_sort_keys,
             one_element_extra=filtering_active,
+            search_term=search_term,
+            search_properties=search_properties or [],
+            search_whole_words=search_whole_words,
         )
 
         if kwargs.get("version") is not None:
@@ -748,7 +763,7 @@ class ConceptGenericRepository[AggregateRootType](LibraryItemRepositoryImplBase,
             WITH otr
             MATCH (otr)-[v:HAS_VERSION]->()
             WHERE v.end_date IS NULL
-            SET v.end_date = datetime(apoc.date.toISO8601(datetime().epochSeconds, 's'))
+            SET v.end_date = datetime.fromepoch(datetime().epochSeconds, 0)
             """,
             {"uid": uid},
         )

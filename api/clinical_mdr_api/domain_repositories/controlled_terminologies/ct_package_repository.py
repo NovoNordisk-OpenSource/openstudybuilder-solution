@@ -9,10 +9,10 @@ from clinical_mdr_api.domain_repositories.models.controlled_terminology import (
     CTPackage,
 )
 from clinical_mdr_api.domains.controlled_terminologies.ct_package import CTPackageAR
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.models.controlled_terminologies.ct_package import (
     CTPackage as CTPackageModel,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
 from common.config import settings
 from common.exceptions import AlreadyExistsException, NotFoundException
 from common.telemetry import trace_calls

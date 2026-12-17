@@ -77,13 +77,13 @@ flowchart TD
     A3["...or find what CDISC published<br/>POST /packages/discover<br/>=> job; SDTM CT is staged automatically"] --> A
     B["Analyse the release<br/>POST /effective-dates/{date}/analysis<br/>=> job; status ANALYZING while it runs"]
     B --> B2["Follow it<br/>GET /jobs/{uid}<br/>or GET /effective-dates/{date}/analysis"]
+    B2 --> S["Sponsor impact is assessed straight after, whatever the analysis left open<br/>=> job; status ASSESSING while it runs<br/>concepts with open items are skipped and reported"]
     B2 --> C{"Anything left<br/>open?"}
     C -->|"yes — status BLOCKED"| D["Review the queue<br/>GET /inconsistencies?status=OPEN"]
     A4["Optionally, CDISC's changes sheets<br/>POST /effective-dates/{date}/changelog<br/><i>commentary; changes nothing about the release</i>"] -.-> D
     D --> E["Settle each item<br/>POST /inconsistencies/{uid}/resolution<br/><i>save_as_rule so it does not come back</i>"]
     E --> B
     C -->|"no — status ANALYZED"| F["Check what would change<br/>GET /effective-dates/{date}/preview"]
-    F --> S["Assess sponsor impact<br/>POST /effective-dates/{date}/sponsor-impact<br/>=> job; status ASSESSING while it runs"]
     S --> S2["Follow it<br/>GET /jobs/{uid}<br/>or GET /effective-dates/{date}/sponsor-impact"]
     S2 --> T{"Anything left<br/>open?"}
     T -->|"yes — status BLOCKED"| U["Settle it<br/>POST /inconsistencies/{uid}/resolution"]
@@ -155,7 +155,55 @@ the same deterministic uids. This is not a second review system.
 **The assessment is not optional.** The import refuses a release that has not been
 assessed, and refuses one analysed since it was — because analysis rebuilds the values
 the assessment compared against. `assessed_at` on `GET /effective-dates/{date}` is what
-to check against its `analyzed_at`.
+to check against its `analyzed_at`. It also refuses one whose last assessment skipped
+anything (`assessment_skipped_count` above zero): see "Partial assessment" below.
+
+**It starts by itself.** Every analysis is followed by an assessment, as a second job
+started on its own, whatever the analysis left open. `POST .../sponsor-impact` is still
+there to run one again, and is accepted from `BLOCKED` as well as `ANALYZED`.
+
+#### Partial assessment
+
+What a term collides with depends on the name it will be given, which is what the
+analysis review items settle. So rather than waiting for them all, the assessment leaves
+out the concepts whose values are still provisional and does the rest. A concept is left
+out while an analysis finding about it is `OPEN`, **or decided but not yet applied by a
+re-analysis** — a decision only reaches the staged values with the next analysis, so
+until then the value is as provisional as when the item was open. What a finding leaves
+out follows its shape, the same one the table "What `concept_id` refers to, per kind"
+describes:
+
+| The finding is about | Left out |
+|---|---|
+| A codelist (`INCONSISTENT_TERM_SETS`, `CODELIST_PAIRING`, a codelist property) | The whole codelist: its membership, the codelist duplicate check, the language model |
+| A term (`SPONSOR_NAME`, a term property) | That term, in every codelist |
+| A term in a codelist (`CONFLICTING_SUBMISSION_VALUES`, quotes on a submission value) | That one membership only |
+
+The language model is never asked about part of a codelist: if any addition to it is left
+out, the whole codelist is, because asking again once the rest is settled is a different
+question and would be paid for twice.
+
+**What was left out is reported, not hidden.** `GET .../sponsor-impact` carries
+`skipped_codelists`, `skipped_terms`, `skipped_memberships` and `skipped_count`, and the
+release carries `assessment_skipped_count`. "Compared and clean" and "not compared" are
+different answers, the same way `checked_semantically` of zero is.
+
+**Findings about a skipped concept are kept.** An assessment prunes the findings it did
+not re-raise, because the data no longer supports them; for a concept it did not look at
+that reasoning does not hold. Those findings stay, decisions included, until the concept
+is assessed again — at which point the usual fingerprint check discards a decision made
+about values that have since changed. This is what stops a retirement somebody chose
+being lost because an unrelated analysis item was reopened and settled again.
+
+**The import still refuses a partial assessment.** Settling the open items records the
+decisions, which block the import until a re-analysis applies them; that re-analysis
+makes `analyzed_at` newer than `assessed_at`, which blocks it until the assessment that
+follows has run — over everything, since nothing is left open. `assessment_skipped_count`
+is checked as well, so the refusal does not rest on that ordering alone.
+
+**CDISC conflicts can be settled while an assessment runs.** The assessment reads what
+the last analysis staged, so a decision made meanwhile is simply pending. Decisions about
+sponsor impact findings are refused while it runs, because it is rebuilding exactly those.
 
 #### Why a term duplicate is the tricky one
 
@@ -195,10 +243,9 @@ dozens of codelists — or, for a term MDR already holds, the name already there
 import never overwrites. Comparing CDISC's own `preferredTerm` would both miss real
 collisions and invent ones that could never happen.
 
-That is also why the assessment runs on a release with **nothing else open**: until every
-naming item is settled, the name to compare has not been chosen. It refuses one that is
-still `BLOCKED` by an analysis finding, and one whose decisions have not been applied by
-a re-analysis.
+That is also why a concept with a naming item still open, or decided and not yet applied
+by a re-analysis, is **left out** of the assessment (see "Partial assessment" above):
+until the naming item is settled, the name to compare has not been chosen.
 
 `SPONSOR_NAME_DIVERGED` works the same way from the other end, and it takes **two**
 comparisons rather than one. It does not compare the stored name against `preferredTerm` —
@@ -286,6 +333,16 @@ the codelist is what removes it from that list, and the import deletes the edge 
 the main API's `remove_term` does. Counting it would make every term ever offered as a
 template parameter impossible to displace.
 
+Only a **live** reference counts, and what live means depends on what holds it: a versioned
+value (a unit definition, an ODM item, a syntax instance) has an open version; a study
+selection or study field is still attached to a study, in any of its versions — an edit
+leaves the old selection behind, detached, and that one is history; an activity item
+belongs to an instance version that is still open; a template root has an open version of
+its own. Two things are deliberately not usage: the sponsor data model's variable
+references to terms, and the study-field configuration that names a data type. Both
+describe the standard's own shape rather than something built on the term, and counting
+them would mark most terms as permanently in use.
+
 The check runs twice: when the decision is taken, and again before the import is accepted.
 Deciding and importing are separate moments, and a study can be built on the sponsor term
 in between.
@@ -372,14 +429,17 @@ of them would bury the handful that actually matter under noise nobody would eve
 on. `checked_removed_or_changed_terms` in the summary says how many term/codelist pairs
 this release changed or removed and were checked against MDR — most of them clean.
 
-Usage is looked for **through the codelist the change is in**, which is narrower than
-for a sponsor term about to be displaced (see "Displacing a sponsor term is refused
-while anything uses it" above). Taking a term out of codelist X, or re-valuing it there,
-can only break a reference that selected the term through X — one that picked the same
-term through another codelist does not notice, and is not counted. References to the
-term's *name* (a syntax instance built on it) are not counted either: neither change
-touches the name. `usage_count` on the finding is what tells a
-reviewer how much stands in the way.
+Whether a finding is raised is decided by usage **through the codelist the change is
+in**, which is narrower than for a sponsor term about to be displaced (see "Displacing a
+sponsor term is refused while anything uses it" above). Taking a term out of codelist X,
+or re-valuing it there, can only break a reference that selected the term through X — a
+term nobody selected through X raises nothing, and neither does one referred to only by
+name (a syntax instance built on it), which neither change touches.
+
+What `usage_count` reports once a finding is raised is wider on purpose: the `total` of
+the term's "Downstream usage" below, so the badge and the card can be checked against each
+other. It counts everything in studies and the library that refers to the term, however it
+is reached.
 
 `usage_count` is one field for both this and `SPONSOR_TERM_DUPLICATE`, which sets it from
 the sponsor-term check instead; it is null on every other kind.
@@ -610,16 +670,15 @@ review *status* itself — `NOT_REVIEWED` included — blocks nothing at all:
 ```mermaid
 flowchart LR
     AN["Analysis<br/>raises ANALYSIS_TYPES findings <br/>status: OPEN"]
-    GATE{"guard_assessable<br/>0 OPEN in ANALYSIS_TYPES<br/>0 decisions since analysis"}
+    SCOPE["Scope: concepts with an OPEN or unapplied<br/>ANALYSIS_TYPES finding are skipped, not refused"]
     SI["Sponsor impact assessment<br/>raises SPONSOR_IMPACT_TYPES findings<br/>status: OPEN or INFORMATIONAL"]
     IMP{"Import blocked?<br/>any OPEN findings"}
     LIVE{"import_blockers also re-checks MDR<br/>live, right before the run starts:<br/>sponsor_terms_no_longer_free,<br/>cdisc_term_changes_still_in_use"}
     REV{"Codelist review blocked?<br/>OPEN or INFORMATIONAL findings on codelist or member terms"}
     NR["Codelist review status<br/>NOT_REVIEWED / REVIEWED / REVIEWED_STALE"]
 
-    AN -->|"settle every item,<br/>then re-analyse to apply"| GATE
-    GATE -->|passes| SI
-    GATE -.->|"fails — 400"| AN
+    AN -->|"always, whatever it left open"| SCOPE
+    SCOPE --> SI
     AN --> IMP
     SI --> IMP
     AN --> REV
@@ -633,7 +692,7 @@ flowchart LR
 
 | | Blocked by `OPEN` | Blocked by `INFORMATIONAL` | Settled by |
 |---|---|---|---|
-| Assessing sponsor impact (`guard_assessable`) | Yes — but **only** `ANALYSIS_TYPES`. A `SPONSOR_IMPACT_TYPES` finding cannot exist yet at this point, since the assessment that raises them has not run | — | A resolution, then re-analyse |
+| Assessing sponsor impact | **Not a gate.** `OPEN` or unapplied `ANALYSIS_TYPES` findings only decide which concepts are left out of the run; `guard_assessable` refuses on release status alone | — | A resolution, then re-analyse, which assesses again |
 | Importing (`import_blockers`) | Yes — any kind, any pass | **No.** An unacknowledged `INFORMATIONAL` finding never holds up an import | A resolution (`ACKNOWLEDGE` for `INFORMATIONAL` kinds) |
 | Marking a codelist reviewed (`blocks_review`) | Yes | **Yes.** Review is the one gate `INFORMATIONAL` actually has to clear | A resolution |
 | Importing, if a codelist is `NOT_REVIEWED` | — | — | **Never blocks.** Review status is not in `import_blockers` at all, in either direction |
@@ -647,12 +706,12 @@ Three things worth being precise about, because they are easy to reverse by acci
   `NOT_REVIEWED`; review is a progress aid layered on top of the queue, not a second gate
   in front of it.
 
-- **`guard_assessable` only ever sees `ANALYSIS_TYPES` findings `OPEN`.** By the time a
-  `SPONSOR_IMPACT_TYPES` finding — `OPEN` or `INFORMATIONAL` — exists at all, the
-  assessment has already run once; nothing about *this* run's own findings can block
-  *this* run. What it does check is that the analysis side is settled and applied
-  (`count_decisions_since_analysis` on `ANALYSIS_TYPES` is zero) — the name a term will be
-  compared under has to be the one that is actually going to land.
+- **`guard_assessable` looks at the release's status, not its review items.** An analysis
+  finding that is `OPEN`, or decided and not yet applied (`get_unsettled_findings`), makes
+  the assessment skip the concept it is about and say so; it does not stop the run. What
+  keeps a partial assessment from being imported is on the import side: the open count,
+  `count_decisions_since_analysis`, `assessed_at` against `analyzed_at`, and
+  `assessment_skipped_count`.
 - **`INFORMATIONAL` is not "quieter `OPEN`".** It is a status a finding is raised at
   directly and can only ever be settled by a person through `ACKNOWLEDGE` — never by a
   stored rule, and never counted by any of the three gates above as "still to be decided"
@@ -827,9 +886,10 @@ stateDiagram-v2
     ANALYZING --> BLOCKED: analyse — review items open
     ANALYZING --> FILES_STAGED: analysis job failed
     ANALYZED --> ASSESSING: sponsor impact job starts
+    BLOCKED --> ASSESSING: sponsor impact job starts
     ASSESSING --> ANALYZED: assess — nothing open
     ASSESSING --> BLOCKED: assess — review items open
-    ASSESSING --> ANALYZED: assessment job failed (reverts to what it was)
+    ASSESSING --> ANALYZED: assessment job failed (reverts to what it was, or BLOCKED)
     ANALYZED --> BLOCKED: a decision is taken back
     BLOCKED --> ANALYZED: the last open item is settled
     ANALYZED --> IMPORTING: import accepted
@@ -845,9 +905,9 @@ stateDiagram-v2
 |---|---|
 | `FILES_STAGED` | Files uploaded, not analysed. **Any** upload returns a release here — a package file or a pairing workbook — because either invalidates the previous analysis |
 | `ANALYZING` | An analysis job is running. Resolutions, uploads, and starting another analysis, assessment or import against the same release are all refused until it finishes |
-| `ANALYZED` | Analysed with nothing left open. The only state an import is accepted from, apart from a retry — and then only once sponsor impact has been assessed, which is tracked by `assessed_at` rather than by a status of its own |
-| `ASSESSING` | A sponsor impact job is running. Same refusals as `ANALYZING`, for the same reason: something else is reading or writing the layer it would touch |
-| `BLOCKED` | Review items are still open, whether raised by analysis or by the sponsor impact assessment. Settling the last one moves it back to `ANALYZED`, and taking a decision back moves it here again |
+| `ANALYZED` | Nothing left open, from either pass. The only state an import is accepted from, apart from a retry — and then only once sponsor impact has been assessed in full, which is tracked by `assessed_at` and `assessment_skipped_count` rather than by a status of its own |
+| `ASSESSING` | A sponsor impact job is running. Uploads and other jobs are refused, for the same reason as `ANALYZING`. Decisions about CDISC conflicts are still accepted; decisions about sponsor impact findings are not |
+| `BLOCKED` | Review items are still open, whether raised by analysis or by the sponsor impact assessment — the one status for both. Settling the last one moves it back to `ANALYZED`, and taking a decision back moves it here again |
 | `IMPORTING` | A job is running. Analysis, resolutions and uploads are all refused, because clearing the grouped layer would strip out what the version history refers to |
 | `IMPORTED` | The release is in OSB. Terminal: it cannot be imported, analysed, re-decided, or given new files |
 | `READY` | An import was attempted and **failed**. The error is on the job, and the release can be imported again |
@@ -868,7 +928,9 @@ The sponsor impact assessment has no status of its own, deliberately: it does no
 what a release *is*, only whether it has been checked. `assessed_at` records that, and the
 import compares it with `analyzed_at` — an analysis run that is newer means the values the
 assessment compared against have been rebuilt underneath it, so it has to run again.
-It instead sets the release to `ANALYZED` or `BLOCKED`.
+It instead sets the release to `ANALYZED` or `BLOCKED`, by the same count of open items
+analysis uses: the two passes share one status, so `BLOCKED` means "something is open"
+whichever of them raised it.
 
 Analysis refuses to run on an `IMPORTED` release, because clearing the grouped properties
 would strip out what that release's version history points at. Resolutions and uploads
@@ -925,8 +987,9 @@ says why.
 
 `raised_by` names which step raises each kind — `ANALYSIS` or `SPONSOR_IMPACT` — a fixed
 property of the kind rather than of any one finding, so a client can split a queue into
-two lists (CDISC inconsistencies that have to be settled before the release can even be
-assessed, and sponsor-impact findings) before fetching anything. `ANALYSIS_TYPES` and
+two lists (CDISC inconsistencies, which leave the concepts they are about out of the
+assessment until settled and applied, and sponsor-impact findings) before fetching
+anything. `ANALYSIS_TYPES` and
 `SPONSOR_IMPACT_TYPES` in `models/inconsistencies.py` are what it is built from — the same
 partition `prune_findings`/`get_undecided` use to keep the two passes from reaching into
 each other's findings.
@@ -1700,11 +1763,12 @@ STANDARDS_IMPORT_STAGING_DSN=bolt://neo4j:<password>@localhost:7687/neo4j
 MAX_PACKAGE_FILE_BYTES=67108864   # the largest current CDISC package is ~14 MB
 STAGING_BATCH_SIZE=1000
 
-# Optional: discovering published releases (`POST /packages/discover`). Unset, that one
-# endpoint refuses and nothing else changes — package content is uploaded either way.
-# There is no setting for the CDISC Library API key: the caller sends their own in the
-# request body of each discovery call (see below).
-STANDARDS_IMPORT_CDISC_API_BASE_URL=
+# Optional: the CDISC Library API used for discovering published releases
+# (`POST /packages/discover`). Defaults to https://library.cdisc.org/api. Set to empty
+# and that one endpoint refuses, nothing else changes — package content is uploaded
+# either way. There is no setting for the CDISC Library API key: the caller sends their
+# own in the request body of each discovery call (see below).
+# STANDARDS_IMPORT_CDISC_API_BASE_URL=https://library.cdisc.org/api
 
 # Optional: the semantic duplicate check. Unset, it does not run and nothing else
 # changes. See "Adapting the semantic check to your own LLM backend" above.

@@ -28,6 +28,9 @@ from clinical_mdr_api.domain_repositories.concepts.activities.activity_instance_
 from clinical_mdr_api.domain_repositories.concepts.activities.activity_repository import (
     ActivityRepository,
 )
+from clinical_mdr_api.domain_repositories.concepts.activities.activity_search_repository import (
+    ActivitySearchRepository,
+)
 from clinical_mdr_api.domain_repositories.concepts.activities.activity_sub_group_repository import (
     ActivitySubGroupRepository,
 )
@@ -102,6 +105,9 @@ from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_term_attri
 )
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_term_name_repository import (
     CTTermNameRepository,
+)
+from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_term_search_repository import (
+    CTTermSearchRepository,
 )
 from clinical_mdr_api.domain_repositories.data_supplier_rules.data_supplier_rule_repository import (
     DataSupplierRuleRepository,
@@ -220,6 +226,9 @@ from clinical_mdr_api.domain_repositories.study_selections.study_design_class_re
 from clinical_mdr_api.domain_repositories.study_selections.study_design_population_repository import (
     StudyDesignPopulationRepository,
 )
+from clinical_mdr_api.domain_repositories.study_selections.study_dictionary_selection_repository import (
+    StudyDictionarySelectionRepository,
+)
 from clinical_mdr_api.domain_repositories.study_selections.study_disease_milestone_repository import (
     StudyDiseaseMilestoneRepository,
 )
@@ -246,6 +255,18 @@ from clinical_mdr_api.domain_repositories.study_selections.study_source_variable
 )
 from clinical_mdr_api.domain_repositories.study_selections.study_standard_version_repository import (
     StudyStandardVersionRepository,
+)
+from clinical_mdr_api.domain_repositories.study_selections.study_stratification_factor_repository import (
+    StudySelectionStratificationFactorRepository,
+)
+from clinical_mdr_api.domain_repositories.study_selections.study_stratification_level_repository import (
+    StudySelectionStratificationLevelRepository,
+)
+from clinical_mdr_api.domain_repositories.study_selections.study_subgroup_factor_repository import (
+    StudySelectionSubgroupFactorRepository,
+)
+from clinical_mdr_api.domain_repositories.study_selections.study_subgroup_level_repository import (
+    StudySelectionSubgroupLevelRepository,
 )
 from clinical_mdr_api.domain_repositories.study_selections.study_version_repository import (
     StudyVersionRepository,
@@ -660,6 +681,14 @@ class MetaRepository:
         return self.get_repository_instance(CTTermAggregatedRepository)
 
     @property
+    def ct_term_search_repository(self) -> CTTermSearchRepository:
+        return self.get_repository_instance(CTTermSearchRepository)
+
+    @property
+    def activity_search_repository(self) -> ActivitySearchRepository:
+        return self.get_repository_instance(ActivitySearchRepository)
+
+    @property
     def dictionary_codelist_generic_repository(
         self,
     ) -> DictionaryCodelistGenericRepository:
@@ -796,6 +825,14 @@ class MetaRepository:
         )
 
     @property
+    def study_dictionary_selection_repository(
+        self,
+    ) -> StudyDictionarySelectionRepository:
+        return self.get_repository_instance(
+            StudyDictionarySelectionRepository, author_id=self._author_id
+        )
+
+    @property
     def study_visit_repository(self) -> StudyVisitRepository:
         return self.get_repository_instance(StudyVisitRepository)
 
@@ -816,6 +853,32 @@ class MetaRepository:
     @property
     def study_cohort_repository(self) -> StudySelectionCohortRepository:
         return self.get_repository_instance(StudySelectionCohortRepository)
+
+    @property
+    def study_stratification_factor_repository(
+        self,
+    ) -> StudySelectionStratificationFactorRepository:
+        return self.get_repository_instance(
+            StudySelectionStratificationFactorRepository
+        )
+
+    @property
+    def study_stratification_level_repository(
+        self,
+    ) -> StudySelectionStratificationLevelRepository:
+        return self.get_repository_instance(StudySelectionStratificationLevelRepository)
+
+    @property
+    def study_subgroup_factor_repository(
+        self,
+    ) -> StudySelectionSubgroupFactorRepository:
+        return self.get_repository_instance(StudySelectionSubgroupFactorRepository)
+
+    @property
+    def study_subgroup_level_repository(
+        self,
+    ) -> StudySelectionSubgroupLevelRepository:
+        return self.get_repository_instance(StudySelectionSubgroupLevelRepository)
 
     @property
     def study_design_class_repository(self) -> StudyDesignClassRepository:

@@ -23,6 +23,7 @@ from standards_import.models.codelists import (
     MembershipChange,
     ReviewStatus,
     TermChangeStatus,
+    TermMembershipFilter,
     TermSummary,
 )
 from standards_import.models.imports import ChangeCounts, MembershipChanges
@@ -241,10 +242,13 @@ def list_with(monkeypatch, summaries, **kwargs):
     monkeypatch.setattr(review_snapshot_service, "codelist_rows", lambda *_a, **_k: [])
     monkeypatch.setattr(
         inconsistency_repository,
-        "get_finding_counts_by_codelist",
+        "get_finding_counts_by_codelist_and_entity",
         lambda *_a, **_k: {},
     )
     monkeypatch.setattr(codelist_review_repository, "get_reviews", lambda *_a, **_k: {})
+    monkeypatch.setattr(
+        changelog_repository, "get_changelog_subjects", lambda *_a, **_k: {}
+    )
     monkeypatch.setattr(
         codelist_service, "summarise_codelists", lambda *_a, **_k: summaries
     )
@@ -289,11 +293,42 @@ def test_has_open_findings_filter(monkeypatch):
     assert [c.codelist_id for c in page.items] == ["C1"]
 
 
+def test_has_sponsor_terms_filter(monkeypatch):
+    asked: list[Any] = []
+
+    def sponsor_codelists(uids):
+        asked.append(uids)
+        return {"C2"}
+
+    monkeypatch.setattr(
+        mdr_repository, "get_codelists_with_sponsor_terms", sponsor_codelists
+    )
+    summaries = [summary("C1", ChangeStatus.NEW), summary("C2", ChangeStatus.NEW)]
+
+    with_terms = list_with(monkeypatch, summaries, has_sponsor_terms=True)
+    without_terms = list_with(monkeypatch, summaries, has_sponsor_terms=False)
+
+    assert [c.codelist_id for c in with_terms.items] == ["C2"]
+    assert [c.codelist_id for c in without_terms.items] == ["C1"]
+    assert asked[0] == ["C1", "C2"]
+
+
+def test_mdr_is_not_asked_about_sponsor_terms_unless_the_filter_is_used(monkeypatch):
+    def fail(_uids):
+        raise AssertionError("asked MDR")
+
+    monkeypatch.setattr(mdr_repository, "get_codelists_with_sponsor_terms", fail)
+
+    page = list_with(monkeypatch, [summary("C1", ChangeStatus.NEW)])
+
+    assert [c.codelist_id for c in page.items] == ["C1"]
+
+
 def test_review_status_not_reviewed_matches_everything_in_phase_one(monkeypatch):
     summaries = [summary("C1", ChangeStatus.NEW)]
 
     page = list_with(
-        monkeypatch, summaries, show="all", review_status=ReviewStatus.NOT_REVIEWED
+        monkeypatch, summaries, show="all", review_status=[ReviewStatus.NOT_REVIEWED]
     )
 
     assert [c.codelist_id for c in page.items] == ["C1"]
@@ -307,7 +342,7 @@ def test_review_status_reviewed_matches_nothing_in_phase_one(monkeypatch):
     summaries = [summary("C1", ChangeStatus.NEW)]
 
     page = list_with(
-        monkeypatch, summaries, show="all", review_status=ReviewStatus.REVIEWED
+        monkeypatch, summaries, show="all", review_status=[ReviewStatus.REVIEWED]
     )
 
     assert page.items == []
@@ -432,6 +467,9 @@ def list_terms_with(monkeypatch, summaries, **kwargs):
     )
     monkeypatch.setattr(codelist_review_repository, "get_reviews", lambda *_a, **_k: {})
     monkeypatch.setattr(
+        changelog_repository, "get_changelog_subjects", lambda *_a, **_k: {}
+    )
+    monkeypatch.setattr(
         codelist_service, "summarise_terms", lambda *_a, **_k: summaries
     )
     monkeypatch.setattr(codelist_service, "staging_session", null_session)
@@ -479,9 +517,30 @@ def test_terms_review_status_filter(monkeypatch):
         term_summary("T2", TermChangeStatus.NEW),
     ]
 
-    page = list_terms_with(monkeypatch, summaries, review_status=ReviewStatus.REVIEWED)
+    page = list_terms_with(
+        monkeypatch, summaries, review_status=[ReviewStatus.REVIEWED]
+    )
 
     assert [t.concept_id for t in page.items] == ["T1"]
+
+
+def test_review_status_matches_any_of_several(monkeypatch):
+    """What the review dialog's "To review" asks for: never marked, or marked and
+    reopened since."""
+
+    summaries = [
+        term_summary("T1", TermChangeStatus.NEW, review=ReviewStatus.REVIEWED),
+        term_summary("T2", TermChangeStatus.NEW, review=ReviewStatus.REVIEWED_STALE),
+        term_summary("T3", TermChangeStatus.NEW),
+    ]
+
+    page = list_terms_with(
+        monkeypatch,
+        summaries,
+        review_status=[ReviewStatus.NOT_REVIEWED, ReviewStatus.REVIEWED_STALE],
+    )
+
+    assert [t.concept_id for t in page.items] == ["T2", "T3"]
 
 
 def test_a_term_page_size_of_zero_returns_every_matching_row(monkeypatch):
@@ -880,6 +939,7 @@ def test_an_untouched_codelist_is_out_of_scope():
     in_scope, summary = result["C1"]
     assert not in_scope
     assert summary.change_status == ChangeStatus.UNCHANGED
+    assert summary.review.status == ReviewStatus.NOTHING_TO_REVIEW
 
 
 def test_an_untouched_codelist_with_a_finding_is_in_scope():
@@ -891,8 +951,9 @@ def test_an_untouched_codelist_with_a_finding_is_in_scope():
         findings={"C1": {"RESOLVED": 1}},
     )
 
-    in_scope, _ = result["C1"]
+    in_scope, summary = result["C1"]
     assert in_scope
+    assert summary.review.status == ReviewStatus.NOT_REVIEWED
 
 
 def test_a_codelist_gaining_a_term_is_in_scope():
@@ -909,11 +970,15 @@ def test_a_codelist_gaining_a_term_is_in_scope():
 # --- review snapshot: when the stored rows still hold ------------------------------
 
 
-def stamp_at(mdr_head, has_summary=True):
+SNAPSHOT_VERSION = review_snapshot_repository.SNAPSHOT_VERSION
+
+
+def stamp_at(mdr_head, has_summary=True, version=SNAPSHOT_VERSION):
     return {
         "snapshot_at": datetime(2025, 9, 26),
         "mdr_head": mdr_head,
         "has_summary": has_summary,
+        "version": version,
     }
 
 
@@ -926,6 +991,8 @@ def stamp_at(mdr_head, has_summary=True):
         (stamp_at("2025-06-27"), "2025-06-27", True),
         (stamp_at(None), None, True),
         (stamp_at("2025-06-27", has_summary=False), "2025-06-27", False),
+        (stamp_at("2025-06-27", version=SNAPSHOT_VERSION - 1), "2025-06-27", False),
+        (stamp_at("2025-06-27", version=None), "2025-06-27", False),
     ],
     ids=[
         "never-taken",
@@ -934,6 +1001,8 @@ def stamp_at(mdr_head, has_summary=True):
         "same-head",
         "empty-mdr",
         "taken-before-summaries",
+        "older-row-shape",
+        "taken-before-versions",
     ],
 )
 def test_a_snapshot_holds_only_against_the_head_it_was_taken_against(
@@ -1250,6 +1319,19 @@ def test_marking_reviewed_is_also_refused_by_an_informational_finding(monkeypatc
         codelist_service.mark_reviewed(date(2025, 9, 26), "C1")
 
 
+def test_marking_reviewed_is_refused_on_a_codelist_with_nothing_to_review(
+    monkeypatch,
+):
+    detail = detail_with()
+    detail.review = CodelistReview(status=ReviewStatus.NOTHING_TO_REVIEW)
+    monkeypatch.setattr(
+        codelist_service, "get_codelist_detail", lambda *_a, **_k: detail
+    )
+
+    with pytest.raises(ValidationException, match="nothing to review"):
+        codelist_service.mark_reviewed(date(2025, 9, 26), "C1")
+
+
 def test_an_informational_finding_makes_the_detail_view_report_it_unreviewable():
     """`get_codelist_detail`'s `has_open` feeds `to_codelist_review`, which is what
     decides REVIEWED vs REVIEWED_STALE — an informational finding must widen that the
@@ -1387,11 +1469,18 @@ def term_detail_with(
     reviews=None,
     usage=None,
     usage_calls=None,
+    removed_before=None,
+    removed_calls=None,
 ):
-    def get_term_usage(uids):
+    def get_closed_memberships(uid, before):
+        if removed_calls is not None:
+            removed_calls.append((uid, before))
+        return dict(removed_before or {})
+
+    def get_usage_details(uid):
         if usage_calls is not None:
-            usage_calls.append(uids)
-        return {"T1": list(usage or [])}
+            usage_calls.append(uid)
+        return list(usage or [])
 
     monkeypatch.setattr(import_service, "require_release", lambda *_a, **_k: {})
     monkeypatch.setattr(
@@ -1401,6 +1490,11 @@ def term_detail_with(
             {"codelist_id": c, "name": f"Name {c}", "submission_value": f"SV{c}"}
             for c in codelists
         ],
+    )
+    monkeypatch.setattr(
+        codelist_service,
+        "codelist_catalogues",
+        lambda *_a, **_k: {c: {"SDTM CT"} for c in codelists if c != "C3"},
     )
     monkeypatch.setattr(release_repository, "get_term", lambda *_a, **_k: staged)
     monkeypatch.setattr(
@@ -1425,7 +1519,16 @@ def term_detail_with(
     monkeypatch.setattr(
         codelist_review_repository, "get_reviews", lambda *_a, **_k: reviews or {}
     )
-    monkeypatch.setattr(mdr_repository, "get_term_usage", get_term_usage)
+    monkeypatch.setattr(
+        mdr_repository, "get_closed_memberships_of_term", get_closed_memberships
+    )
+    monkeypatch.setattr(mdr_repository, "get_usage_details", get_usage_details)
+    monkeypatch.setattr(mdr_repository, "get_selections_referencing", lambda _ids: [])
+    monkeypatch.setattr(mdr_repository, "get_study_contexts", lambda _uids: {})
+    monkeypatch.setattr(
+        mdr_repository, "get_catalogues_of_codelists", lambda _uids: set()
+    )
+    monkeypatch.setattr(mdr_repository, "get_user_names", lambda _ids: {})
     monkeypatch.setattr(
         changelog_repository, "get_changelog_for_term", lambda *_a, **_k: []
     )
@@ -1595,28 +1698,53 @@ def test_an_open_finding_makes_an_inherited_review_stale(monkeypatch):
     assert detail.review.status == ReviewStatus.REVIEWED_STALE
 
 
-def usage_entry(count, labels=("ActivityItem",)):
+def usage_row(name, labels=("ActivityItem",)):
+    """One live library consumer, as `mdr_repository.get_usage_details` returns it."""
+
     return {
+        "uid": "T1",
         "through": "selected in context",
         "relationship": "HAS_CT_TERM",
+        "consumer_id": f"id-{name}",
         "consumer_labels": list(labels),
-        "count": count,
+        "props": {},
+        "codelist_ids": ["C1"],
+        "versions": [],
+        "template_versions": [],
+        "item_owners": [
+            {
+                "owner_id": f"owner-{name}",
+                "labels": ["ConceptValue", "ActivityInstanceValue"],
+                "name": name,
+                "uid": f"AI_{name}",
+                "status": "Final",
+                "version": "1.0",
+                "author": None,
+                "at": None,
+            }
+        ],
+        "attachments": [],
+        "actions": [],
+        "selected": [],
+        "parents": [],
     }
 
 
-def test_a_terms_usage_is_listed_by_kind_most_used_first(monkeypatch):
+def test_a_terms_usage_is_listed_in_the_library_by_name(monkeypatch):
     detail = term_detail_with(
         monkeypatch,
         staged=staged_term([("C1", "A")]),
         head=mdr_head(),
         existing=[("C1", "T1", "A")],
-        usage=[usage_entry(2), usage_entry(5, labels=("StudyActivity",))],
+        usage=[usage_row("Weight"), usage_row("Height")],
     )
 
-    assert [(u.consumer_labels, u.count) for u in detail.usage] == [
-        (["StudyActivity"], 5),
-        (["ActivityItem"], 2),
+    assert [(i.kind, i.name) for i in detail.usage.library] == [
+        ("Activity instance", "Height"),
+        ("Activity instance", "Weight"),
     ]
+    assert detail.usage.total == 2
+    assert detail.usage.studies == []
 
 
 def test_a_new_term_is_not_looked_up_for_usage(monkeypatch):
@@ -1624,12 +1752,12 @@ def test_a_new_term_is_not_looked_up_for_usage(monkeypatch):
     detail = term_detail_with(
         monkeypatch,
         staged=staged_term([("C1", "A")]),
-        usage=[usage_entry(1)],
+        usage=[usage_row("Weight")],
         usage_calls=calls,
     )
 
     assert not calls
-    assert detail.usage == []
+    assert detail.usage.total == 0
 
 
 def test_a_dropped_terms_usage_is_still_read(monkeypatch):
@@ -1637,7 +1765,578 @@ def test_a_dropped_terms_usage_is_still_read(monkeypatch):
         monkeypatch,
         head=mdr_head(),
         existing=[("C1", "T1", "A")],
-        usage=[usage_entry(3)],
+        usage=[usage_row("Weight")],
     )
 
-    assert [u.count for u in detail.usage] == [3]
+    assert detail.usage.library_count == 1
+
+
+def test_the_dashboard_reports_decisions_not_yet_applied_by_an_analysis(monkeypatch):
+    """The page warns from this: a decision only reaches the staged values with the
+    next analysis, and the count is of CDISC conflicts, not sponsor impact findings."""
+
+    seen = {}
+
+    def pending(_session, package_date, types):
+        seen["args"] = (package_date, types)
+        return 3
+
+    release = {"status": "ANALYZED", "assessed_at": None}
+    monkeypatch.setattr(codelist_service, "staging_session", null_session)
+    monkeypatch.setattr(import_service, "require_release", lambda *_a, **_k: release)
+    monkeypatch.setattr(
+        review_snapshot_service,
+        "dashboard_inputs",
+        lambda *_a, **_k: (
+            {
+                "catalogues": [],
+                "codelists": {},
+                "terms": {},
+                "memberships_added": 0,
+                "memberships_ended": 0,
+                "membership_changes": {},
+            },
+            [],
+        ),
+    )
+    monkeypatch.setattr(import_service, "import_blockers", lambda *_a, **_k: [])
+    monkeypatch.setattr(
+        inconsistency_repository, "get_finding_counts_by_codelist", lambda *_a: {}
+    )
+    monkeypatch.setattr(codelist_review_repository, "get_reviews", lambda *_a: {})
+    monkeypatch.setattr(codelist_service, "codelist_catalogues", lambda *_a: {})
+    monkeypatch.setattr(
+        inconsistency_repository, "count_by_type_and_status", lambda *_a: []
+    )
+    monkeypatch.setattr(
+        inconsistency_repository, "count_decisions_since_analysis", pending
+    )
+
+    dashboard = codelist_service.dashboard(date(2025, 9, 26))
+
+    assert dashboard.inconsistencies.pending_decisions == 3
+    package_date, types = seen["args"]
+    assert package_date == "2025-09-26"
+    assert "CONFLICTING_VALUES" in types
+    assert "SPONSOR_TERM_DUPLICATE" not in types
+
+
+# --- changed attributes and changelog flags on the list rows -----------------------
+
+
+def updated_codelist_row(concept_id, head, **attributes):
+    return {
+        "concept_id": concept_id,
+        "attributes": attributes,
+        "head": {"props": head},
+    }
+
+
+def test_an_updated_codelist_names_the_attributes_it_changes():
+    result = build_codelists(
+        codelists=buckets(
+            updated=[
+                updated_codelist_row(
+                    "C1",
+                    {"name": "Old", "definition": "Same", "synonyms": ["a"]},
+                    name="New",
+                    definition="Same",
+                    synonyms=["a", "b"],
+                )
+            ]
+        )
+    )
+
+    _, summary = result["C1"]
+    assert summary.impacted == ["name", "synonyms"]
+
+
+def test_a_new_or_unchanged_codelist_names_no_attributes():
+    result = build_codelists(
+        codelists=buckets(
+            new=[codelist_delta_row("C1")], unchanged=[codelist_delta_row("C2")]
+        )
+    )
+
+    assert result["C1"][1].impacted == []
+    assert result["C2"][1].impacted == []
+
+
+def summarise_one_codelist(subjects, submission_value="LBTEST"):
+    row = {
+        "codelist_id": "C1",
+        "name": "Codelist",
+        "submission_value": submission_value,
+        "change_status": "UNCHANGED",
+        "impacted": [],
+        "term_new": 0,
+        "term_updated": 0,
+        "term_unchanged": 0,
+        "term_new_examples": [],
+        "term_updated_examples": [],
+        "memberships_added": 0,
+        "memberships_ended": 0,
+        "changed_in_scope": False,
+    }
+    [(_, summary)] = codelist_service.summarise_codelists(
+        [row], {}, {}, changelog_subjects=subjects
+    )
+    return summary
+
+
+@pytest.mark.parametrize(
+    "subjects, expected",
+    [
+        (None, False),
+        ({"concept_ids": set(), "codelist_short_names": set()}, False),
+        ({"concept_ids": {"C1"}, "codelist_short_names": set()}, True),
+        ({"concept_ids": set(), "codelist_short_names": {"LBTEST"}}, True),
+        # A note about one of its terms is not a note about the codelist.
+        ({"concept_ids": {"T1"}, "codelist_short_names": {"OTHER"}}, False),
+    ],
+    ids=["none-read", "empty", "by-code", "by-short-name", "about-something-else"],
+)
+def test_a_codelist_flags_a_changelog_entry_about_itself(subjects, expected):
+    assert summarise_one_codelist(subjects).has_changelog is expected
+
+
+def test_a_term_flags_a_changelog_entry_about_it():
+    rows = [
+        {
+            "concept_id": concept_id,
+            "preferred_term": "Term",
+            "change_status": "CHANGED",
+            "impacted": ["definition"],
+            "changes": [],
+            "memberships_added": 0,
+            "memberships_ended": 0,
+            "codelist_count": 1,
+            "covering_codelist_ids": [],
+        }
+        for concept_id in ("T1", "T2")
+    ]
+
+    terms = codelist_service.summarise_terms(
+        rows,
+        {},
+        {},
+        changelog_subjects={"concept_ids": {"T1"}, "codelist_short_names": set()},
+    )
+
+    assert {term.concept_id: term.has_changelog for term in terms} == {
+        "T1": True,
+        "T2": False,
+    }
+
+
+def test_a_term_counts_the_memberships_this_release_opens_and_closes():
+    """Added to one codelist, removed from two, and still held by the rest."""
+
+    result = build_terms(
+        terms=buckets(unchanged=[term_row("T1")]),
+        memberships=[membership(c, "T1", "A") for c in ("C1", "C2", "C3", "C4")],
+        added=[delta_membership("C1", "T1", "A")],
+        ended=[delta_membership("C8", "T1", "A"), delta_membership("C9", "T1", "A")],
+    )
+
+    term = result["T1"]
+    assert (term.memberships.added, term.memberships.ended) == (1, 2)
+    # Held by four once the release lands, one of them new: three stay.
+    assert term.codelist_count - term.memberships.added == 3
+
+
+def test_a_submission_value_change_is_neither_an_added_nor_a_removed_membership():
+    result = build_terms(
+        terms=buckets(unchanged=[term_row("T1")]),
+        memberships=[membership("C1", "T1", "NEW")],
+        added=[delta_membership("C1", "T1", "NEW")],
+        ended=[delta_membership("C1", "T1", "OLD")],
+    )
+
+    assert result["T1"].memberships.added == 0
+    assert result["T1"].memberships.ended == 0
+
+
+def test_a_deleted_term_is_removed_from_every_codelist_that_held_it():
+    result = build_terms(
+        terms=buckets(),
+        memberships=[],
+        ended=[delta_membership("C1", "T1", "A"), delta_membership("C2", "T1", "A")],
+    )
+
+    assert (result["T1"].memberships.added, result["T1"].memberships.ended) == (0, 2)
+
+
+# --- list filters: term membership (codelists), attributes changed (terms) ---------
+
+
+def codelist_with_term_changes(codelist_id, *, added=0, updated=0, ended=0):
+    return True, CodelistSummary(
+        codelist_id=codelist_id,
+        change_status=ChangeStatus.UNCHANGED,
+        term_changes=ChangeCounts(updated=updated),
+        memberships=MembershipChanges(added=added, ended=ended),
+        findings=FindingStatusCounts(),
+        review=CodelistReview(),
+    )
+
+
+@pytest.mark.parametrize(
+    "term_membership, expected",
+    [
+        (TermMembershipFilter.ADDED, ["C1"]),
+        (TermMembershipFilter.CHANGED, ["C2"]),
+        (TermMembershipFilter.REMOVED, ["C3"]),
+        (None, ["C1", "C2", "C3"]),
+    ],
+)
+def test_codelists_filter_on_the_term_change_each_chip_shows(
+    monkeypatch, term_membership, expected
+):
+    summaries = [
+        codelist_with_term_changes("C1", added=2),
+        codelist_with_term_changes("C2", updated=1),
+        codelist_with_term_changes("C3", ended=4),
+    ]
+
+    page = list_with(monkeypatch, summaries, term_membership=term_membership)
+
+    assert [c.codelist_id for c in page.items] == expected
+
+
+def term_with_impact(concept_id, change_status, impacted=()):
+    return TermSummary(
+        concept_id=concept_id,
+        change_status=change_status,
+        impacted=list(impacted),
+        findings=FindingStatusCounts(),
+        review=CodelistReview(),
+    )
+
+
+@pytest.mark.parametrize(
+    "attributes_changed, expected",
+    [
+        (True, ["T1"]),
+        (False, ["T2"]),
+        (None, ["T1", "T2", "T3", "T4"]),
+    ],
+)
+def test_terms_filter_on_whether_their_attributes_change(
+    monkeypatch, attributes_changed, expected
+):
+    summaries = [
+        term_with_impact("T1", TermChangeStatus.CHANGED, [ImpactedProperty.DEFINITION]),
+        # Listed for its memberships alone.
+        term_with_impact("T2", TermChangeStatus.CHANGED, [ImpactedProperty.MEMBERSHIP]),
+        # New and dropped terms are neither changed nor unchanged.
+        term_with_impact("T3", TermChangeStatus.NEW),
+        term_with_impact("T4", TermChangeStatus.DELETED, [ImpactedProperty.MEMBERSHIP]),
+    ]
+
+    page = list_terms_with(
+        monkeypatch, summaries, attributes_changed=attributes_changed
+    )
+
+    assert [t.concept_id for t in page.items] == expected
+
+
+def test_a_term_changing_attributes_and_membership_counts_as_changed(monkeypatch):
+    summaries = [
+        term_with_impact(
+            "T1",
+            TermChangeStatus.CHANGED,
+            [ImpactedProperty.DEFINITION, ImpactedProperty.MEMBERSHIP],
+        )
+    ]
+
+    page = list_terms_with(monkeypatch, summaries, attributes_changed=True)
+
+    assert [t.concept_id for t in page.items] == ["T1"]
+
+
+def test_a_codelists_findings_are_split_between_itself_and_its_terms():
+    row = {
+        "codelist_id": "C1",
+        "name": "Codelist",
+        "submission_value": "LB",
+        "change_status": "UNCHANGED",
+        "impacted": [],
+        "term_new": 0,
+        "term_updated": 0,
+        "term_unchanged": 0,
+        "term_new_examples": [],
+        "term_updated_examples": [],
+        "memberships_added": 0,
+        "memberships_ended": 0,
+        "changed_in_scope": False,
+    }
+
+    [(_, summary)] = codelist_service.summarise_codelists(
+        [row],
+        {"C1": {"OPEN": 3, "INFORMATIONAL": 2, "RESOLVED": 1}},
+        {},
+        term_finding_counts={"C1": {"OPEN": 2, "INFORMATIONAL": 2}},
+    )
+
+    assert (summary.findings.open, summary.findings.informational) == (3, 2)
+    assert (summary.codelist_findings.open, summary.codelist_findings.resolved) == (
+        1,
+        1,
+    )
+    assert summary.codelist_findings.informational == 0
+    assert (summary.term_findings.open, summary.term_findings.informational) == (2, 2)
+
+
+def test_per_entity_finding_counts_add_up_to_the_codelists_total():
+    by_entity = {"CODELIST": {"OPEN": 1, "RESOLVED": 2}, "TERM": {"OPEN": 3}}
+
+    assert codelist_service.sum_counts(by_entity.values()) == {
+        "OPEN": 4,
+        "RESOLVED": 2,
+    }
+
+
+def term_moving_between_codelists(concept_id, *, added=0, ended=0):
+    return TermSummary(
+        concept_id=concept_id,
+        change_status=TermChangeStatus.CHANGED,
+        impacted=[ImpactedProperty.MEMBERSHIP],
+        memberships=MembershipChanges(added=added, ended=ended),
+        findings=FindingStatusCounts(),
+        review=CodelistReview(),
+    )
+
+
+@pytest.mark.parametrize(
+    "membership_change, expected",
+    [
+        (MembershipChange.ADDED, ["T1"]),
+        (MembershipChange.ENDED, ["T2"]),
+        (None, ["T1", "T2", "T3"]),
+    ],
+)
+def test_terms_filter_on_the_codelists_they_join_or_leave(
+    monkeypatch, membership_change, expected
+):
+    summaries = [
+        term_moving_between_codelists("T1", added=1),
+        term_moving_between_codelists("T2", ended=2),
+        term_moving_between_codelists("T3"),
+    ]
+
+    page = list_terms_with(monkeypatch, summaries, membership_change=membership_change)
+
+    assert [t.concept_id for t in page.items] == expected
+
+
+def test_the_term_filters_combine():
+    changed_and_added = term_with_impact(
+        "T1", TermChangeStatus.CHANGED, [ImpactedProperty.DEFINITION]
+    )
+    changed_and_added.memberships = MembershipChanges(added=1)
+    membership_only = term_moving_between_codelists("T2", added=1)
+
+    matcher = codelist_service.all_of(
+        codelist_service.attributes_changed_matcher(True),
+        codelist_service.membership_change_matcher(MembershipChange.ADDED),
+    )
+
+    assert matcher(changed_and_added) is True
+    assert matcher(membership_only) is False
+    assert codelist_service.all_of(None, None) is None
+
+
+# --- term search by submission value -----------------------------------------------
+
+
+def test_a_term_carries_its_submission_value_in_every_codelist_it_is_in():
+    result = build_terms(
+        terms=buckets(unchanged=[term_row("T1")]),
+        memberships=[
+            membership("C1", "T1", "APRELSUB"),
+            membership("C2", "T1", "APRELSUB"),
+            membership("C3", "T1", "OTHER"),
+        ],
+        added=[delta_membership("C1", "T1", "APRELSUB")],
+    )
+
+    assert result["T1"].submission_values == ["APRELSUB", "OTHER"]
+
+
+def test_a_term_leaving_a_codelist_keeps_the_value_it_had_there():
+    result = build_terms(
+        terms=buckets(),
+        memberships=[],
+        ended=[delta_membership("C1", "T1", "GONE")],
+    )
+
+    assert result["T1"].submission_values == ["GONE"]
+
+
+def test_a_term_listed_only_for_its_membership_is_found_by_its_submission_value(
+    monkeypatch,
+):
+    """A term added to a codelist with nothing else changed is listed, and reviewers look
+    for it by the submission value it has there, not by its concept id."""
+
+    delta = {
+        "terms": buckets(unchanged=[term_row("C147175", "Relationship")]),
+        "memberships_added": [delta_membership("C66734", "C147175", "APRELSUB")],
+        "memberships_ended": [],
+    }
+    rows = review_snapshot_service.build_term_rows(
+        delta, [membership("C66734", "C147175", "APRELSUB")], {}
+    )
+    monkeypatch.setattr(import_service, "require_release", lambda *_a, **_k: {})
+    monkeypatch.setattr(review_snapshot_service, "term_rows", lambda *_a, **_k: rows)
+    monkeypatch.setattr(
+        inconsistency_repository, "get_finding_counts_by_term", lambda *_a, **_k: {}
+    )
+    monkeypatch.setattr(codelist_review_repository, "get_reviews", lambda *_a, **_k: {})
+    monkeypatch.setattr(
+        changelog_repository, "get_changelog_subjects", lambda *_a, **_k: {}
+    )
+    monkeypatch.setattr(codelist_service, "staging_session", null_session)
+
+    page = codelist_service.list_terms(date(2025, 9, 26), search="aprelsub")
+
+    assert [t.concept_id for t in page.items] == ["C147175"]
+    assert page.items[0].change_status == TermChangeStatus.CHANGED
+
+
+def test_a_term_put_back_into_a_codelist_says_when_it_was_taken_out(monkeypatch):
+    """MDR never deletes a term, so one that returns is not new - its membership is."""
+
+    detail = term_detail_with(
+        monkeypatch,
+        staged=staged_term([("C1", "A")]),
+        head=mdr_head(),
+        removed_before={"C1": datetime(2021, 9, 24)},
+    )
+
+    assert detail.change_status == ChangeStatus.UNCHANGED
+    [codelist] = detail.codelists
+    assert codelist.membership_change == MembershipChange.ADDED
+    assert codelist.previously_removed_on == date(2021, 9, 24)
+
+
+def test_a_term_added_to_a_codelist_it_was_never_in_has_no_earlier_removal(
+    monkeypatch,
+):
+    detail = term_detail_with(
+        monkeypatch,
+        staged=staged_term([("C1", "A")]),
+        head=mdr_head(),
+        removed_before={"C2": datetime(2021, 9, 24)},
+    )
+
+    assert detail.codelists[0].previously_removed_on is None
+
+
+def test_mdr_is_asked_about_earlier_removals_only_when_a_membership_is_added(
+    monkeypatch,
+):
+    calls: list[tuple[str, str]] = []
+
+    detail = term_detail_with(
+        monkeypatch,
+        staged=staged_term([("C1", "A")]),
+        head=mdr_head(),
+        existing=[("C1", "T1", "A")],
+        removed_calls=calls,
+    )
+
+    assert detail.codelists[0].membership_change is None
+    assert calls == []
+
+    term_detail_with(
+        monkeypatch,
+        staged=staged_term([("C1", "A")]),
+        head=mdr_head(),
+        removed_calls=calls,
+    )
+
+    assert calls == [("T1", "2025-09-26")]
+
+
+def test_a_term_names_the_catalogues_of_the_codelists_holding_it(monkeypatch):
+    """A codelist the release does not ship has none, so it adds nothing."""
+
+    detail = term_detail_with(
+        monkeypatch,
+        staged=staged_term([("C1", "A"), ("C2", "A")]),
+        head=mdr_head(),
+        existing=[("C1", "T1", "A"), ("C2", "T1", "A"), ("C3", "T1", "A")],
+    )
+
+    assert detail.catalogues == ["SDTM CT"]
+
+
+def test_a_term_in_no_shipped_codelist_names_no_catalogue(monkeypatch):
+    detail = term_detail_with(
+        monkeypatch,
+        head=mdr_head(),
+        existing=[("C3", "T1", "A")],
+        codelists=("C3",),
+    )
+
+    assert detail.catalogues == []
+
+
+# --- sponsor_terms_of: who last changed a sponsor term ----------------------------
+
+
+def sponsor_row(**overrides):
+    row = {
+        "codelist_uid": "C1",
+        "uid": "S1",
+        "library_name": "Sponsor",
+        "name": "Widget",
+        "submission_value": "WIDGET",
+        "definition": "A widget.",
+        "name_author": "alice",
+        "name_changed_at": "2026-01-01T09:00:00.000000000+00:00",
+        "attributes_author": "bob",
+        "attributes_changed_at": "2026-03-01T09:00:00.000000000+00:00",
+    }
+    return {**row, **overrides}
+
+
+def test_a_sponsor_terms_last_change_is_the_later_of_its_name_and_attributes(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        mdr_repository,
+        "get_sponsor_terms_in_codelists",
+        lambda _uids: [
+            sponsor_row(),
+            sponsor_row(uid="S2", name_changed_at="2026-06-01T09:00:00+00:00"),
+        ],
+    )
+    monkeypatch.setattr(mdr_repository, "get_user_names", lambda _ids: {"bob": "Bob B"})
+
+    first, second = codelist_service.sponsor_terms_of("C1")
+
+    assert (first.last_changed_by, first.last_changed_at.month) == ("Bob B", 3)
+    assert (second.last_changed_by, second.last_changed_at.month) == ("alice", 6)
+
+
+def test_a_sponsor_term_with_no_recorded_author_has_no_last_change(monkeypatch):
+    monkeypatch.setattr(
+        mdr_repository,
+        "get_sponsor_terms_in_codelists",
+        lambda _uids: [
+            sponsor_row(
+                name_author=None,
+                name_changed_at=None,
+                attributes_author=None,
+                attributes_changed_at=None,
+            )
+        ],
+    )
+    monkeypatch.setattr(mdr_repository, "get_user_names", lambda _ids: {})
+
+    [term] = codelist_service.sponsor_terms_of("C1")
+
+    assert (term.last_changed_by, term.last_changed_at) == (None, None)

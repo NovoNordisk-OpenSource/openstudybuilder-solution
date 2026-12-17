@@ -80,6 +80,21 @@
             />
           </div>
         </template>
+        <template v-if="showDerivedFromSummary">
+          <v-divider class="my-2" />
+          <div class="d-flex align-center flex-wrap ga-1">
+            <span class="mr-1">
+              {{ $t('ActivityInstanceForm.selected_derived_from') }}
+            </span>
+            <v-chip
+              v-for="uid in step2Form.derived_from_activity_instance_uids"
+              :key="uid"
+              size="small"
+            >
+              {{ derivedFromNames.get(uid) ?? uid }}
+            </v-chip>
+          </div>
+        </template>
       </v-alert>
     </template>
     <template #[`step.activities`]>
@@ -100,6 +115,7 @@
       />
       <v-form ref="step1FormRef">
         <NNTable
+          ref="activitiesTable"
           table-id="activity-instance-form-activities"
           hide-default-switches
           hide-export-button
@@ -110,6 +126,10 @@
           :headers="activitiesHeaders"
           :items="activities"
           :items-length="totalActivities"
+          advanced-search
+          :search-key="null"
+          :search-fields="[$t('ActivityInstanceForm.activity_name')]"
+          :table-schema="activitiesTableSchema"
           @filter="fetchActivities"
         >
           <template #[`item.selection`]="{ item }">
@@ -120,14 +140,30 @@
             />
           </template>
           <template #[`item.activity_instances`]="{ item }">
-            <div v-html="sanitizeHTML(showInstances(item))"></div>
+            <div v-html="sanitizeHTML(showInstances(item, false))"></div>
+          </template>
+          <template #[`item.derived_activity_instances`]="{ item }">
+            <div v-html="sanitizeHTML(showInstances(item, true))"></div>
           </template>
         </NNTable>
       </v-form>
     </template>
     <template #[`step.required`]>
       <v-form ref="step2FormRef">
-        <div class="d-flex w-50">
+        <v-radio-group
+          v-model="step2Form.is_derived"
+          class="mb-4"
+          :label="$t('ActivityInstanceForm.activity_instance_type')"
+          inline
+          hide-details
+        >
+          <v-radio
+            :label="$t('ActivityInstanceForm.collected')"
+            :value="false"
+          />
+          <v-radio :label="$t('ActivityInstanceForm.derived')" :value="true" />
+        </v-radio-group>
+        <div class="d-flex ga-4" :class="{ 'w-50': step2Form.is_derived }">
           <v-select
             v-model="step2Form.activity_instance_class"
             :label="$t('ActivityInstanceForm.activity_instance_class')"
@@ -135,58 +171,115 @@
             item-title="name"
             item-value="uid"
             return-object
-            class="w-50"
+            class="flex-1-1-0"
             :loading="loadingActivityInstances"
             :disabled="activityInstanceUid !== null"
             :rules="[formRules.required]"
+            hide-details="auto"
             :error-messages="activityInstanceClassWarningMessages"
             @update:model-value="fetchActivityItemClasses"
           />
-          <v-select
-            v-model="step2Form.data_domain"
-            :label="$t('ActivityInstanceForm.data_domain')"
-            :items="filteredDataDomains"
-            item-title="title"
-            item-value="value"
-            class="ml-4 w-50"
-            :rules="[formRules.required]"
-            :disabled="
-              props.activityInstanceUid !== undefined &&
-              props.activityInstanceUid !== null &&
-              hasExistingDataDomain
-            "
-            @update:model-value="filterActivityInstanceClasses"
+          <template v-if="step2Form.is_derived">
+            <v-select
+              v-model="step2Form.derivation_data_model_catalogue"
+              :label="$t('ActivityInstanceForm.derived_in_data_model')"
+              :items="dataModelCatalogues"
+              class="flex-1-1-0"
+              disabled
+              hide-details
+            />
+          </template>
+          <template v-else>
+            <v-select
+              v-model="step2Form.data_domain"
+              :label="$t('ActivityInstanceForm.data_domain')"
+              :items="filteredDataDomains"
+              item-title="title"
+              item-value="value"
+              class="flex-1-1-0"
+              :rules="[formRules.required]"
+              hide-details="auto"
+              :disabled="
+                props.activityInstanceUid !== undefined &&
+                props.activityInstanceUid !== null &&
+                hasExistingDataDomain
+              "
+              @update:model-value="filterActivityInstanceClasses"
+            >
+              <template #menu-header>
+                <SelectMenuSearch
+                  v-model="domainSearch"
+                  :placeholder="$t('_global.search')"
+                />
+              </template>
+            </v-select>
+            <SelectCTTermField
+              v-model="step2Form.data_category"
+              :label="$t('ActivityInstanceForm.data_category')"
+              :codelist="categoryCodelistName"
+              item-title="submission_value"
+              class="flex-1-1-0"
+              clearable
+              hide-details="auto"
+            />
+            <SelectCTTermField
+              v-model="step2Form.data_subcategory"
+              :label="$t('ActivityInstanceForm.data_subcategory')"
+              :codelist="subcategoryCodelistName"
+              item-title="submission_value"
+              class="flex-1-1-0"
+              clearable
+              hide-details
+            />
+          </template>
+        </div>
+        <v-textarea
+          v-if="step2Form.is_derived"
+          v-model="step2Form.derivation_specification"
+          :label="$t('ActivityInstanceForm.derivation_specification')"
+          class="mt-4"
+          auto-grow
+          rows="3"
+          hide-details
+        />
+        <template v-if="step2Form.is_derived">
+          <div class="dialog-title my-4">
+            {{ $t('ActivityInstanceForm.derived_from_title') }}
+          </div>
+          <NNTable
+            ref="derivedFromTable"
+            table-id="activity-instance-form-derived-from"
+            hide-default-switches
+            hide-export-button
+            no-padding
+            column-data-resource="concepts/activities/activity-instances"
+            item-value="uid"
+            :modifiable-table="false"
+            :headers="derivedFromHeaders"
+            :items="derivedFromInstances"
+            :items-length="totalDerivedFromInstances"
+            advanced-search
+            :search-key="null"
+            :search-fields="[$t('_global.name')]"
+            :search-field-labels="derivedFromSearchFieldLabels"
+            :table-schema="derivedFromTableSchema"
+            @filter="fetchDerivedFromInstances"
           >
-            <template #menu-header>
-              <SelectMenuSearch
-                v-model="domainSearch"
-                :placeholder="$t('_global.search')"
+            <template #[`item.selection`]="{ item }">
+              <v-checkbox
+                v-model="step2Form.derived_from_activity_instance_uids"
+                :value="item.uid"
+                hide-details
               />
             </template>
-          </v-select>
-        </div>
-        <div class="d-flex w-50">
-          <SelectCTTermField
-            v-model="step2Form.data_category"
-            :label="$t('ActivityInstanceForm.data_category')"
-            :codelist="categoryCodelistName"
-            item-title="submission_value"
-            class="mr-4 w-50"
-            clearable
-            hide-details="auto"
-          />
-          <SelectCTTermField
-            v-model="step2Form.data_subcategory"
-            :label="$t('ActivityInstanceForm.data_subcategory')"
-            :codelist="subcategoryCodelistName"
-            item-title="submission_value"
-            class="w-50"
-            clearable
-            hide-details
-          />
-        </div>
+            <template #[`item.status`]="{ item }">
+              <StatusChip :status="item.status" />
+            </template>
+          </NNTable>
+        </template>
         <template
           v-if="
+            !step2Form.is_derived &&
             ((testCodeAic && testNameAic) ||
               mandatoryActivityItemClasses.length) &&
             (step2Form.data_domain || hasExistingMandatoryItems)
@@ -251,7 +344,7 @@
             />
           </template>
         </template>
-        <template v-if="showMolecularWeight">
+        <template v-if="!step2Form.is_derived && showMolecularWeight">
           <div class="dialog-title mb-4">
             {{ $t('ActivityInstanceForm.attributes') }}
           </div>
@@ -263,6 +356,89 @@
             :rules="[validateMolecularWeight]"
             :hint="$t('ActivityInstanceForm.molecular_weight_hint')"
             persistent-hint
+          />
+        </template>
+      </v-form>
+    </template>
+    <template #[`step.derivation`]>
+      <v-form ref="derivationFormRef">
+        <div class="dialog-title mb-4">
+          {{ $t('ActivityInstanceForm.derivation_long_title') }}
+        </div>
+        <div class="d-flex ga-4">
+          <v-select
+            v-model="step2Form.data_domain"
+            :label="$t('ActivityInstanceForm.data_domain_optional')"
+            :items="filteredDataDomains"
+            item-title="title"
+            item-value="value"
+            class="flex-1-1-0"
+            hide-details="auto"
+            :disabled="
+              props.activityInstanceUid !== undefined &&
+              props.activityInstanceUid !== null &&
+              hasExistingDataDomain
+            "
+            @update:model-value="filterActivityInstanceClasses"
+          >
+            <template #menu-header>
+              <SelectMenuSearch
+                v-model="domainSearch"
+                :placeholder="$t('_global.search')"
+              />
+            </template>
+          </v-select>
+          <SelectCTTermField
+            v-model="step2Form.data_category"
+            :label="$t('ActivityInstanceForm.data_category_optional')"
+            :codelist="categoryCodelistName"
+            item-title="submission_value"
+            class="flex-1-1-0"
+            clearable
+            hide-details="auto"
+          />
+          <SelectCTTermField
+            v-model="step2Form.data_subcategory"
+            :label="$t('ActivityInstanceForm.data_subcategory')"
+            :codelist="subcategoryCodelistName"
+            item-title="submission_value"
+            class="flex-1-1-0"
+            clearable
+            hide-details
+          />
+        </div>
+        <v-number-input
+          v-model="step2Form.default_number_of_decimals"
+          :label="$t('ActivityInstanceForm.number_of_decimal_digits')"
+          :min="0"
+          control-variant="stacked"
+          class="mt-4 w-33"
+          clearable
+          hide-details
+        />
+        <template v-if="mainActivityItemClasses.length">
+          <div class="dialog-title my-4">
+            {{ $t('ActivityInstanceForm.main_activity_item_classes') }}
+          </div>
+          <ActivityItemClassField
+            v-for="(activityItemClass, index) in mainActivityItemClasses"
+            :key="activityItemClass.uid"
+            v-model="derivationForm.activityItems[index]"
+            :all-activity-item-classes="mainActivityItemClasses"
+            :compatible-activity-item-classes="[activityItemClass]"
+            :unit-dimension="selectedUnitDimension"
+            :adam-specific="activityItemClass.is_adam_param_specific_enabled"
+            :data-domain="step2Form.data_domain"
+            :preselected-unit-name="
+              derivationForm.activityItems[index]?.preselected_unit_name
+            "
+            :optional="
+              !derivedMandatoryActivityItemClassNames.includes(
+                activityItemClass.name
+              )
+            "
+            select-value-only
+            class="mb-4 w-50"
           />
         </template>
       </v-form>
@@ -375,6 +551,22 @@
             :rules="[formRules.required]"
           />
         </div>
+        <div v-if="showConvUnitCodes" class="d-flex">
+          <v-text-field
+            v-model="derivationForm.conv_unit_topic_code"
+            :label="$t('ActivityInstancePreview.conv_unit_topic_code')"
+            class="mr-4 w-50"
+            readonly
+            :loading="loadingPreview"
+          />
+          <v-text-field
+            v-model="derivationForm.adam_conv_unit_param_code"
+            :label="$t('ActivityInstancePreview.adam_conv_unit_param_code')"
+            class="mr-4 w-50"
+            :disabled="!allowManualEdit"
+            :loading="loadingPreview"
+          />
+        </div>
         <div class="d-flex">
           <v-text-field
             v-model="step3Form.nci_concept_name"
@@ -481,7 +673,7 @@
                 :model-value="aic.uid"
                 :label="$t('ActivityInstanceForm.activity_item_class')"
                 :items="[aic]"
-                item-title="label"
+                :item-title="getActivityItemClassTitle"
                 item-value="uid"
                 bg-color="white"
                 class="w-50"
@@ -568,17 +760,25 @@ import HorizontalStepperForm from '@/components/tools/HorizontalStepperForm.vue'
 import NNTable from '@/components/tools/NNTable.vue'
 import SelectCTTermField from '@/components/tools/SelectCTTermField.vue'
 import SelectMenuSearch from '@/components/tools/SelectMenuSearch.vue'
+import StatusChip from '@/components/tools/StatusChip.vue'
 import TestActivityItemClassField from './TestActivityItemClassField.vue'
 import activitiesApi from '@/api/activities'
 import activityInstanceClassesApi from '@/api/activityInstanceClasses'
 import codelistsApi from '@/api/controlledTerminology/codelists'
+import standardsApi from '@/api/standards'
 import ctApi from '@/api/controlledTerminology'
 import activityInstanceClassesConstants from '@/constants/activityInstanceClasses'
 import activityItemClassesConstants from '@/constants/activityItemClasses'
+import { getActivityItemClassTitle } from '@/utils/activityItemClasses'
 import libraryConstants from '@/constants/libraries.js'
 import statuses from '@/constants/statuses.js'
 import filteringParameters from '@/utils/filteringParameters'
+import {
+  replacePrimaryCtTerm,
+  toCtTermInput,
+} from '@/utils/activityItemCtTerms'
 import { escapeHTML, sanitizeHTML } from '@/utils/sanitize'
+import { useTableSchema } from '@/composables/tableSchema'
 
 const emit = defineEmits(['close'])
 const props = defineProps({
@@ -606,6 +806,14 @@ const featureFlagsStore = useFeatureFlagsStore()
 
 const activityInstanceClasses = ref([])
 const activities = ref([])
+const activitiesTable = ref()
+const { schema: activitiesTableSchema } = useTableSchema(() =>
+  activitiesApi.getTableSchema('activities')
+)
+const derivedFromTable = ref()
+const { schema: derivedFromTableSchema } = useTableSchema(() =>
+  activitiesApi.getTableSchema('activity-instances')
+)
 const activityInstance = ref(null)
 const allowManualEdit = ref(true)
 const dataDomainCTTermUid = ref(null)
@@ -614,12 +822,26 @@ const domainNames = ref({})
 const loadingActivityInstances = ref(false)
 const loadingPreview = ref(false)
 const isOnFirstStep = computed(() => stepper.value?.currentStep === 1)
+// uid -> name of instances seen in the derived-from table, so chips survive paging
+const derivedFromNames = ref(new Map())
+const showDerivedFromSummary = computed(() => {
+  const stepName = steps.value[(stepper.value?.currentStep ?? 1) - 1]?.name
+  return (
+    step2Form.value.is_derived &&
+    step2Form.value.derived_from_activity_instance_uids?.length > 0 &&
+    stepName !== 'activities'
+  )
+})
 const step2Form = ref({})
 const step3Form = ref({})
 const step4Form = ref({})
+const derivationForm = ref({})
+const dataModelCatalogues = ref([])
 const selectedActivity = ref([])
 const stepper = ref()
 const totalActivities = ref(0)
+const derivedFromInstances = ref([])
+const totalDerivedFromInstances = ref(0)
 const testValue = ref(null)
 const testCodeCodelistValue = ref(null)
 const testNameCodelistValue = ref(null)
@@ -631,6 +853,7 @@ const step1FormRef = ref()
 const step2FormRef = ref()
 const step3FormRef = ref()
 const step4FormRef = ref()
+const derivationFormRef = ref()
 const groupingsChangeFormRef = ref()
 const groupingsChangeForm = ref({ change_description: '' })
 
@@ -876,6 +1099,13 @@ const hasMixedActivitySelection = computed(() => {
 
 const availableActivityItemClasses = ref([])
 const filteredActivityItemClasses = ref([])
+const mainActivityItemClasses = ref([])
+const derivedDefaultLinkedActivityItemClasses = ref([])
+// Shown first, in this order, and mandatory in the derivation step
+const derivedMandatoryActivityItemClassNames = [
+  'unit_dimension',
+  'standard_unit',
+]
 
 // List of activity item classes that should not be proposed to end users
 const activityItemClassExceptions = computed(() => {
@@ -929,17 +1159,28 @@ const otherAvailableActivityItemClasses = computed(() => {
       step3Form.value.activityItems.find(
         (selection) => selection.activity_item_class_uid === item.uid
       ) === undefined &&
+      // Classes proposed in the derivation step are only set there
+      !(
+        step2Form.value.is_derived &&
+        mainActivityItemClasses.value.some((aic) => aic.uid === item.uid)
+      ) &&
       step4Form.value.activityItems.find(
         (selection) => selection.activity_item_class_uid === item.uid
       ) === undefined
   )
 })
 
-const defaultLinkedActivityItemClasses = computed(() => {
-  const result = filteredActivityItemClasses.value.filter(
+const collectedDefaultLinkedActivityItemClasses = computed(() => {
+  return filteredActivityItemClasses.value.filter(
     (item) => item.is_default_linked
   )
-  return result
+})
+
+// Default-linked classes differ between collected and derived instances
+const defaultLinkedActivityItemClasses = computed(() => {
+  return step2Form.value.is_derived
+    ? derivedDefaultLinkedActivityItemClasses.value
+    : collectedDefaultLinkedActivityItemClasses.value
 })
 
 const testCodeAic = computed(() => {
@@ -957,6 +1198,12 @@ const domainAic = computed(() => {
 })
 
 const selectedUnitDimension = computed(() => {
+  if (step2Form.value.is_derived) {
+    const index = mainActivityItemClasses.value.findIndex(
+      (aic) => aic.name === 'unit_dimension'
+    )
+    return derivationForm.value.activityItems?.[index]?.ct_term_name ?? null
+  }
   let result = null
   mandatoryActivityItemClasses.value.forEach((aic, index) => {
     if (aic?.name === 'unit_dimension') {
@@ -980,10 +1227,30 @@ const showAdamParamCode = computed(() => {
   )
 })
 
+// The US conventional unit codes only apply to derived instances having a US conventional unit
+const showConvUnitCodes = computed(() => {
+  const aicUid = [
+    ...mainActivityItemClasses.value,
+    ...availableActivityItemClasses.value,
+  ].find((aic) => aic.name === 'us_conventional_unit')?.uid
+  if (!step2Form.value.is_derived || !aicUid) {
+    return false
+  }
+  return [
+    ...(derivationForm.value.activityItems || []),
+    ...step3Form.value.activityItems,
+  ].some(
+    (item) =>
+      item?.activity_item_class_uid === aicUid &&
+      item.unit_definition_uids?.length
+  )
+})
+
 const showIsResearchLab = computed(() => {
   return (
+    !step2Form.value.is_derived &&
     step2Form.value.activity_instance_class?.name !==
-    activityInstanceClassesConstants.EVENTS
+      activityInstanceClassesConstants.EVENTS
   )
 })
 
@@ -1076,6 +1343,15 @@ watch(
   }
 )
 
+watch(
+  () => [
+    step2Form.value.activity_instance_class?.uid,
+    step2Form.value.data_domain,
+    step2Form.value.is_derived,
+  ],
+  fetchMainActivityItemClasses
+)
+
 const categoryAic = computed(() => {
   const aicName = step2Form.value.activity_instance_class?.name
   return filteredActivityItemClasses.value.find(
@@ -1140,25 +1416,54 @@ const activitiesHeaders = [
     filteringName: 'activity_instances.name',
     noFilter: true,
   },
+  {
+    title: t('ActivityInstanceForm.derived_activity_instances'),
+    key: 'derived_activity_instances',
+    sortable: false,
+    noFilter: true,
+  },
 ]
+const derivedFromHeaders = [
+  { title: '', key: 'selection', sortable: false, noFilter: true },
+  {
+    title: t('ActivityInstanceForm.activity_instance_class'),
+    key: 'activity_instance_class.name',
+  },
+  { title: t('_global.name'), key: 'name' },
+  { title: t('ActivityInstancePreview.topic_code'), key: 'topic_code' },
+  { title: t('_global.status'), key: 'status' },
+]
+// Searchable fields without a column, labelled as in the library instances listing
+const derivedFromSearchFieldLabels = {
+  name_sentence_case: t('ActivityTable.sentence_case_name'),
+  definition: t('ActivityTable.definition'),
+  abbreviation: t('ActivityTable.abbreviation'),
+  nci_concept_id: t('ActivityTable.nci_concept_id'),
+  nci_concept_name: t('ActivityTable.nci_concept_name'),
+  adam_param_code: t('ActivityTable.adam_code'),
+}
 const stepDefinitions = [
   { name: 'activities', titleKey: 'ActivityInstanceForm.step1_title' },
   { name: 'required', titleKey: 'ActivityInstanceForm.step2_title' },
+  { name: 'derivation', titleKey: 'ActivityInstanceForm.derivation_title' },
   { name: 'optional', titleKey: 'ActivityInstanceForm.step3_title' },
   { name: 'dataspec', titleKey: 'ActivityInstanceForm.step4_title' },
   { name: 'groupings_change', titleKey: '_global.change_description' },
 ]
-const allHelpItems = [
-  'ActivityInstanceForm.general',
-  'ActivityInstanceForm.step1_description',
-  'ActivityInstanceForm.step2_description',
-  'ActivityInstanceForm.step3_description',
-  'ActivityInstanceForm.step4_description',
-  'ActivityInstanceForm.groupings_change_description',
-]
+const helpItemsByStep = {
+  activities: 'ActivityInstanceForm.step1_description',
+  required: 'ActivityInstanceForm.step2_description',
+  derivation: 'ActivityInstanceForm.derivation_description',
+  optional: 'ActivityInstanceForm.step3_description',
+  dataspec: 'ActivityInstanceForm.step4_description',
+  groupings_change: 'ActivityInstanceForm.groupings_change_description',
+}
 
 function getStepTitle(stepName) {
   const className = step2Form.value.activity_instance_class?.name
+  if (stepName === 'required' && step2Form.value.is_derived) {
+    return t('ActivityInstanceForm.general')
+  }
   if (stepName === 'optional') {
     if (className === activityInstanceClassesConstants.EVENTS) {
       return t('ActivityInstanceForm.step3_events_title')
@@ -1179,23 +1484,26 @@ const allSteps = computed(() =>
 )
 
 const steps = computed(() => {
+  let names
   if (props.editMode === 'groupings') {
-    return [allSteps.value[0], allSteps.value[4]] // Groupings selection + change description
+    names = ['activities', 'groupings_change']
+  } else {
+    names = [
+      'required',
+      ...(step2Form.value.is_derived ? ['derivation'] : []),
+      'optional',
+      'dataspec',
+    ]
+    if (props.editMode !== 'attributes') {
+      names.unshift('activities')
+    }
   }
-  if (props.editMode === 'attributes') {
-    return allSteps.value.slice(1, 4) // Steps 2-4: required, optional, dataspec
-  }
-  return allSteps.value.slice(0, 4) // All steps for creation (excludes groupings_change)
+  return names.map((name) => allSteps.value.find((step) => step.name === name))
 })
-const helpItems = computed(() => {
-  if (props.editMode === 'groupings') {
-    return [allHelpItems[0], allHelpItems[1], allHelpItems[5]]
-  }
-  if (props.editMode === 'attributes') {
-    return [allHelpItems[0], ...allHelpItems.slice(2, 5)]
-  }
-  return allHelpItems.slice(0, 5)
-})
+const helpItems = computed(() => [
+  'ActivityInstanceForm.general',
+  ...steps.value.map((step) => helpItemsByStep[step.name]),
+])
 
 function fetchActivities(filters, options, filtersUpdated) {
   const params = filteringParameters.prepareParameters(
@@ -1254,17 +1562,160 @@ function fetchActivities(filters, options, filtersUpdated) {
     delete params.filters['activity_groupings.0.activity_subgroup_name']
   }
   params.group_by_groupings = false
+  const searchTerm = (
+    options?.search ??
+    activitiesTable.value?.search ??
+    ''
+  ).trim()
+  if (searchTerm) {
+    params.search = searchTerm
+    params.search_mode = activitiesTable.value?.searchMode
+    if (activitiesTable.value?.searchFieldsParam) {
+      params.search_fields = activitiesTable.value.searchFieldsParam
+    }
+  }
   activitiesApi.get(params, 'activities').then((resp) => {
     activities.value = resp.data.items
     totalActivities.value = resp.data.total
   })
 }
 
+function fetchDerivedFromInstances(filters, options, filtersUpdated) {
+  const params = filteringParameters.prepareParameters(
+    options,
+    filters,
+    filtersUpdated
+  )
+  params.filters = params.filters ? JSON.parse(params.filters) : {}
+  if (props.activityInstanceUid) {
+    // An instance cannot be derived from itself
+    params.filters.uid = { v: [props.activityInstanceUid], op: 'ne' }
+  }
+  const searchTerm = (
+    options?.search ??
+    derivedFromTable.value?.search ??
+    ''
+  ).trim()
+  if (searchTerm) {
+    params.search = searchTerm
+    params.search_mode = derivedFromTable.value?.searchMode
+    if (derivedFromTable.value?.searchFieldsParam) {
+      params.search_fields = derivedFromTable.value.searchFieldsParam
+    }
+  }
+  activitiesApi.get(params, 'activity-instances').then((resp) => {
+    derivedFromInstances.value = resp.data.items
+    totalDerivedFromInstances.value = resp.data.total
+    for (const item of resp.data.items) {
+      derivedFromNames.value.set(item.uid, item.name)
+    }
+  })
+}
+
+// Edit mode only has uids: resolve their names for the header summary
+function loadDerivedFromNames(uids) {
+  if (!uids.length) return
+  activitiesApi
+    .get(
+      { filters: { uid: { v: uids } }, page_size: uids.length },
+      'activity-instances'
+    )
+    .then((resp) => {
+      for (const item of resp.data.items) {
+        derivedFromNames.value.set(item.uid, item.name)
+      }
+    })
+}
+
+// Convert an activity item returned by the API into the shape edited by ActivityItemClassField
+function toFormActivityItem(matched) {
+  const activityItem = {
+    activity_item_class_uid: matched.activity_item_class?.uid,
+    is_adam_param_specific: matched.is_adam_param_specific,
+    unit_definition_uids: [],
+    ct_terms: [],
+  }
+  if (
+    matched.ct_codelist?.uid &&
+    (!matched.ct_terms || !matched.ct_terms.length)
+  ) {
+    activityItem.ct_codelist_uid = matched.ct_codelist.uid
+  } else if (matched.activity_item_class?.name?.endsWith('_unit')) {
+    activityItem.unit_definition_uids = (matched.unit_definitions || [])
+      .map((unit) => unit?.uid)
+      .filter(Boolean)
+    activityItem.preselected_unit_name =
+      matched.unit_definitions?.[0]?.name || null
+  } else {
+    activityItem.ct_terms = matched.ct_terms || []
+    if (
+      matched.activity_item_class?.name === 'unit_dimension' &&
+      matched.ct_terms?.[0]?.name
+    ) {
+      activityItem.ct_term_name = matched.ct_terms[0].name
+    }
+  }
+  return activityItem
+}
+
+// Main activity item classes are proposed for derived instances only, once
+// the activity instance class is known (the data domain is optional there)
+async function fetchMainActivityItemClasses() {
+  const classUid = step2Form.value.activity_instance_class?.uid
+  const dataDomain = step2Form.value.data_domain
+  let result = []
+  let defaults = []
+  if (step2Form.value.is_derived && classUid) {
+    // No dataset filter: it would drop sponsor-only classes such as
+    // unit_dimension, which map to no SDTM variable
+    const resp = await activityInstanceClassesApi.getActivityItemClasses(
+      classUid,
+      { is_for_derived: true }
+    )
+    // Ignore a stale response if the selection changed while it was loading
+    if (
+      classUid !== step2Form.value.activity_instance_class?.uid ||
+      dataDomain !== step2Form.value.data_domain ||
+      !step2Form.value.is_derived
+    ) {
+      return
+    }
+    defaults = resp.data.filter((item) => item.is_default_linked)
+    // Domain, category, subcategory and default-linked items are added separately
+    const proposed = resp.data.filter(
+      (item) =>
+        !activityItemClassExceptions.value.includes(item.name) &&
+        !item.is_default_linked
+    )
+    result = [
+      ...derivedMandatoryActivityItemClassNames
+        .map((name) => proposed.find((item) => item.name === name))
+        .filter(Boolean),
+      ...proposed.filter(
+        (item) => !derivedMandatoryActivityItemClassNames.includes(item.name)
+      ),
+    ]
+  }
+  mainActivityItemClasses.value = result
+  derivedDefaultLinkedActivityItemClasses.value = defaults
+  // Keep the values already entered for classes that are still proposed
+  const previousItems = derivationForm.value.activityItems || []
+  derivationForm.value.activityItems = result.map(
+    (aic) =>
+      previousItems.find(
+        (item) => item.activity_item_class_uid === aic.uid
+      ) || {
+        activity_item_class_uid: aic.uid,
+      }
+  )
+}
+
 async function fetchActivityItemClasses(activityInstanceClass) {
   if (activityInstanceClass) {
     // Call 1: Get ALL items without dataset filter (for mandatory/Step 2)
     const respAll = await activityInstanceClassesApi.getActivityItemClasses(
-      activityInstanceClass.uid
+      activityInstanceClass.uid,
+      { is_for_collected: true }
     )
     availableActivityItemClasses.value = respAll.data
 
@@ -1276,6 +1727,7 @@ async function fetchActivityItemClasses(activityInstanceClass) {
           {
             dataset_uid: step2Form.value.data_domain,
             ig_uid: 'SDTMIG',
+            is_for_collected: true,
           }
         )
       filteredActivityItemClasses.value = respFiltered.data
@@ -1301,36 +1753,9 @@ async function fetchActivityItemClasses(activityInstanceClass) {
         const matched = existingActivityItems.find(
           (item) => item?.activity_item_class?.uid === aic.uid
         )
-        if (matched) {
-          activityItem = {
-            activity_item_class_uid: matched.activity_item_class?.uid,
-            is_adam_param_specific: matched.is_adam_param_specific,
-            unit_definition_uids: [],
-            ct_terms: [],
-          }
-          if (
-            matched.ct_codelist?.uid &&
-            (!matched.ct_terms || !matched.ct_terms.length)
-          ) {
-            activityItem.ct_codelist_uid = matched.ct_codelist.uid
-          } else if (matched.activity_item_class?.name === 'standard_unit') {
-            activityItem.unit_definition_uids = (matched.unit_definitions || [])
-              .map((unit) => unit?.uid)
-              .filter(Boolean)
-            activityItem.preselected_unit_name =
-              matched.unit_definitions?.[0]?.name || null
-          } else {
-            activityItem.ct_terms = matched.ct_terms || []
-            if (
-              matched.activity_item_class?.name === 'unit_dimension' &&
-              matched.ct_terms?.[0]?.name
-            ) {
-              activityItem.ct_term_name = matched.ct_terms[0].name
-            }
-          }
-        } else {
-          activityItem = { activity_item_class_uid: aic.uid }
-        }
+        activityItem = matched
+          ? toFormActivityItem(matched)
+          : { activity_item_class_uid: aic.uid }
       } else {
         activityItem = { activity_item_class_uid: aic.uid }
       }
@@ -1452,6 +1877,10 @@ function resetForms() {
   }
   step2Form.value = {
     activityItems: [],
+    is_derived: false,
+    // ponytail: forced to ADAM until other data models are supported
+    derivation_data_model_catalogue: 'ADAM',
+    derived_from_activity_instance_uids: [],
   }
   step3Form.value = {
     activityItems: [],
@@ -1459,10 +1888,12 @@ function resetForms() {
   step4Form.value = {
     activityItems: [],
   }
+  derivationForm.value = {}
 }
 
-function showInstances(item) {
+function showInstances(item, derived) {
   return (item.activity_instances || [])
+    .filter((instance) => !!instance.is_derived === derived)
     .map((instance) => escapeHTML(instance.name))
     .join('<br/>')
 }
@@ -1526,6 +1957,7 @@ function getObserver(step) {
   const observersByName = {
     activities: step1FormRef,
     required: step2FormRef,
+    derivation: derivationFormRef,
     optional: step3FormRef,
     dataspec: step4FormRef,
     groupings_change: groupingsChangeFormRef,
@@ -1562,6 +1994,17 @@ function extraStepValidation(step) {
   ) {
     return false
   }
+  if (
+    stepName === 'required' &&
+    step2Form.value.is_derived &&
+    !step2Form.value.derived_from_activity_instance_uids?.length
+  ) {
+    notificationHub.add({
+      msg: t('ActivityInstanceForm.derived_from_not_selected'),
+      type: 'error',
+    })
+    return false
+  }
   return true
 }
 
@@ -1578,6 +2021,15 @@ async function prepareActivityItems() {
       domainAic.value?.uid,
       ...defaultLinkedActivityItemClasses.value.map((aic) => aic.uid),
     ].filter(Boolean)
+  )
+
+  // Main items of a derived instance take precedence over the same class
+  // still sitting in the (hidden) collected-mode step 2 or in steps 3/4
+  const mainItems = step2Form.value.is_derived
+    ? derivationForm.value.activityItems || []
+    : []
+  const mainAicUids = new Set(
+    mainItems.map((item) => item.activity_item_class_uid)
   )
 
   const activityItems = [
@@ -1597,13 +2049,32 @@ async function prepareActivityItems() {
     (item) =>
       item &&
       item.activity_item_class_uid &&
-      !specialAicUids.has(item.activity_item_class_uid)
+      !specialAicUids.has(item.activity_item_class_uid) &&
+      !mainAicUids.has(item.activity_item_class_uid)
+  )
+  // Optional main items left empty are not sent
+  activityItems.push(
+    ...mainItems
+      .filter(
+        (item) =>
+          !specialAicUids.has(item.activity_item_class_uid) &&
+          (item.ct_terms?.length ||
+            item.unit_definition_uids?.length ||
+            item.ct_codelist_uid)
+      )
+      .map((item) => ({ ...item, is_activity_instance_id_specific: true }))
   )
 
   function addActivityItem(uid, codelistUid, term_uids) {
-    const ct_terms = term_uids.map((term_uid) => {
+    let ct_terms = term_uids.map((term_uid) => {
       return { codelist_uid: codelistUid, term_uid }
     })
+    // These items are edited through a single-term selector, which only
+    // covers the first mapping: re-send the item's other SDTMIG-versioned
+    // mappings, and keep from_sdtmig_version if the term is unchanged
+    if (ct_terms.length === 1) {
+      ct_terms = replacePrimaryCtTerm(ct_terms[0], getExistingCtTerms(uid))
+    }
     activityItems.push({
       activity_item_class_uid: uid,
       ct_terms,
@@ -1676,14 +2147,50 @@ async function prepareActivityItems() {
     if (!activityItem.ct_terms) {
       continue
     }
-    for (const term of activityItem.ct_terms) {
-      if (!term.term_uid) {
-        term.term_uid = term.uid
-      }
-    }
+    // Map to the input shape (term_uid, codelist_uid and, when set,
+    // from_sdtmig_version) without mutating the terms held by the forms
+    activityItem.ct_terms = activityItem.ct_terms.map(toCtTermInput)
   }
 
   return activityItems
+}
+
+// CT terms (with their SDTMIG version mappings) of the edited instance's item
+function getExistingCtTerms(activityItemClassUid) {
+  const existingActivityItems = Array.isArray(
+    activityInstance.value?.activity_items
+  )
+    ? activityInstance.value.activity_items
+    : []
+  const existing = existingActivityItems.find(
+    (item) => item?.activity_item_class?.uid === activityItemClassUid
+  )
+  return existing?.ct_terms || []
+}
+
+// Derivation fields only apply to derived instances; empty values are sent as null
+function prepareDerivationPayload() {
+  const derived = step2Form.value.is_derived
+  const convUnit = showConvUnitCodes.value
+  return {
+    derivation_data_model_catalogue:
+      (derived && step2Form.value.derivation_data_model_catalogue) || null,
+    default_number_of_decimals: derived
+      ? (step2Form.value.default_number_of_decimals ?? null)
+      : null,
+    adam_param: (derived && derivationForm.value.adam_param) || null,
+    adam_conv_unit_param_code:
+      (convUnit && derivationForm.value.adam_conv_unit_param_code) || null,
+    conv_unit_topic_code:
+      (convUnit && derivationForm.value.conv_unit_topic_code) || null,
+    adam_conv_unit_param:
+      (derived && derivationForm.value.adam_conv_unit_param) || null,
+    derivation_specification:
+      (derived && step2Form.value.derivation_specification) || null,
+    derived_from_activity_instance_uids: derived
+      ? step2Form.value.derived_from_activity_instance_uids
+      : [],
+  }
 }
 
 async function prepareCreationPayload(forPreview) {
@@ -1707,7 +2214,11 @@ async function prepareCreationPayload(forPreview) {
     is_default_selected_for_activity:
       step4Form.value.is_default_selected_for_activity,
     is_data_sharing: step4Form.value.is_data_sharing,
-    is_research_lab: step3Form.value.is_research_lab,
+    // Research lab only applies to collected instances
+    is_research_lab:
+      !step2Form.value.is_derived && step3Form.value.is_research_lab,
+    is_derived: step2Form.value.is_derived,
+    ...prepareDerivationPayload(),
     activity_groupings: activityGroupings,
     strict_mode: true,
   }
@@ -1719,6 +2230,10 @@ async function prepareCreationPayload(forPreview) {
     result.name_sentence_case = step3Form.value.name_sentence_case
     result.adam_param_code = step3Form.value.adam_param_code
     result.topic_code = step3Form.value.topic_code
+  } else {
+    // Let the preview generate the US conventional unit codes
+    result.adam_conv_unit_param_code = null
+    result.conv_unit_topic_code = null
   }
   return result
 }
@@ -1733,7 +2248,11 @@ async function prepareUpdatePayload() {
     is_default_selected_for_activity:
       step4Form.value.is_default_selected_for_activity,
     is_data_sharing: step4Form.value.is_data_sharing,
-    is_research_lab: step3Form.value.is_research_lab,
+    // Research lab only applies to collected instances
+    is_research_lab:
+      !step2Form.value.is_derived && step3Form.value.is_research_lab,
+    is_derived: step2Form.value.is_derived,
+    ...prepareDerivationPayload(),
     activity_items: await prepareActivityItems(),
     name: step3Form.value.name,
     name_sentence_case: step3Form.value.name_sentence_case,
@@ -1774,6 +2293,18 @@ async function sendPreviewRequest() {
     step3Form.value.topic_code = resp.data.topic_code
   }
   step3Form.value.adam_param_code = resp.data.adam_param_code
+  // An existing topic code is kept, so is its US conventional unit counterpart
+  if (
+    !props.activityInstanceUid ||
+    !derivationForm.value.conv_unit_topic_code
+  ) {
+    derivationForm.value.conv_unit_topic_code =
+      props.activityInstanceUid && resp.data.conv_unit_topic_code
+        ? `${step3Form.value.topic_code}_CONV`
+        : resp.data.conv_unit_topic_code
+  }
+  derivationForm.value.adam_conv_unit_param_code =
+    resp.data.adam_conv_unit_param_code
   loadingPreview.value = false
 }
 
@@ -1803,7 +2334,12 @@ async function initStep(step) {
       // Check test value (test_code/test_name)
       testValue.value ||
       // Check activity items with ct_terms, ct_term_uids, or unit_definition_uids
-      step2Form.value.activityItems?.some(
+      [
+        ...(step2Form.value.activityItems || []),
+        ...((step2Form.value.is_derived &&
+          derivationForm.value.activityItems) ||
+          []),
+      ].some(
         (item) =>
           item &&
           (item.ct_terms?.length > 0 ||
@@ -1940,6 +2476,23 @@ async function initFromActivityInstance() {
   ) {
     step2Form.value.molecular_weight = activityInstance.value.molecular_weight
   }
+  step2Form.value.is_derived = activityInstance.value?.is_derived ?? false
+  step2Form.value.derivation_data_model_catalogue = 'ADAM'
+  step2Form.value.default_number_of_decimals =
+    activityInstance.value?.default_number_of_decimals
+  derivationForm.value = {
+    ...derivationForm.value,
+    adam_param: activityInstance.value?.adam_param,
+    adam_conv_unit_param_code:
+      activityInstance.value?.adam_conv_unit_param_code,
+    conv_unit_topic_code: activityInstance.value?.conv_unit_topic_code,
+    adam_conv_unit_param: activityInstance.value?.adam_conv_unit_param,
+  }
+  step2Form.value.derivation_specification =
+    activityInstance.value?.derivation_specification
+  step2Form.value.derived_from_activity_instance_uids =
+    activityInstance.value?.derived_from_activity_instance_uids ?? []
+  loadDerivedFromNames(step2Form.value.derived_from_activity_instance_uids)
 
   step3Form.value.name = activityInstance.value?.name || ''
   step3Form.value.name_sentence_case =
@@ -1990,6 +2543,7 @@ async function initFromActivityInstance() {
             {
               dataset_uid: step2Form.value.data_domain,
               ig_uid: 'SDTMIG',
+              is_for_collected: true,
             }
           )
         filteredActivityItemClasses.value = respFiltered.data
@@ -2026,9 +2580,11 @@ async function initFromActivityInstance() {
       continue
     }
 
-    // Skip default-linked items — they are displayed as read-only cards in step 4
+    // Skip default-linked items — they are displayed as read-only cards in step 4.
+    // Collected ones are skipped in derived mode too, so that they are dropped
+    // from a derived instance on save; derived ones are removed further below
     if (
-      defaultLinkedActivityItemClasses.value.some(
+      collectedDefaultLinkedActivityItemClasses.value.some(
         (aic) => aic.uid === itemClass?.uid
       )
     ) {
@@ -2141,10 +2697,43 @@ async function initFromActivityInstance() {
     }
   }
 
+  if (step2Form.value.is_derived) {
+    await fetchMainActivityItemClasses()
+    derivationForm.value.activityItems = mainActivityItemClasses.value.map(
+      (aic) => {
+        const matched = existingActivityItems.find(
+          (item) => item?.activity_item_class?.uid === aic.uid
+        )
+        return matched
+          ? toFormActivityItem(matched)
+          : { activity_item_class_uid: aic.uid }
+      }
+    )
+    // Main and default-linked items were also distributed above; show them only once
+    const mainAicUids = new Set(
+      [
+        ...mainActivityItemClasses.value,
+        ...derivedDefaultLinkedActivityItemClasses.value,
+      ].map((aic) => aic.uid)
+    )
+    for (const form of [step3Form, step4Form]) {
+      form.value.activityItems = form.value.activityItems.filter(
+        (item) => !mainAicUids.has(item.activity_item_class_uid)
+      )
+    }
+  }
+
   recordStep3EmptyItems()
 }
 
 resetForms()
+
+standardsApi.getAllModels({ page_size: 0 }).then((resp) => {
+  // Foundational data model uids are their catalogue names (SDTM, ADAM, ...)
+  dataModelCatalogues.value = [
+    ...new Set(resp.data.items.map((item) => item.uid)),
+  ]
+})
 
 const resp = await activityInstanceClassesApi.getAll({
   filters: {

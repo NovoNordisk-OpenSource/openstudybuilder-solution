@@ -139,6 +139,37 @@ In CI, this schema functionality follows the OpenAPI-style behavior: when drift 
   $ uv run poe test -- clinical_mdr_api/tests/integration/services/test_listing_study_design.py::TestStudyListing::test_registry_identifiers_listing
   ```
 
+### Combined CI coverage
+
+When API checks run, the `api / coverage` job combines raw coverage data from
+the unit, integration, authentication, telemetry, Consumer API, Extensions API,
+and Standards Import test shards. Open **Actions → PR required checks → a run →
+Summary** to see overall, line, and branch coverage and a download link to the
+`api-coverage-html` artifact. Extract the archive and open `index.html` for the
+file-by-file report. The artifact also includes the combined JSON report.
+
+Overall coverage is weighted across executable lines and branches, not averaged
+across shards. All Python source files in `clinical_mdr_api`, `consumer_api`,
+`common`, `extensions`, and `standards_import` count, including files no test
+executes; tests are excluded. This includes more source than the previous
+imported-files-only reports, so percentages may be lower. Schemathesis exercises
+separate API services and does not currently collect Python coverage.
+
+On pull requests, a second table aggregates line and branch coverage across
+the whole API source files the PR adds, modifies, or renames. It includes
+unchanged code in those files, not just changed lines. Tests, deleted files,
+and paths outside the configured coverage sources do not count.
+
+PR coverage enforcement is off by default. Set the Actions repository variable
+`API_PR_COVERAGE_ENFORCE` to `true` to enable it. The threshold is set by
+[`PR_COVERAGE_TARGET`](../_tools/api_coverage_report.py#L20), currently **80%**.
+
+Reports are labelled **partial** when a producing test job fails, is cancelled,
+or is skipped, and the target is not evaluated on partial data. If no coverage
+data can be collected, reporting fails explicitly rather than displaying a
+misleading zero or success. Path-filtered runs that skip the API workflow do
+not produce an API coverage summary.
+
 ## Running Schemathesis checks
 - Set the following environment variables in `.env` file
   ```

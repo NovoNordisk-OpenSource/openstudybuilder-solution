@@ -10,16 +10,35 @@
     <NavigationTabs :tabs="tabs" @tab-changed="onTabChanged">
       <template #default="{ tabKeys }">
         <v-window-item value="overview">
-          <StudyStructureOverview :key="`overview-${tabKeys.overview}`" />
+          <StudyStructureOverview
+            :key="`overview-${tabKeys.overview}-${reloadKeys.overview}`"
+            @design-class-changed="onDesignClassChanged"
+          />
         </v-window-item>
         <v-window-item value="arms">
-          <StudyArmsTable :key="`arms-${tabKeys.arms}`" />
+          <StudyArmsTable :key="`arms-${tabKeys.arms}-${reloadKeys.arms}`" />
         </v-window-item>
         <v-window-item value="branches">
-          <StudyBranchesTable :key="`branches-${tabKeys.branches}`" />
+          <StudyBranchesTable
+            :key="`branches-${tabKeys.branches}-${reloadKeys.branches}`"
+          />
         </v-window-item>
         <v-window-item value="cohorts">
-          <StudyCohortsTable :key="`cohorts-${tabKeys.cohorts}`" />
+          <StudyCohortsTable
+            :key="`cohorts-${tabKeys.cohorts}-${reloadKeys.cohorts}`"
+          />
+        </v-window-item>
+        <v-window-item value="subgroups">
+          <StudyFactorLevels
+            :key="`subgroups-${tabKeys.subgroups}`"
+            kind="subgroup"
+          />
+        </v-window-item>
+        <v-window-item value="stratifications">
+          <StudyFactorLevels
+            :key="`stratifications-${tabKeys.stratifications}`"
+            kind="stratification"
+          />
         </v-window-item>
         <v-window-item value="epochs">
           <StudyEpochTable :key="`epochs-${tabKeys.epochs}`" />
@@ -31,7 +50,9 @@
           <StudyVisitTable :key="`visits-${tabKeys.visits}`" />
         </v-window-item>
         <v-window-item value="design_matrix">
-          <DesignMatrixTable :key="`design_matrix-${tabKeys.design_matrix}`" />
+          <DesignMatrixTable
+            :key="`design_matrix-${tabKeys.design_matrix}-${reloadKeys.design_matrix}`"
+          />
         </v-window-item>
         <v-window-item value="disease_milestones">
           <DiseaseMilestoneTable
@@ -56,12 +77,15 @@ import StudyBranchesTable from '@/components/studies/StudyBranchesTable.vue'
 import StudyVisitTable from '@/components/studies/visits/StudyVisitTable.vue'
 import StudyElementsTable from '@/components/studies/StudyElementsTable.vue'
 import StudyCohortsTable from '@/components/studies/StudyCohortsTable.vue'
+import StudyFactorLevels from '@/components/studies/StudyFactorLevels.vue'
 import StudyStructureOverview from '@/components/studies/StudyStructureOverview.vue'
 // import CommentThreadList from '@/components/tools/CommentThreadList.vue'
 import { useStudiesGeneralStore } from '@/stores/studies-general'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 const { t } = useI18n()
+const route = useRoute()
 const studiesGeneralStore = useStudiesGeneralStore()
 const selectedStudy = computed(() => studiesGeneralStore.selectedStudy)
 const studyId = computed(() => studiesGeneralStore.studyId)
@@ -84,6 +108,8 @@ const tabs = [
   { tab: 'arms', name: t('Sidebar.study.study_arms') },
   { tab: 'branches', name: t('Sidebar.study.study_branches') },
   { tab: 'cohorts', name: t('Sidebar.study.study_cohorts') },
+  { tab: 'subgroups', name: t('Sidebar.study.study_subgroups') },
+  { tab: 'stratifications', name: t('Sidebar.study.study_stratifications') },
   { tab: 'epochs', name: t('Sidebar.study.study_epochs') },
   { tab: 'elements', name: t('Sidebar.study.study_elements') },
   { tab: 'visits', name: t('Sidebar.study.study_visits') },
@@ -93,6 +119,41 @@ const tabs = [
     name: t('Sidebar.study.disease_milestones'),
   },
 ]
+
+// NavigationTabs keeps a tab mounted once visited, so these tabs would keep
+// showing the old design class and the branch arms/cohorts a change deleted.
+// They are remounted on their next entry rather than at once: NNTable keys its
+// saved layout by route.path, which still points at the overview right now.
+const designClassDependentTabs = [
+  'arms',
+  'branches',
+  'cohorts',
+  'design_matrix',
+]
+const reloadKeys = ref(
+  Object.fromEntries(
+    [...designClassDependentTabs, 'overview'].map((tab) => [tab, 0])
+  )
+)
+const pendingReload = new Set()
+
+function onDesignClassChanged() {
+  designClassDependentTabs.forEach((tab) => pendingReload.add(tab))
+}
+
+watch(
+  () => route.params.tab,
+  (tab) => {
+    if (pendingReload.delete(tab)) {
+      reloadKeys.value[tab]++
+    }
+    // The other tabs, and the cohorts stepper opened from them, change what
+    // the overview shows, so it reloads when the user comes back to it
+    if (tab !== 'overview') {
+      pendingReload.add('overview')
+    }
+  }
+)
 
 const onTabChanged = (value) => {
   if (value !== undefined) {

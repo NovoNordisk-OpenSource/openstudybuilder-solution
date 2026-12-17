@@ -15,11 +15,16 @@ then refuse to edit. Those findings are left open until somebody settles them, w
 the whole reason this step exists as a gate rather than a report.
 
 **Why this is a separate run and not part of `analyse`.** Analysis is run over and over
-around the review loop; this reads MDR heavily and, in time, will ask a language model.
-The two also answer different questions — analysis says what the release *says*, this
-says what it *means here* — and it can only run once analysis has settled everything,
-because the name it compares is the name the review items settled, not the one CDISC
-shipped.
+around the review loop; this reads MDR heavily and asks a language model. The two also
+answer different questions — analysis says what the release *says*, this says what it
+*means here*.
+
+**It does not wait for analysis to be clean.** What a term collides with depends on the
+name the review items settled, so a concept whose analysis items are still open — or
+decided but not yet applied by a re-analysis — is left out and reported as skipped
+(`AssessmentScope`). Everything else is assessed, so the two review queues can be worked
+at the same time. Findings about a skipped concept from an earlier assessment are kept,
+decisions and all, until it is assessed again.
 
 Findings land in the same store as analysis's and are settled through the same endpoints
 and the same rules. What is new is a producer of findings, not a second review system.
@@ -55,6 +60,7 @@ from standards_import.models.jobs import Job, JobKind, JobStatus
 from standards_import.models.packages import (
     EffectiveDateStatus,
     InconsistencyCount,
+    SkippedMembership,
     SponsorImpactSummary,
 )
 from standards_import.repositories import (
@@ -68,7 +74,11 @@ from standards_import.repositories import (
 )
 from standards_import.repositories.staging_db import staging_session, to_native
 from standards_import.services import (
+    analysis_service,
+    assessment_scope,
+    downstream_usage_service,
     import_service,
+    inconsistency_service,
     job_service,
     resolution_service,
     semantic_matching,
@@ -101,8 +111,11 @@ BUSY_WITH_ANOTHER_STEP = (
 )
 
 
-def start_assessment(effective_date: date) -> Job:
+def start_assessment(effective_date: date, author_id: str | None = None) -> Job:
     """Checks the release may be assessed and records a job to carry it out.
+
+    `author_id` is for a start with no request behind it — the chain after an
+    analysis; a route leaves it out and the caller is the author.
 
     A misconfigured semantic provider is checked here rather than left to fail inside
     the background job, so it is reported immediately instead of only on the next
@@ -112,7 +125,7 @@ def start_assessment(effective_date: date) -> Job:
 
     semantic_provider.load_provider()
     package_date = effective_date.isoformat()
-    author_id = user().id()
+    author_id = author_id or user().id()
 
     with staging_session() as session:
         release = require_release(session, package_date)
@@ -142,6 +155,26 @@ def start_assessment(effective_date: date) -> Job:
     )
     assert record is not None
     return job_service.job_to_model(record)
+
+
+def run_analysis_then_assessment(
+    analysis_job_uid: str, effective_date: date, author_id: str
+) -> None:
+    """The analysis job, then the assessment, whatever the analysis left open.
+
+    One background task for both, so the release goes from `ANALYZING` to `ASSESSING`
+    with nobody having to ask. The assessment leaves out whatever the analysis left
+    undecided and does the rest. Whether to go on is `start_assessment`'s own guard: an
+    analysis that failed is refused there and the release stays where it was put.
+    """
+
+    analysis_service.run_analysis(analysis_job_uid, effective_date)
+    try:
+        job = start_assessment(effective_date, author_id)
+    except ValidationException as refusal:
+        log.info("No assessment after analysis of %s: %s", effective_date, refusal)
+        return
+    run_assessment(job.uid, effective_date)
 
 
 def run_assessment(job_uid: str, effective_date: date, refresh: bool = False) -> None:
@@ -201,16 +234,21 @@ def perform_assessment(
         rules = rules_repository.get_rules(session, enabled_only=True)
 
         log.info("Assessing sponsor impact of %s (run %s)", package_date, run_id)
+        scope = get_scope(session, package_date)
         delta = import_service.compute_delta(session, package_date)
-        findings, checked = collect_findings(
-            session, package_date, delta, rules, refresh
+        findings, checked, partial_codelists = collect_findings(
+            session, package_date, delta, rules, refresh, scope
         )
 
         inconsistency_repository.upsert_findings(
             session, package_date, run_id, findings
         )
         pruned = inconsistency_repository.prune_findings(
-            session, package_date, run_id, PRUNE_TYPES
+            session,
+            package_date,
+            run_id,
+            PRUNE_TYPES,
+            {**scope.retained_keys(), "semantic_codelists": sorted(partial_codelists)},
         )
         if pruned:
             log.info(
@@ -232,18 +270,23 @@ def perform_assessment(
             EffectiveDateStatus.BLOCKED if open_count else EffectiveDateStatus.ANALYZED
         )
         outcome = staging_repository.set_assessment_outcome(
-            session, package_date, status.value, open_count
+            session, package_date, status.value, open_count, scope.count()
         )
+        # Review items can be settled while this runs, and the count above was taken
+        # before the outcome was written. Counted again so neither overwrites the other.
+        inconsistency_service.refresh_open_count(session, package_date)
 
     log.info(
-        "Assessed %s: %s findings (%s settled automatically), %s open across the release",
+        "Assessed %s: %s findings (%s settled automatically), %s open across the "
+        "release, %s concepts skipped as still provisional",
         package_date,
         len(findings),
         settled,
         open_count,
+        scope.count(),
     )
 
-    return build_summary(effective_date, status, outcome, counts, checked)
+    return build_summary(effective_date, status, outcome, counts, checked, scope)
 
 
 def get_summary(effective_date: date) -> SponsorImpactSummary:
@@ -260,15 +303,19 @@ def get_summary(effective_date: date) -> SponsorImpactSummary:
         counts = inconsistency_repository.count_by_type_tier_and_status(
             session, package_date, PRUNE_TYPES
         )
+        scope = get_scope(session, package_date)
 
     # The counts a stored assessment can answer for. What it compared is not stored,
-    # because it is derived from the release and would go stale on its own.
+    # because it is derived from the release and would go stale on its own. The skipped
+    # list is read as it stands now: what is still provisional is exactly what the last
+    # assessment left out, or what has been reopened since.
     return build_summary(
         effective_date,
         EffectiveDateStatus(release["status"]),
         release,
         counts,
         {},
+        scope,
     )
 
 
@@ -285,11 +332,10 @@ def require_release(session, package_date: str) -> dict[str, Any]:
 
 
 def guard_assessable(session, release: dict[str, Any], package_date: str) -> None:
-    """Refuses a release whose settled values are not the ones this would compare.
+    """Refuses a release that is not in a state to be compared at all.
 
-    Every check here is about the same thing: the name a term will be called in MDR is
-    what the review items settled, so an unsettled or unapplied review item means the
-    comparison would be made against a value that is not going to be the one written.
+    Open or unapplied analysis items are not a reason to refuse: the concepts they are
+    about are left out of the run (`get_scope`) and the rest is assessed.
     """
 
     ValidationException.raise_if(
@@ -303,24 +349,14 @@ def guard_assessable(session, release: dict[str, Any], package_date: str) -> Non
         "step is already running against it. Wait for it to finish and try again.",
     )
 
-    open_elsewhere = open_findings(
-        inconsistency_repository.count_by_type_and_status(session, package_date),
-        excluding=SPONSOR_IMPACT_TYPES,
-    )
-    ValidationException.raise_if(
-        open_elsewhere,
-        msg=f"{open_elsewhere} review items are still open. Settle them and re-analyse "
-        "first: what a term collides with depends on the name it will be given, and an "
-        "open item means that name has not been chosen.",
-    )
 
-    pending = inconsistency_repository.count_decisions_since_analysis(
-        session, package_date, sorted(ANALYSIS_TYPES)
-    )
-    ValidationException.raise_if(
-        pending,
-        msg=f"{pending} decisions have been made since the last analysis. Re-run the "
-        "analysis so the staged values reflect them, then assess.",
+def get_scope(session, package_date: str) -> assessment_scope.AssessmentScope:
+    """What this run must leave out: concepts whose staged values are provisional."""
+
+    return assessment_scope.AssessmentScope.from_findings(
+        inconsistency_repository.get_unsettled_findings(
+            session, package_date, sorted(ANALYSIS_TYPES)
+        )
     )
 
 
@@ -344,49 +380,62 @@ def collect_findings(
     delta: dict[str, Any],
     rules: list[dict[str, Any]],
     refresh: bool = False,
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    scope: assessment_scope.AssessmentScope | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, int], set[str]]:
     """Raises a finding for each way this release lands on sponsor-defined content.
 
     Also returns what was actually compared. "Checked" and "clean" are different answers
     and a summary that could not tell them apart would read a release nobody compared as
-    a release with nothing wrong with it.
+    a release with nothing wrong with it. The third value is the codelists the language
+    model was not asked about because one of their additions was left out — the model
+    sees a codelist as a whole, and asking about part of it would put a different
+    question once the rest is settled.
     """
 
+    scope = scope or assessment_scope.AssessmentScope()
     findings: list[dict[str, Any]] = []
     checked: dict[str, int] = {}
 
-    plan = build_comparison_plan(session, package_date, delta)
+    plan, partial_codelists = build_comparison_plan(session, package_date, delta, scope)
     checked["checked_memberships"] = sum(len(entry["added"]) for entry in plan.values())
 
     term_findings, string_matched = collect_term_duplicates(package_date, plan)
     findings.extend(term_findings)
 
+    semantic_plan = {
+        codelist_uid: entry
+        for codelist_uid, entry in plan.items()
+        if codelist_uid not in partial_codelists
+    }
     semantic_findings, checked["checked_semantically"] = collect_semantic_duplicates(
-        session, package_date, plan, string_matched, refresh
+        session, package_date, semantic_plan, string_matched, refresh
     )
     findings.extend(semantic_findings)
 
     codelist_findings, checked["checked_codelists"] = collect_codelist_duplicates(
-        package_date, delta
+        package_date, delta, scope
     )
     findings.extend(codelist_findings)
 
     name_findings, checked["checked_updated_terms"] = collect_diverged_names(
-        session, package_date, delta, rules
+        session, package_date, delta, rules, scope
     )
     findings.extend(name_findings)
 
     usage_findings, checked["checked_removed_or_changed_terms"] = (
-        collect_used_term_changes(package_date, delta)
+        collect_used_term_changes(package_date, delta, scope)
     )
     findings.extend(usage_findings)
 
-    return findings, checked
+    return findings, checked, partial_codelists
 
 
 def build_comparison_plan(
-    session, package_date: str, delta: dict[str, Any]
-) -> dict[str, dict[str, Any]]:
+    session,
+    package_date: str,
+    delta: dict[str, Any],
+    scope: assessment_scope.AssessmentScope | None = None,
+) -> tuple[dict[str, dict[str, Any]], set[str]]:
     """Per codelist, the terms this release adds to it and the sponsor terms already in it.
 
     Built once and handed to both comparisons. They ask the same question of the same two
@@ -401,7 +450,12 @@ def build_comparison_plan(
     extend a codelist is a worse question than whether they *did* — a codelist that was
     extensible once and is not any more still holds whatever was added back then, and
     asking MDR directly answers both cases without a rule about either.
+
+    Memberships `scope` skips are left out, and the codelists that lost one are returned
+    beside the plan so the model is not asked about them.
     """
+
+    scope = scope or assessment_scope.AssessmentScope()
 
     new_codelists = {row["concept_id"] for row in delta["codelists"]["new"]}
     additions = [
@@ -410,23 +464,35 @@ def build_comparison_plan(
         if membership["codelist_uid"] not in new_codelists
     ]
     if not additions:
-        return {}
+        return {}, set()
 
     sponsor_terms = mdr_repository.get_sponsor_terms_in_codelists(
         sorted({membership["codelist_uid"] for membership in additions})
     )
     if not sponsor_terms:
-        return {}
+        return {}, set()
 
     by_codelist: dict[str, list[dict[str, Any]]] = {}
     for sponsor_term in sponsor_terms:
         by_codelist.setdefault(sponsor_term["codelist_uid"], []).append(sponsor_term)
 
-    comparable = [
+    in_play = [
         membership
         for membership in additions
         if membership["codelist_uid"] in by_codelist
     ]
+    comparable = [
+        membership
+        for membership in in_play
+        if not scope.skips_membership(
+            membership["codelist_uid"], membership["term_uid"]
+        )
+    ]
+    partial_codelists = {
+        membership["codelist_uid"]
+        for membership in in_play
+        if scope.skips_membership(membership["codelist_uid"], membership["term_uid"])
+    }
     names = settled_term_names(
         session, package_date, {membership["term_uid"] for membership in comparable}
     )
@@ -458,7 +524,7 @@ def build_comparison_plan(
                 "definition": definitions.get(membership["term_uid"]),
             }
         )
-    return plan
+    return plan, partial_codelists
 
 
 def collect_term_duplicates(
@@ -694,7 +760,9 @@ def collect_semantic_duplicates(
 
 
 def collect_codelist_duplicates(
-    package_date: str, delta: dict[str, Any]
+    package_date: str,
+    delta: dict[str, Any],
+    scope: assessment_scope.AssessmentScope | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Codelists this release introduces that a sponsor codelist already covers.
 
@@ -703,7 +771,12 @@ def collect_codelist_duplicates(
     scope to narrow to.
     """
 
-    new_codelists = delta["codelists"]["new"]
+    scope = scope or assessment_scope.AssessmentScope()
+    new_codelists = [
+        row
+        for row in delta["codelists"]["new"]
+        if not scope.skips_codelist(row["concept_id"])
+    ]
     if not new_codelists:
         return [], 0
 
@@ -739,7 +812,9 @@ def collect_codelist_duplicates(
 
 
 def collect_used_term_changes(
-    package_date: str, delta: dict[str, Any]
+    package_date: str,
+    delta: dict[str, Any],
+    scope: assessment_scope.AssessmentScope | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """CDISC terms this release changes or removes from a codelist that MDR still refers to.
 
@@ -758,7 +833,18 @@ def collect_used_term_changes(
     disagreement the data no longer supports.
     """
 
+    scope = scope or assessment_scope.AssessmentScope()
     changed, removed = import_service.changed_and_removed_memberships(delta)
+    changed = [
+        row
+        for row in changed
+        if not scope.skips_membership(row["codelist_uid"], row["term_uid"])
+    ]
+    removed = [
+        row
+        for row in removed
+        if not scope.skips_membership(row["codelist_uid"], row["term_uid"])
+    ]
     if not changed and not removed:
         return [], 0
 
@@ -766,6 +852,21 @@ def collect_used_term_changes(
         {(row["codelist_uid"], row["term_uid"]) for row in changed + removed}
     )
     usage = mdr_repository.get_membership_usage(pairs)
+
+    # Whether to raise a finding is decided by the references that go through *this*
+    # codelist - the ones this change can break. How many to report is what the term's
+    # "Downstream usage" card shows, because that is the number a reviewer will go and
+    # check it against: all of it, in studies and the library, however the term is
+    # reached. One read per term, however many findings it has.
+    totals: dict[str, int] = {}
+
+    def usage_count_of(row: dict[str, Any], through_codelist: int) -> int:
+        term_uid = row["term_uid"]
+        if term_uid not in totals:
+            totals[term_uid] = downstream_usage_service.get_downstream_usage(
+                term_uid, [row["codelist_uid"]]
+            ).total
+        return totals[term_uid] or through_codelist
 
     findings = []
     for row in changed:
@@ -794,7 +895,7 @@ def collect_used_term_changes(
                     },
                 ],
                 related_concept_id=row["term_uid"],
-                usage_count=count,
+                usage_count=usage_count_of(row, count),
             )
         )
     for row in removed:
@@ -818,14 +919,18 @@ def collect_used_term_changes(
                     }
                 ],
                 related_concept_id=row["term_uid"],
-                usage_count=count,
+                usage_count=usage_count_of(row, count),
             )
         )
     return findings, len(changed) + len(removed)
 
 
 def collect_diverged_names(
-    session, package_date: str, delta: dict[str, Any], rules: list[dict[str, Any]]
+    session,
+    package_date: str,
+    delta: dict[str, Any],
+    rules: list[dict[str, Any]],
+    scope: assessment_scope.AssessmentScope | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Terms CDISC has changed whose sponsor name the rules would no longer produce.
 
@@ -841,7 +946,12 @@ def collect_diverged_names(
     something else", which is the only version of this worth a reviewer's attention.
     """
 
-    updated = delta["terms"]["updated"]
+    scope = scope or assessment_scope.AssessmentScope()
+    updated = [
+        row
+        for row in delta["terms"]["updated"]
+        if not scope.skips_term(row["concept_id"])
+    ]
     if not updated:
         return [], 0
 
@@ -1114,7 +1224,9 @@ def build_summary(
     outcome: dict[str, Any],
     counts: list[dict[str, Any]],
     checked: dict[str, int],
+    scope: assessment_scope.AssessmentScope | None = None,
 ) -> SponsorImpactSummary:
+    scope = scope or assessment_scope.AssessmentScope()
     status_fields = {
         InconsistencyStatus.OPEN.value: "open",
         InconsistencyStatus.AUTO_RESOLVED.value: "auto_resolved",
@@ -1158,6 +1270,13 @@ def build_summary(
         ],
         open_finding_count=sum(bucket["open"] for bucket in per_type.values()),
         by_match_tier=dict(sorted(per_tier.items())),
+        skipped_codelists=sorted(scope.codelists),
+        skipped_terms=sorted(scope.terms),
+        skipped_memberships=[
+            SkippedMembership(codelist_id=codelist_uid, term_id=term_uid)
+            for codelist_uid, term_uid in sorted(scope.memberships)
+        ],
+        skipped_count=scope.count(),
         checked_codelists=checked.get("checked_codelists", 0),
         checked_memberships=checked.get("checked_memberships", 0),
         checked_semantically=checked.get("checked_semantically", 0),

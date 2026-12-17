@@ -1,4 +1,4 @@
-@REQ_ID:1070684
+@REQ_ID:novo-osb-urs-syntax-templates
 
 Feature: Library - Syntax Templates - Filtering
     As a user I want to navigate to each page

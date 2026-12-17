@@ -33,6 +33,11 @@ from clinical_mdr_api.models.biomedical_concepts.activity_item_class import (
 from clinical_mdr_api.models.controlled_terminologies.ct_codelist import (
     CTCodelistNameAndAttributes,
 )
+from clinical_mdr_api.models.table_schema import (
+    SearchMode,
+    TableSchema,
+    build_table_schema,
+)
 from clinical_mdr_api.models.utils import (
     EmptyGenericFilteringResult,
     GenericFilteringReturn,
@@ -103,6 +108,12 @@ class ActivityItemClassService(
             **kwargs,
         )
 
+    @staticmethod
+    def get_table_schema() -> TableSchema:
+        return build_table_schema(
+            ActivityItemClass, search_modes=(SearchMode.CONTAINS, SearchMode.WORD)
+        )
+
     def _transform_aggregate_root_to_pydantic_model(
         self, item_ar: ActivityItemClassAR
     ) -> ActivityItemClass:
@@ -161,6 +172,8 @@ class ActivityItemClassService(
                         is_adam_param_specific_enabled=item.is_adam_param_specific_enabled,
                         is_additional_optional=item.is_additional_optional,
                         is_default_linked=item.is_default_linked,
+                        is_for_derived=item.is_for_derived,
+                        is_for_collected=item.is_for_collected,
                     )
                     for item in concept_input.activity_instance_classes
                 ],
@@ -205,6 +218,8 @@ class ActivityItemClassService(
                         is_adam_param_specific_enabled=inst.is_adam_param_specific_enabled,
                         is_additional_optional=inst.is_additional_optional,
                         is_default_linked=inst.is_default_linked,
+                        is_for_derived=inst.is_for_derived,
+                        is_for_collected=inst.is_for_collected,
                     )
                     for inst in concept_edit_input.activity_instance_classes
                 ],
@@ -431,9 +446,15 @@ class ActivityItemClassService(
         activity_item_class_uid: str,
         ig_uid: str | None = None,
         dataset_uid: str | None = None,
+        is_for_collected: bool | None = None,
+        is_for_derived: bool | None = None,
     ) -> list[CompactActivityItemClass]:
         item_classes = self.repository.get_all_for_activity_instance_class(
-            activity_item_class_uid, ig_uid, dataset_uid
+            activity_item_class_uid,
+            ig_uid,
+            dataset_uid,
+            is_for_collected,
+            is_for_derived,
         )
         # Deduplicate by uid to avoid duplicates from UNION query
         # (same item class can appear both directly and through parent)

@@ -75,7 +75,7 @@ class MedicinalProductRepository(ConceptGenericRepository):
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     delivery_device_node,
                     codelist_submission_value=settings.delivery_device_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             value_node.has_delivery_device.connect(selected_term_node)
@@ -86,7 +86,7 @@ class MedicinalProductRepository(ConceptGenericRepository):
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     dispenser_node,
                     codelist_submission_value=settings.compound_dispensed_in_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             value_node.has_dispenser.connect(selected_term_node)
@@ -328,7 +328,7 @@ class MedicinalProductRepository(ConceptGenericRepository):
                     | {uid: pp.uid, external_id: pp_val.external_id, version: pp_val.version}] AS pharmaceutical_products,
                 [(concept_value)-[:HAS_DOSE_VALUE]->(dv:NumericValueWithUnitRoot)-[:LATEST]->(dv_val:NumericValueWithUnitValue)-[:HAS_UNIT_DEFINITION]->(unit:UnitDefinitionRoot)-[:LATEST]->(unit_val:UnitDefinitionValue)
                     | {uid: dv.uid, value: dv_val.value, unit_definition_uid: unit.uid, unit_label: unit_val.name,
-                       label: CASE WHEN dv_val.value = toInteger(dv_val.value) THEN toString(toInteger(dv_val.value)) ELSE toString(dv_val.value) END + ' ' + unit_val.name}] AS dose_values,
+                       label: s"{CASE WHEN dv_val.value = toInteger(dv_val.value) THEN toInteger(dv_val.value) ELSE dv_val.value END} {unit_val.name}"}] AS dose_values,
                 [(concept_value)-[:HAS_DOSE_FREQUENCY]->(df_ctx:CTTermContext)-[:HAS_SELECTED_TERM]->(df:CTTermRoot)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[:LATEST]->(df_name_val:CTTermNameValue)
                     | {uid: df.uid, name: df_name_val.name}] AS dose_frequencies,
                 head([(concept_value)-[:HAS_DISPENSER]->(disp_ctx:CTTermContext)-[:HAS_SELECTED_TERM]->(disp:CTTermRoot)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)-[:LATEST]->(disp_name_val:CTTermNameValue)

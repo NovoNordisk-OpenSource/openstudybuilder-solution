@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-concept-definitions
 
 Feature: Manage Library Concept Activities in OpenStudyBuilder API
 

@@ -1,4 +1,4 @@
-@REQ_ID:1074260
+@REQ_ID:novo-osb-urs-study-activity-soa
 Feature: Studies - Define Study - Study Activities - Shared Study Activities Placeholder
 
     Background: User is logged in and study has been selected
@@ -16,7 +16,7 @@ Feature: Studies - Define Study - Study Activities - Shared Study Activities Pla
         Given The page 'activities/list' is opened for current study
         And User intercepts available studies request
         When Study activity add button is clicked
-        And Activity from studies is selected
+        And User checks option to select from studies
         And User waits for available studies request
         And User selects study 'CDISC DEV-9876'
         And Form continue button is clicked

@@ -761,6 +761,8 @@ async function create() {
   loading.value = true
   try {
     const data = JSON.parse(JSON.stringify(form.value))
+    // The type only narrows the subtype choices; the API takes the subtype
+    delete data.epoch_type
     normalizeLagTimes(data)
     data.color_hash = colorHash.value ? colorHash.value : '#BDBDBD'
     data.study_uid = selectedStudy.value.uid
@@ -781,6 +783,7 @@ async function update() {
   loading.value = true
   try {
     const data = JSON.parse(JSON.stringify(form.value))
+    delete data.epoch_type
     normalizeLagTimes(data)
     data.color_hash = colorHash.value
       ? colorHash.value.hexa !== undefined

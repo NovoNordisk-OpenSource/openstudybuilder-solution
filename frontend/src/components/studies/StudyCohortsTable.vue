@@ -69,7 +69,7 @@
             editStepper ? 'mdi-pencil-outline' : 'mdi-plus'
           }}</v-icon>
           <v-tooltip activator="parent" location="top">
-            {{ $t('StudyCohorts.cohorts_stepper') }}
+            {{ $t('CohortsStepper.edit_structure') }}
           </v-tooltip>
         </v-btn>
       </template>
@@ -82,7 +82,15 @@
             <td>{{ cohort.order }}</td>
             <td>{{ cohort.name }}</td>
             <td>{{ cohort.short_name }}</td>
+            <td>{{ cohortTypeLabel(cohort.cohort_type) }}</td>
             <td>{{ cohort.code }}</td>
+            <td>
+              <template v-if="populationName(cohort)">
+                {{ populationName(cohort) }}
+              </template>
+              <span v-else class="text-disabled text-caption">—</span>
+            </td>
+            <td>{{ cohort.data_response_value_name }}</td>
             <td>{{ cohort.number_of_subjects }}</td>
             <td>
               <div v-html="sanitizeHTML(getArmsDisplay(cohort))" />
@@ -109,6 +117,15 @@
           {{ item.name }}
         </router-link>
       </template>
+      <template #[`item.cohort_type`]="{ item }">
+        {{ cohortTypeLabel(item.cohort_type) }}
+      </template>
+      <template #[`item.design_populations`]="{ item }">
+        <template v-if="populationName(item)">
+          {{ populationName(item) }}
+        </template>
+        <span v-else class="text-disabled text-caption">—</span>
+      </template>
       <template #[`item.arm_roots`]="{ item }">
         <div v-html="sanitizeHTML(getArmsDisplay(item))" />
       </template>
@@ -126,7 +143,11 @@
         </v-tooltip>
       </template>
       <template #[`item.actions`]="{ item }">
-        <ActionsMenu :actions="actions" :item="item" />
+        <ActionsMenu
+          :actions="actions"
+          :item="item"
+          :badge="cohortBadge(item)"
+        />
       </template>
     </NNTable>
     <StudyCohortsForm
@@ -144,7 +165,7 @@
     >
       <CohortsStepper
         :design-class="designClass"
-        :initial-step="3"
+        :initial-step="2"
         @close="closeCohortStepper"
       />
     </v-dialog>
@@ -180,11 +201,13 @@ import HistoryTable from '@/components/tools/HistoryTable.vue'
 import filteringParameters from '@/utils/filteringParameters'
 import { computed, onMounted, inject, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { useDragAndDrop } from '@formkit/drag-and-drop/vue'
 import { escapeHTML, sanitizeHTML } from '@/utils/sanitize'
 import cohortConstants from '@/constants/cohorts'
 
 const { t } = useI18n()
+const router = useRouter()
 const notificationHub = inject('notificationHub')
 const roles = inject('roles')
 const studiesGeneralStore = useStudiesGeneralStore()
@@ -201,12 +224,27 @@ const [parent, cohorts] = useDragAndDrop([], {
   },
 })
 
+function cohortTypeLabel(value) {
+  return value ? t(`StudyCohorts.cohort_types.${value}`) : ''
+}
+
 const headers = [
   { title: '', key: 'actions', width: '1%' },
   { title: '#', key: 'order', width: '5%' },
   { title: t('StudyCohorts.cohort_name'), key: 'name' },
   { title: t('StudyCohorts.cohort_short_name'), key: 'short_name' },
+  { title: t('StudyCohorts.cohort_type'), key: 'cohort_type' },
   { title: t('StudyCohorts.cohort_code'), key: 'code' },
+  {
+    title: t('StudyCohorts.design_populations'),
+    key: 'design_populations',
+    sortable: false,
+  },
+  {
+    title: t('StudyCohorts.data_response_value'),
+    key: 'data_response_value_name',
+    sortable: false,
+  },
   {
     title: t('StudyCohorts.number_of_participants'),
     key: 'number_of_subjects',
@@ -226,12 +264,51 @@ const headers = [
   { title: t('_global.modified'), key: 'start_date' },
   { title: t('_global.modified_by'), key: 'author_username' },
 ]
+
+function withPopulationName(items) {
+  return items.map((item) => ({
+    ...item,
+    design_populations: populationName(item),
+  }))
+}
+
+function populationName(cohort) {
+  return cohort.design_population?.name ?? ''
+}
+
+function cohortBadge(cohort) {
+  if (!cohort.is_design_population_updated) return undefined
+  return {
+    color: 'error',
+    icon: 'mdi-bell-outline',
+    tooltip: t('StudyCohorts.design_population_updated_tooltip'),
+  }
+}
+
+function openPopulation() {
+  router.push({
+    name: 'StudyPopulation',
+    params: { study_id: studiesGeneralStore.selectedStudy.uid },
+  })
+}
+
 const actions = [
+  {
+    label: t('StudyCohorts.go_to_design_population'),
+    icon: 'mdi-bell-outline',
+    iconColor: 'error',
+    condition: (item) =>
+      !studiesGeneralStore.selectedStudyVersion &&
+      item.is_design_population_updated,
+    click: openPopulation,
+  },
   {
     label: t('_global.edit'),
     icon: 'mdi-pencil-outline',
     iconColor: 'primary',
-    condition: () => !studiesGeneralStore.selectedStudyVersion,
+    disabled: (item) =>
+      !!studiesGeneralStore.selectedStudyVersion ||
+      item.is_design_population_updated,
     click: editCohort,
     accessRole: roles.STUDY_WRITE,
   },
@@ -298,7 +375,7 @@ async function fetchCohortsHistory() {
   const resp = await armsApi.getStudyCohortsVersions(
     studiesGeneralStore.selectedStudy.uid
   )
-  return resp.data
+  return withPopulationName(resp.data)
 }
 
 function fetchStudyArmsAndBranches() {
@@ -368,7 +445,7 @@ async function openCohortHistory(cohort) {
     studiesGeneralStore.selectedStudy.uid,
     cohort.cohort_uid
   )
-  cohortHistoryItems.value = resp.data
+  cohortHistoryItems.value = withPopulationName(resp.data)
   showCohortHistory.value = true
 }
 

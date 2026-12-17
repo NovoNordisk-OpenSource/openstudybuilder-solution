@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../helpers/test.js'
 import { setupConsoleSpy } from '../helpers/consoleSpy.js'
 import { seedDemoAuth } from '../helpers/seedAuth.js'
 
@@ -60,10 +60,10 @@ test('smoke: NSV form shows CT Term info and disables codelist search until CT T
   await searchButton.click()
   const picker = page
     .locator('[role="dialog"]:visible')
-    .filter({ has: page.locator('[data-cy="nsv-codelist-search-field"]') })
+    .filter({ has: page.locator('[data-cy="codelist-picker"]') })
     .first()
   await expect(picker).toBeVisible({ timeout: 10_000 })
-  const firstRow = picker.locator('[data-cy^="nsv-codelist-row-"]').first()
+  const firstRow = picker.locator('[data-cy^="codelist-picker-row-"]').first()
   await expect(firstRow).toBeVisible({ timeout: 10_000 })
   await firstRow.click()
   await picker.getByRole('button', { name: /save/i }).click()

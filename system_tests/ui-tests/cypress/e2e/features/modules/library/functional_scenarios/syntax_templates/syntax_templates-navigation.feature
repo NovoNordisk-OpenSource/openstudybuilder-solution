@@ -1,4 +1,4 @@
-@REQ_ID:1070684 @smoke_test
+@REQ_ID:novo-osb-urs-syntax-templates @smoke_test
 
 Feature: Library - Syntax Templates - Navigation
     As a user I want to navigate to each page

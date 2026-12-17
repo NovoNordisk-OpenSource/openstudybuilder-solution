@@ -1,0 +1,63 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(uv run poe lint:*)",
+      "Bash(uv run poe mypy:*)",
+      "Bash(uv run poe sblint:*)",
+      "Bash(uv run poe lint-imports:*)",
+      "Bash(uv run poe black:*)",
+      "Bash(uv run poe isort:*)",
+      "Bash(uv run poe testunit:*)",
+      "Bash(uv run poe extensions-lint:*)",
+      "Bash(uv run poe consumer-api-lint:*)",
+      "Bash(npm run lint:*)",
+      "Bash(npm run format:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)"
+    ],
+    "deny": [
+      "Read(**/.env)",
+      "Edit(**/.env)",
+      "Read(**/.env.local)",
+      "Edit(**/.env.local)",
+      "Read(**/.env.production)",
+      "Edit(**/.env.production)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/_tools/hooks/block_generated_files.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/_tools/hooks/guard_bash.py\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/_tools/hooks/format_files.py\"",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

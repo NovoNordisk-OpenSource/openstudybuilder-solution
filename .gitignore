@@ -11,3 +11,6 @@
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Root task-runner virtualenv
+/.venv/

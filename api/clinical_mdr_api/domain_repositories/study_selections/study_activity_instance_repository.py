@@ -117,7 +117,9 @@ class StudySelectionActivityInstanceRepository(
         for activity_item in activity_instance.get("activity_items"):
             if activity_item.get("activity_item_class_name") == "specimen":
                 activity_instance_specimen = ",".join(activity_item.get("ct_terms"))
-            if activity_item.get("activity_item_class_name") == "test_name_code":
+            # The test_name and test_code items reference the same term,
+            # so the test_name item alone gives the term name for both.
+            if activity_item.get("activity_item_class_name") == "test_name":
                 activity_instance_test_name_code = ",".join(
                     activity_item.get("ct_terms")
                 )
@@ -306,7 +308,7 @@ class StudySelectionActivityInstanceRepository(
                         activity_items: [(aiv)-[:CONTAINS_ACTIVITY_ITEM]->(activity_item:ActivityItem)
                             <-[:HAS_ACTIVITY_ITEM]-(activity_item_class_root:ActivityItemClassRoot)-[:LATEST]->
                             (activity_item_class_value:ActivityItemClassValue)
-                            WHERE activity_item_class_value.name IN ['specimen', 'test_name_code', 'standard_unit']
+                            WHERE activity_item_class_value.name IN ['specimen', 'test_name', 'standard_unit']
                                 | {
                                     activity_item_class_name: activity_item_class_value.name,
                                     ct_terms: [(activity_item)-[:HAS_CT_TERM]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(:CTTermRoot)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)
@@ -348,7 +350,7 @@ class StudySelectionActivityInstanceRepository(
                         uid:ar.uid, name: av.name, library_name: library.name, is_data_collected: av.is_data_collected,
                         is_instance_removal_needed:
                         CASE WHEN
-                            size(apoc.coll.toSet([(study_activity)-[:STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_INSTANCE]->(sai:StudyActivityInstance)
+                            size(coll.distinct([(study_activity)-[:STUDY_ACTIVITY_HAS_STUDY_ACTIVITY_INSTANCE]->(sai:StudyActivityInstance)
                                 <-[:HAS_STUDY_ACTIVITY_INSTANCE]-(sv) | sai.uid])) > 1
                             AND av.is_multiple_selection_allowed = false
                             THEN TRUE
@@ -635,7 +637,7 @@ class StudySelectionActivityInstanceRepository(
                                 activity_items: [(aiv)-[:CONTAINS_ACTIVITY_ITEM]->(activity_item:ActivityItem)
                                     <-[:HAS_ACTIVITY_ITEM]-(activity_item_class_root:ActivityItemClassRoot)-[:LATEST]->
                                     (activity_item_class_value:ActivityItemClassValue)
-                                    WHERE activity_item_class_value.name IN ['specimen', 'test_name_code', 'standard_unit']
+                                    WHERE activity_item_class_value.name IN ['specimen', 'test_name', 'standard_unit']
                                         | {
                                             activity_item_class_name: activity_item_class_value.name,
                                             ct_terms: [(activity_item)-[:HAS_CT_TERM]->(:CTTermContext)-[:HAS_SELECTED_TERM]->(:CTTermRoot)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)
@@ -949,6 +951,53 @@ class StudySelectionActivityInstanceRepository(
 
     def close(self) -> None:
         pass
+
+    @staticmethod
+    def find_data_response_values_by_activity_instance(
+        activity_instance_uid: str | None,
+    ) -> list[dict[str, Any]]:
+        if not activity_instance_uid:
+            return []
+        rows, _ = db.cypher_query(
+            """
+            CALL () {
+            // Items selecting terms offer the selected terms
+            MATCH (:ActivityInstanceRoot {uid: $uid})-[:LATEST_FINAL]->(aiv:ActivityInstanceValue)-[:CONTAINS_ACTIVITY_ITEM]->(item:ActivityItem)
+            MATCH (aic:ActivityItemClassRoot)-[:HAS_ACTIVITY_ITEM]->(item)
+            MATCH (aic)-[:HAS_VALID_CODELIST_FOR_ITEMS]->(codelist:CTCodelistRoot)
+            MATCH (item)-[:HAS_CT_TERM]->(ctx:CTTermContext)-[:HAS_SELECTED_CODELIST]->(codelist)
+            WHERE EXISTS {
+                MATCH (codelist)-[:HAS_NAME_ROOT]->(:CTCodelistNameRoot)
+                    -[:LATEST]->(:CTCodelistNameValue {codelist_type: "Response"})
+            }
+            MATCH (ctx)-[:HAS_SELECTED_TERM]->(term:CTTermRoot)
+            RETURN DISTINCT term.uid AS term_uid, codelist.uid AS codelist_uid
+            UNION
+            // Items selecting only a codelist offer all the terms of the codelist
+            MATCH (:ActivityInstanceRoot {uid: $uid})-[:LATEST_FINAL]->(aiv:ActivityInstanceValue)-[:CONTAINS_ACTIVITY_ITEM]->(item:ActivityItem)
+            WHERE NOT EXISTS { (item)-[:HAS_CT_TERM]->(:CTTermContext) }
+            MATCH (aic:ActivityItemClassRoot)-[:HAS_ACTIVITY_ITEM]->(item)
+            MATCH (item)-[:HAS_CODELIST]->(codelist:CTCodelistRoot)
+            MATCH (aic)-[:HAS_VALID_CODELIST_FOR_ITEMS]->(codelist)
+            WHERE EXISTS {
+                MATCH (codelist)-[:HAS_NAME_ROOT]->(:CTCodelistNameRoot)
+                    -[:LATEST]->(:CTCodelistNameValue {codelist_type: "Response"})
+            }
+            MATCH (codelist)-[has_term:HAS_TERM]->(:CTCodelistTerm)-[:HAS_TERM_ROOT]->(term:CTTermRoot)
+            WHERE has_term.end_date IS NULL
+            RETURN DISTINCT term.uid AS term_uid, codelist.uid AS codelist_uid
+            }
+            MATCH (term:CTTermRoot {uid: term_uid})
+            OPTIONAL MATCH (term)-[:HAS_NAME_ROOT]->(:CTTermNameRoot)
+                -[:LATEST]->(name_value:CTTermNameValue)
+            RETURN DISTINCT term_uid, name_value.name AS name, codelist_uid
+            ORDER BY name
+            """,
+            {"uid": activity_instance_uid},
+        )
+        return [
+            {"term_uid": row[0], "name": row[1], "codelist_uid": row[2]} for row in rows
+        ]
 
     def get_all_study_activity_instances_for_study_activity(
         self, study_uid: str, study_activity_uid

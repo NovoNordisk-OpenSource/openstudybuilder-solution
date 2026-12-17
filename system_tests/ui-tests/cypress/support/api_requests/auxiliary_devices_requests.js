@@ -1,18 +1,14 @@
 const auxiliaryDevicesUrl = studyUid => `/studies/${studyUid}/study-auxiliary-devices`
-const deviceTermsUrl = '/ct/codelists/terms?page_size=0&sort_by=%7B%22sponsor_preferred_name%22%3Atrue%7D&codelist_submission_value=AUXDEV'
+const deviceTermsUrl = '/ct/codelists/terms?page_size=0&sort_by={"sponsor_preferred_name":true}&codelist_submission_value=DEVICE_DEF'
+const deviceAttributesUrl = (termUid) => `/ct/terms/${termUid}/attributes?status=Final`
 
-Cypress.Commands.add('getAuxiliaryDeviceTerms', () => {
-    cy.sendGetRequest(deviceTermsUrl)
-})
+Cypress.Commands.add('getAuxiliaryDeviceTerms', () => cy.sendGetRequest(deviceTermsUrl))
 
-Cypress.Commands.add('getAuxiliaryDeviceAttributes', termUid => {
-    cy.sendGetRequest(`/ct/terms/${encodeURIComponent(termUid)}/attributes?status=Final`)
-})
+Cypress.Commands.add('getAuxiliaryDeviceAttributes', termUid => cy.sendGetRequest(deviceAttributesUrl(termUid)))
 
 Cypress.Commands.add('clearStudyAuxiliaryDevices', studyUid => {
     cy.sendGetRequest(`${auxiliaryDevicesUrl(studyUid)}?page_size=0`).then(response => {
-        response.body.items.forEach(device => cy.sendDeleteRequest(`${auxiliaryDevicesUrl(studyUid)}/${encodeURIComponent(device.uid)}`))
-
+        response.body.items.forEach(device => cy.sendDeleteRequest(`${auxiliaryDevicesUrl(studyUid)}/${device.uid}`))
     })
 })
 

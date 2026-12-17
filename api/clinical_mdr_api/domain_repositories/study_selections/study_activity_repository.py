@@ -122,7 +122,7 @@ class StudySelectionActivityRepository(
                 OPTIONAL MATCH (sv)-[:HAS_STUDY_STANDARD_VERSION]->(study_standard_version:StudyStandardVersion)<-[:AFTER]-(:StudyAction)<-[:AUDIT_TRAIL]-(sr)
                 OPTIONAL MATCH (study_standard_version)-[:HAS_CT_PACKAGE]->(ct_package:CTPackage)
                 WHERE ct_package.uid CONTAINS "SDTM CT"
-                RETURN datetime(toString(date(ct_package.effective_date)) + 'T23:59:59.999999000Z') AS terms_at_specific_datetime
+                RETURN datetime(s"{date(ct_package.effective_date)}T23:59:59.999999000Z") AS terms_at_specific_datetime
             }
             
             MATCH (sv)-[:HAS_STUDY_ACTIVITY]->(sa:StudyActivity)-[:HAS_SELECTED_ACTIVITY]->(av:ActivityValue)<-[ver:HAS_VERSION]-(ar:ActivityRoot)<-[:CONTAINS_CONCEPT]-(lib:Library)

@@ -5,51 +5,94 @@
     :steps="steps"
     :help-items="helpItems"
     :form-observer-getter="getObserver"
+    :single-step-stepper="steps.length === 1"
     help-text=""
     :reset-loading="resetLoading"
     custom-actions
     @close="close"
   >
-    <template #[`step.creationMode`]>
-      <div class="label mb-4">{{ $t('CohortsStepper.select_class') }}</div>
-      <v-radio-group v-model="creationMode">
-        <v-radio
-          :label="$t('CohortsStepper.full_stepper')"
-          :value="cohortConstants.FULL"
-          data-cy="full-design-study"
-        />
-        <v-radio
-          :label="$t('CohortsStepper.arms_only_stepper')"
-          :value="cohortConstants.MANUAL"
-          data-cy="manual-study"
-        />
-        <div class="label my-4">{{ $t('_global.or') }}</div>
-        <v-radio
-          :label="$t('CohortsStepper.select_from_studies')"
-          :value="cohortConstants.SELECT"
-          data-cy="select-from-studies"
-        />
-      </v-radio-group>
-      <v-form ref="selectStudyForm">
-        <v-row v-if="creationMode === cohortConstants.SELECT">
-          <v-col cols="6">
-            <StudySelectorField
-              v-model="selectedSourceStudy"
-              :data="studies"
-              :loading="studiesLoading"
-            />
-          </v-col>
-        </v-row>
-      </v-form>
-    </template>
     <template #[`step.arms`]>
+      <div class="label mb-4">
+        {{ $t('CohortsStepper.set_arms_for_study') }}
+      </div>
+      <!-- Kept outside armsForm: these fields only feed the rows below and
+           must not take part in the step validation -->
+      <div class="text-body-large font-weight-bold text-nnTrueBlue mb-2">
+        {{ $t('CohortsStepper.select_from_studies') }}
+      </div>
+      <v-row style="max-width: 80%" class="mb-2">
+        <v-col cols="4">
+          <StudySelectorField
+            v-model="selectedSourceStudy"
+            data-cy="source-study"
+            :data="studies"
+            :loading="studiesLoading"
+            bg-color="white"
+            color="nnBaseBlue"
+            base-color="nnBaseBlue"
+            hide-details
+          />
+        </v-col>
+        <v-col cols="6">
+          <v-autocomplete
+            v-model="pickedSourceArms"
+            data-cy="source-arms"
+            :label="$t('CohortsStepper.source_arms')"
+            :items="sourceStudyArms"
+            item-title="name"
+            item-value="arm_uid"
+            :item-props="getSourceArmProps"
+            :loading="sourceArmsLoading"
+            :disabled="!selectedSourceStudy || sourceArmsLoading"
+            :no-data-text="
+              sourceStudyArms.length
+                ? undefined
+                : $t('CohortsStepper.no_arms_in_study')
+            "
+            bg-color="white"
+            color="nnBaseBlue"
+            base-color="nnBaseBlue"
+            return-object
+            multiple
+            chips
+            closable-chips
+            clearable
+            hide-details
+          />
+        </v-col>
+        <v-col cols="2" class="d-flex align-center">
+          <v-btn
+            class="secondary-btn text-none"
+            data-cy="add-source-arms"
+            variant="outlined"
+            prepend-icon="mdi-plus"
+            rounded="xl"
+            :disabled="!pickedSourceArms.length || armsLoading"
+            @click="addSourceArms"
+          >
+            {{ $t('_global.add') }}
+          </v-btn>
+        </v-col>
+      </v-row>
+      <v-divider class="my-4" />
       <v-form ref="armsForm">
-        <div class="label mb-4">
-          {{ $t('CohortsStepper.set_arms_for_study') }}
+        <div class="text-body-large font-weight-bold text-nnTrueBlue mb-2">
+          {{ $t('_global.create_new') }}
         </div>
+        <v-btn
+          class="secondary-btn text-none mb-4"
+          data-cy="arm-push"
+          variant="outlined"
+          prepend-icon="mdi-plus"
+          width="120px"
+          rounded="xl"
+          @click="arms.unshift({})"
+        >
+          {{ $t('CohortsStepper.add_arm') }}
+        </v-btn>
         <v-sheet
           v-for="(arm, index) in arms"
-          :key="index"
+          :key="getArmKey(arm)"
           color="nnLightBlue100"
           rounded="xl"
           style="max-width: 80%"
@@ -110,7 +153,7 @@
               </v-btn>
             </v-col>
           </v-row>
-          <v-row v-if="isArmsOnly" class="justify-center">
+          <v-row v-if="isArmsOnly">
             <v-col cols="4">
               <v-text-field
                 v-model="arm.label"
@@ -134,7 +177,7 @@
                   :label="$t('CohortsStepper.no_participants')"
                   type="number"
                   :rules="[formRules.min_value(arm.number_of_subjects, 0)]"
-                  class="mr-1"
+                  class="flex-1-1-0 mr-1"
                   bg-color="white"
                   color="nnBaseBlue"
                   base-color="nnBaseBlue"
@@ -144,7 +187,7 @@
                   v-model="arm.randomization_group"
                   data-cy="randomization-group"
                   :label="$t('CohortsStepper.rand_group_optional')"
-                  class="mr-1"
+                  class="flex-1-1-0 mr-1"
                   bg-color="white"
                   color="nnBaseBlue"
                   base-color="nnBaseBlue"
@@ -156,7 +199,7 @@
                   data-cy="arm-code"
                   :label="$t('CohortsStepper.arm_code_optional')"
                   :rules="[formRules.max(arm.code, 20)]"
-                  class="ml-1"
+                  class="flex-1-1-0 ml-1"
                   bg-color="white"
                   color="nnBaseBlue"
                   base-color="nnBaseBlue"
@@ -176,7 +219,7 @@
               />
             </v-col>
             <!-- Hidden for now, will be used later
-            <v-col v-if="creationMode !== cohortConstants.MANUAL" cols="3">
+            <v-col v-if="!isArmsOnly" cols="3">
               <v-switch
                 v-model="arm.merge_branch_for_this_arm_for_sdtm_adam"
                 inset
@@ -217,75 +260,7 @@
             </v-col>
           </v-row>
         </v-sheet>
-        <v-btn
-          class="secondary-btn text-none"
-          data-cy="arm-push"
-          variant="outlined"
-          prepend-icon="mdi-plus"
-          width="120px"
-          rounded="xl"
-          @click="arms.push({})"
-        >
-          {{ $t('CohortsStepper.add_arm') }}
-        </v-btn>
       </v-form>
-    </template>
-    <template #[`step.selectArms`]>
-      <div class="label mb-4">
-        {{ $t('CohortsStepper.selected_arms') }}
-      </div>
-      <v-data-table
-        data-cy="selected-arms-table"
-        :headers="selectedArmHeaders"
-        :items="selectedArms"
-      >
-        <template #[`item.actions`]="{ item }">
-          <v-btn
-            icon="mdi-delete-outline"
-            color="red"
-            variant="text"
-            data-cy="remove-selected-arm"
-            @click="unselectArm(item)"
-          />
-        </template>
-      </v-data-table>
-    </template>
-    <template #[`step.selectArms.after`]>
-      <p class="text-grey text-body-large font-weight-bold mb-0 ml-3">
-        {{ $t('CohortsStepper.copy_instructions') }}
-      </p>
-      <v-col cols="12" class="pt-0 mt-0">
-        <v-data-table
-          data-cy="source-arms-table"
-          :headers="sourceArmHeaders"
-          :items="sourceStudyArms"
-          :loading="sourceArmsLoading"
-        >
-          <template #[`header.actions`]>
-            <v-checkbox
-              v-model="selectAllSourceArms"
-              :title="$t('_global.select_all')"
-              :disabled="!sourceStudyArms.length"
-              density="compact"
-              hide-details
-              data-cy="select-all-source-arms"
-              @update:model-value="toggleSelectAllSourceArms"
-            />
-          </template>
-          <template #[`item.actions`]="{ item }">
-            <v-btn
-              :data-cy="$t('StudySelectionTable.copy_item')"
-              icon="mdi-content-copy"
-              size="small"
-              variant="text"
-              :color="isArmDisabled(item) ? '' : 'primary'"
-              :disabled="isArmDisabled(item)"
-              :title="$t('StudySelectionTable.copy_item')"
-              @click="selectArm(item)"
-            />
-          </template>
-        </v-data-table>
-      </v-col>
     </template>
     <template #[`step.cohorts`]>
       <v-form ref="cohortsForm">
@@ -311,6 +286,20 @@
               v-model="sourceVariable.source_variable_description"
               data-cy="source-variable-description"
               :label="$t('CohortsStepper.source_var_desc')"
+              bg-color="white"
+              color="nnBaseBlue"
+              base-color="nnBaseBlue"
+              clearable
+            />
+          </v-col>
+          <v-col cols="3">
+            <v-autocomplete
+              v-model="cohortPopulationUid"
+              data-cy="cohort-design-population"
+              :label="$t('CohortsStepper.design_population_all_cohorts')"
+              :items="designPopulations"
+              item-title="title"
+              item-value="uid"
               bg-color="white"
               color="nnBaseBlue"
               base-color="nnBaseBlue"
@@ -399,7 +388,7 @@
           prepend-icon="mdi-plus"
           data-cy="cohort-push"
           rounded="xl"
-          @click="cohorts.push({})"
+          @click="addCohort"
         >
           {{ $t('CohortsStepper.add_cohort') }}
         </v-btn>
@@ -557,8 +546,11 @@
                 style="justify-content: center"
               >
                 <div class="text-nnTrueBlue">
-                  <p class="text-body-medium ml-3 mt-n4">
+                  <p class="tile-name text-body-medium ml-3">
                     {{ cohort.study_branch_arms[0].name }}
+                    <v-tooltip activator="parent" location="top">
+                      {{ cohort.study_branch_arms[0].name }}
+                    </v-tooltip>
                   </p>
                   <div style="display: flex; justify-content: center">
                     <v-number-input
@@ -569,6 +561,7 @@
                       control-variant="split"
                       :min="0"
                       inset
+                      hide-details
                       style="max-width: 160px"
                       @update:model-value="
                         (value) => updateParticipants(value, index, armIndex)
@@ -615,7 +608,6 @@
         {{ $t('_global.cancel') }}
       </v-btn>
       <v-btn
-        v-if="stepper.currentStep !== 1"
         class="secondary-btn"
         variant="outlined"
         width="120px"
@@ -628,7 +620,7 @@
       </v-btn>
       <v-spacer />
       <v-btn
-        v-if="stepper.currentStep > 1"
+        v-if="stepper && stepper.currentStep > 1"
         class="secondary-btn"
         variant="outlined"
         width="120px"
@@ -676,6 +668,7 @@ import BranchEditForm from './BranchEditForm.vue'
 import _isEmpty from 'lodash/isEmpty'
 import { useI18n } from 'vue-i18n'
 import cohortConstants from '@/constants/cohorts'
+import branchingTypes from '@/constants/studyBranchingTypes'
 
 const { t } = useI18n()
 const formRules = inject('formRules')
@@ -711,61 +704,71 @@ const props = defineProps({
     type: String,
     default: null,
   },
+  // 1-based; the arms step is always step 1
   initialStep: {
     type: Number,
-    default: 0,
+    default: 1,
   },
 })
 
 const fullStepperSteps = [
-  { name: 'creationMode', title: t('CohortsStepper.select_class') },
   { name: 'arms', title: t('CohortsStepper.set_arms') },
   { name: 'cohorts', title: t('CohortsStepper.set_cohorts') },
   { name: 'linking', title: t('CohortsStepper.linking') },
 ]
 
 const manuallyDefinedSteps = [
-  { name: 'creationMode', title: t('CohortsStepper.select_class') },
   { name: 'arms', title: t('CohortsStepper.set_arms') },
 ]
 
-const selectFromStudiesSteps = [
-  { name: 'creationMode', title: t('CohortsStepper.select_class') },
-  { name: 'selectArms', title: t('CohortsStepper.set_arms') },
-]
-
-const selectedArmHeaders = [
-  { title: '', key: 'actions', width: '1%' },
-  { title: t('Study.study_id'), key: 'study_id' },
-  { title: t('CohortsStepper.arm_name'), key: 'name' },
-  {
-    title: t('CohortsStepper.study_arm_type'),
-    key: 'arm_type_name',
-  },
-  { title: t('CohortsStepper.arm_short_name'), key: 'short_name' },
-]
-const sourceArmHeaders = selectedArmHeaders
-const steps = ref([])
-const creationMode = ref(cohortConstants.FULL)
 const resetLoading = ref(0)
-const selectStudyForm = ref()
 const selectedSourceStudy = ref(null)
 const studies = ref([])
 const studiesLoading = ref(false)
 const sourceStudyArms = ref([])
 const sourceArmsLoading = ref(false)
-const selectedArms = ref([])
-const selectAllSourceArms = ref(false)
+const pickedSourceArms = ref([])
 const armsForm = ref()
 const cohortsForm = ref()
 const linkingForm = ref()
 const arms = ref([{}])
+// getArms() replaces the rows, so adding arms from another study waits for it
+const armsLoading = ref(false)
 const armTypes = ref([])
-const cohorts = ref([{}])
+const designPopulations = ref([])
+// The API returns the linked population as an object; edits post its uid
+function withPopulationUid(cohort) {
+  return {
+    ...cohort,
+    design_population_uid: cohort.design_population?.uid ?? null,
+  }
+}
+const newCohort = () => ({ cohort_type: branchingTypes.STUDY_BRANCHING })
+const cohorts = ref([newCohort()])
+// One Design population applies to all Study Branching cohorts
+const cohortPopulationUid = computed({
+  get: () =>
+    cohorts.value.find(
+      (cohort) => cohort.cohort_type === branchingTypes.STUDY_BRANCHING
+    )?.design_population_uid ?? null,
+  set: (uid) => {
+    cohorts.value.forEach((cohort) => {
+      if (cohort.cohort_type === branchingTypes.STUDY_BRANCHING) {
+        cohort.design_population_uid = uid ?? null
+        cohort.data_response_value_uid = null
+      }
+    })
+  },
+})
+function addCohort() {
+  cohorts.value.push({
+    ...newCohort(),
+    design_population_uid: cohortPopulationUid.value,
+  })
+}
 const branches = ref([])
 const totalParticipants = ref(0)
 const loading = ref(false)
-const editableDesignClass = ref(true)
 const showBranchEditForm = ref(false)
 const editBranch = ref(null)
 const sourceVariable = ref({})
@@ -776,7 +779,6 @@ const sourceVariables = [
 ]
 const currentDesignClass = ref('')
 const helpItems = ref([
-  'CohortsStepper.select_class',
   'CohortsStepper.set_arms_for_study',
   'CohortsStepper.study_arm_type',
   'CohortsStepper.arm_name',
@@ -793,11 +795,20 @@ const helpItems = ref([
 ])
 
 onMounted(async () => {
-  currentDesignClass.value = JSON.parse(JSON.stringify(props.designClass))
-  cohortsApi
-    .checkDesignClassEditable(studiesGeneralStore.selectedStudy.uid)
+  study
+    .getStudyDesignPopulations(studiesGeneralStore.selectedStudy.uid, {
+      page_size: 0,
+    })
     .then((resp) => {
-      editableDesignClass.value = resp.data
+      designPopulations.value = resp.data.items
+        .filter(
+          (population) =>
+            population.population_type === branchingTypes.STUDY_BRANCHING
+        )
+        .map((population) => ({
+          uid: population.uid,
+          title: population.name || population.group_id || population.uid,
+        }))
     })
   codelists.getTermsByCodelist('armTypes').then((resp) => {
     armTypes.value = resp.data.items
@@ -813,10 +824,14 @@ onMounted(async () => {
     .finally(() => {
       studiesLoading.value = false
     })
-  stepper.value.currentStep = props.initialStep
-  if (stepper.value.currentStep === 2) {
+  // Clamped because an arms-only study has a single step
+  stepper.value.currentStep = Math.min(
+    Math.max(props.initialStep, 1),
+    steps.value.length
+  )
+  if (currentStepName.value === 'arms') {
     getArms()
-  } else if (stepper.value.currentStep === 3) {
+  } else if (currentStepName.value === 'cohorts') {
     await getArms()
     await getCohorts()
     cohortsApi
@@ -826,7 +841,7 @@ onMounted(async () => {
           sourceVariable.value = resp.data
         }
       })
-  } else if (stepper.value.currentStep === 4) {
+  } else if (currentStepName.value === 'linking') {
     await getArms()
     await getCohorts()
     cohortsApi
@@ -848,27 +863,20 @@ onMounted(async () => {
   }
 })
 
-watch(creationMode, (value) => {
-  if (value === cohortConstants.SELECT) {
-    steps.value = selectFromStudiesSteps
-  } else if (value === cohortConstants.MANUAL) {
-    steps.value = manuallyDefinedSteps
-  } else {
-    steps.value = fullStepperSteps
-  }
-})
-
+// The design class is not chosen here but in the study structure overview.
+// Kept in local state because the prop is only refreshed by the parent once
+// the stepper closes, while ensureDesignClass() may set it in the meantime.
 watch(
   () => props.designClass,
   (value) => {
-    if (value === cohortConstants.MANUAL) {
-      creationMode.value = cohortConstants.MANUAL
-    } else {
-      creationMode.value = cohortConstants.FULL
-    }
+    currentDesignClass.value = value
   },
   { immediate: true }
 )
+
+watch(selectedSourceStudy, () => {
+  loadSourceStudyArms()
+})
 
 const title = computed(() => {
   return arms.value.length > 0 || cohorts.value.length > 0
@@ -876,28 +884,29 @@ const title = computed(() => {
     : t('CohortsStepper.create_stucture')
 })
 
-// "Select from studies" produces an arms-only study, so it shares the MANUAL
-// layout and is persisted with the MANUAL design class.
+// A study without a design class yet gets the full stepper (see
+// ensureDesignClass)
 const isArmsOnly = computed(
-  () =>
-    creationMode.value === cohortConstants.MANUAL ||
-    creationMode.value === cohortConstants.SELECT
+  () => currentDesignClass.value === cohortConstants.MANUAL
 )
-const effectiveDesignClass = computed(() =>
-  creationMode.value === cohortConstants.SELECT
-    ? cohortConstants.MANUAL
-    : creationMode.value
+
+const steps = computed(() =>
+  isArmsOnly.value ? manuallyDefinedSteps : fullStepperSteps
+)
+
+// Step behaviour is keyed on the step name rather than its position, since
+// the number of steps depends on the design class
+const currentStepName = computed(
+  () => steps.value[(stepper.value?.currentStep ?? 1) - 1]?.name
+)
+const isLastStep = computed(
+  () => stepper.value?.currentStep === steps.value.length
 )
 
 const continueLabel = computed(() => {
-  if (stepper.value.currentStep === 1) {
-    return t('_global.continue')
-  } else if (
-    creationMode.value === cohortConstants.FULL &&
-    stepper.value.currentStep === 4
-  ) {
+  if (currentStepName.value === 'linking') {
     return t('CohortsStepper.create_stucture')
-  } else if (isArmsOnly.value && stepper.value.currentStep === 2) {
+  } else if (isArmsOnly.value && currentStepName.value === 'arms') {
     return t('CohortsStepper.create_arms')
   }
   return t('_global.save_continue')
@@ -905,22 +914,13 @@ const continueLabel = computed(() => {
 
 const checkContinueDisabled = computed(() => {
   if (
-    stepper.value.currentStep === 3 &&
+    currentStepName.value === 'cohorts' &&
     (arms.value.length === 0 || cohorts.value.length === 0)
-  ) {
-    return true
-  }
-  if (
-    creationMode.value === cohortConstants.SELECT &&
-    stepper.value.currentStep === 2 &&
-    selectedArms.value.length === 0
   ) {
     return true
   }
   return false
 })
-
-steps.value = fullStepperSteps
 
 function updateParticipants(value, cohortIndex, armIndex) {
   try {
@@ -960,28 +960,9 @@ async function saveAndContinue() {
     return
   }
   loading.value = true
-  if (stepper.value.currentStep === 0) {
-    stepper.value.currentStep = 1
-  }
-  if (stepper.value.currentStep === 1) {
-    saveDesignClass()
-    // Always refresh the current study's arms so isArmInCurrentStudy() can
-    // correctly dedup against them, even when the arm list started out as
-    // the empty placeholder (e.g. reopening this step with arms already
-    // present). Awaited so both lists are settled before the caller's
-    // promise resolves, rather than racing the step-2 render.
-    if (creationMode.value === cohortConstants.SELECT) {
-      await Promise.all([getArms(), loadSourceStudyArms()])
-    } else {
-      await getArms()
-    }
-  } else if (
-    stepper.value.currentStep === 2 &&
-    creationMode.value === cohortConstants.SELECT
-  ) {
-    createSelectedArms()
-  } else if (stepper.value.currentStep === 2) {
-    saveArms(steps.value.length === 2)
+  if (currentStepName.value === 'arms') {
+    // Arms-only studies have no further step, so saving closes the stepper
+    saveArms(isLastStep.value)
     getCohorts()
     cohortsApi
       .getSourceVariable(studiesGeneralStore.selectedStudy.uid)
@@ -990,108 +971,49 @@ async function saveAndContinue() {
           sourceVariable.value = resp.data
         }
       })
-  } else if (stepper.value.currentStep === 3) {
+  } else if (currentStepName.value === 'cohorts') {
     saveSourceVariable()
     saveCohorts()
-  } else if (stepper.value.currentStep === 4) {
+  } else if (currentStepName.value === 'linking') {
     saveBranches()
   }
 }
 
-async function saveDesignClass() {
-  // "Select from studies" is not a design class; persist it as MANUAL.
-  const designClassValue = effectiveDesignClass.value
-  if (props.designClass) {
-    if (currentDesignClass.value === designClassValue) {
-      loading.value = false
-      stepper.value.currentStep += 1
-      return
-    }
-    const options = {
-      type: 'warning',
-      width: 800,
-      cancelLabel: t('CohortsStepper.keep_class'),
-      agreeLabel: t('CohortsStepper.change_class'),
-    }
-    if (
-      currentDesignClass.value === cohortConstants.MANUAL &&
-      designClassValue !== cohortConstants.MANUAL
-    ) {
-      if (
-        editableDesignClass.value ||
-        (await confirm.value.open(
-          t('CohortsStepper.change_class_warning_1'),
-          options
-        ))
-      ) {
-        cohortsApi
-          .changeStudyDesignClass(studiesGeneralStore.selectedStudy.uid, {
-            value: designClassValue,
-          })
-          .then(() => {
-            currentDesignClass.value = designClassValue
-            loading.value = false
-            stepper.value.currentStep += 1
-            return
-          })
-          .catch((error) => {
-            console.error(t('CohortsStepper.error_update_class'), error)
-            loading.value = false
-          })
-      }
-      loading.value = false
-      return
-    } else if (
-      currentDesignClass.value === cohortConstants.FULL &&
-      designClassValue !== cohortConstants.FULL
-    ) {
-      if (
-        editableDesignClass.value ||
-        (await confirm.value.open(
-          t('CohortsStepper.change_class_warning_2'),
-          options
-        ))
-      ) {
-        cohortsApi
-          .changeStudyDesignClass(studiesGeneralStore.selectedStudy.uid, {
-            value: designClassValue,
-          })
-          .then(() => {
-            currentDesignClass.value = designClassValue
-            loading.value = false
-            stepper.value.currentStep += 1
-            return
-          })
-          .catch((error) => {
-            console.error(t('CohortsStepper.error_update_class'), error)
-            loading.value = false
-          })
-      }
-    }
-    loading.value = false
-    return
-  } else {
-    cohortsApi
-      .setStudyDesignClass(studiesGeneralStore.selectedStudy.uid, {
-        value: designClassValue,
-      })
-      .then(() => {
-        currentDesignClass.value = designClassValue
-        loading.value = false
-        stepper.value.currentStep += 1
-        return
-      })
-      .catch((error) => {
-        console.error(t('CohortsStepper.error_update_class'), error)
-        loading.value = false
-      })
+// A study without a design class gets FULL. It is persisted only right
+// before the first arms save, so cancelling the stepper leaves nothing
+// behind. An existing class is never changed here.
+async function ensureDesignClass() {
+  if (currentDesignClass.value) {
+    return true
+  }
+  try {
+    await cohortsApi.setStudyDesignClass(
+      studiesGeneralStore.selectedStudy.uid,
+      { value: cohortConstants.FULL }
+    )
+    currentDesignClass.value = cohortConstants.FULL
+    return true
+  } catch (error) {
+    // The error toast is already shown by the API interceptor
+    console.error(t('CohortsStepper.error_update_class'), error)
+    return false
   }
 }
 
-function saveArms(close = false) {
+async function saveArms(close = false) {
+  if (!(await ensureDesignClass())) {
+    loading.value = false
+    return
+  }
   const payload = []
-  arms.value.forEach((arm) => {
-    payload.push({ method: arm.arm_uid ? 'PATCH' : 'POST', content: arm })
+  arms.value.forEach((arm, index) => {
+    if (arm.arm_uid) {
+      payload.push({ method: 'PATCH', content: arm })
+    } else {
+      // New rows sit above the existing ones, so tell the API where they go
+      // instead of letting it append them at the end
+      payload.push({ method: 'POST', content: { ...arm, order: index + 1 } })
+    }
   })
   cohortsApi
     .armsBatchActions(studiesGeneralStore.selectedStudy.uid, payload)
@@ -1148,7 +1070,9 @@ async function saveCohorts(close = false) {
         stepper.value.close()
         return
       }
-      cohorts.value = resp.data.map((cohort) => cohort.content)
+      cohorts.value = resp.data.map((cohort) =>
+        withPopulationUid(cohort.content)
+      )
       cohorts.value.forEach((cohort) => {
         if (!cohort.branch_arm_roots) {
           cohort.branch_arm_roots = []
@@ -1238,23 +1162,16 @@ async function saveAndClose() {
     return
   }
   loading.value = true
-  if (stepper.value.currentStep === 2) {
+  if (currentStepName.value === 'arms') {
     saveArms(true)
-  } else if (stepper.value.currentStep === 3) {
+  } else if (currentStepName.value === 'cohorts') {
     saveSourceVariable()
     saveCohorts(true)
-  } else if (stepper.value.currentStep === 4) {
+  } else if (currentStepName.value === 'linking') {
     saveBranches()
   }
 }
 function previousStep() {
-  if (stepper.value.currentStep === 2) {
-    cohortsApi
-      .checkDesignClassEditable(studiesGeneralStore.selectedStudy.uid)
-      .then((resp) => {
-        editableDesignClass.value = resp.data
-      })
-  }
   stepper.value.currentStep -= 1
 }
 function createBranchesMatrix(matrix) {
@@ -1285,14 +1202,12 @@ function createBranchesMatrix(matrix) {
   branches.value = matrix
 }
 function getObserver(step) {
-  if (step === 1 && creationMode.value === cohortConstants.SELECT) {
-    return selectStudyForm.value
-  }
-  if (step === 2) {
+  const stepName = steps.value[step - 1]?.name
+  if (stepName === 'arms') {
     return armsForm.value
-  } else if (step === 3) {
+  } else if (stepName === 'cohorts') {
     return cohortsForm.value
-  } else if (step === 4) {
+  } else if (stepName === 'linking') {
     return linkingForm.value
   }
 }
@@ -1301,6 +1216,7 @@ async function getArms() {
   const params = {
     study_uid: studiesGeneralStore.selectedStudy.uid,
   }
+  armsLoading.value = true
   await armsApi
     .getAllForStudy(studiesGeneralStore.selectedStudy.uid, { params })
     .then((resp) => {
@@ -1310,136 +1226,115 @@ async function getArms() {
       arms.value = resp.data.items
       arms.value.forEach((arm) => (arm.arm_type_uid = arm.arm_type.term_uid))
     })
+    .finally(() => {
+      armsLoading.value = false
+    })
 }
 
 async function loadSourceStudyArms() {
-  selectedArms.value = []
+  pickedSourceArms.value = []
   sourceStudyArms.value = []
-  selectAllSourceArms.value = false
-  if (!selectedSourceStudy.value) {
+  const sourceStudy = selectedSourceStudy.value
+  if (!sourceStudy) {
+    sourceArmsLoading.value = false
     return
   }
-  const studyId =
-    selectedSourceStudy.value.id ??
-    selectedSourceStudy.value.current_metadata?.identification_metadata
-      ?.study_id
-  const params = { study_uid: selectedSourceStudy.value.uid }
+  // page_size 0 returns every arm rather than the API's default first page
+  const params = { study_uid: sourceStudy.uid, page_size: 0 }
   sourceArmsLoading.value = true
-  await armsApi
-    .getAllForStudy(selectedSourceStudy.value.uid, { params })
-    .then((resp) => {
-      sourceStudyArms.value = resp.data.items.map((arm) => ({
-        ...arm,
-        study_id: studyId,
-        arm_type_name:
-          arm.arm_type?.term_name ?? arm.arm_type?.sponsor_preferred_name ?? '',
-      }))
-    })
-    .finally(() => {
+  try {
+    const resp = await armsApi.getAllForStudy(sourceStudy.uid, { params })
+    // Drop a late response for a study that is no longer selected
+    if (selectedSourceStudy.value?.uid === sourceStudy.uid) {
+      sourceStudyArms.value = resp.data.items
+    }
+  } catch (error) {
+    // The error toast is already shown by the API interceptor
+    console.error(error)
+  } finally {
+    if (selectedSourceStudy.value?.uid === sourceStudy.uid) {
       sourceArmsLoading.value = false
-    })
+    }
+  }
 }
 
-function isArmSelected(arm) {
-  return selectedArms.value.some((item) => item.arm_uid === arm.arm_uid)
-}
-// A source arm is treated as already present in the current study when an
-// existing arm shares its type and either its name or its short_name; such
-// arms must not be selectable to avoid creating duplicates.
+// A source arm counts as already on the list when a row, saved or not, has
+// the same arm type and the same name or short_name. Such arms cannot be
+// picked, to avoid creating duplicates. Rows are compared on arm_type_uid,
+// which is what the arm type field edits.
 function isArmInCurrentStudy(arm) {
   const armTypeUid = arm.arm_type?.term_uid
   if (!armTypeUid) {
     return false
   }
   return arms.value.some((existing) => {
-    if (existing.arm_type?.term_uid !== armTypeUid) {
+    if (existing.arm_type_uid !== armTypeUid) {
       return false
     }
     return existing.name === arm.name || existing.short_name === arm.short_name
   })
 }
-// Combined guard used by the table to disable a source arm's copy action.
-function isArmDisabled(arm) {
-  return isArmSelected(arm) || isArmInCurrentStudy(arm)
-}
-function selectArm(arm) {
-  if (!isArmDisabled(arm)) {
-    selectedArms.value.push(arm)
+
+function getSourceArmProps(arm) {
+  return {
+    subtitle: arm.arm_type?.term_name ?? arm.arm_type?.sponsor_preferred_name,
+    disabled: isArmInCurrentStudy(arm),
   }
-}
-function unselectArm(arm) {
-  selectedArms.value = selectedArms.value.filter(
-    (item) => item.arm_uid !== arm.arm_uid
-  )
-  // Removing an item means the selection is no longer "all".
-  selectAllSourceArms.value = false
-}
-// "Select all" mirrors every selectable source arm into the selection, skipping
-// arms already present in the current study. When the whole source study is
-// selected (nothing skipped), createSelectedArms() copies it in one call.
-function toggleSelectAllSourceArms(value) {
-  selectedArms.value = value
-    ? sourceStudyArms.value.filter((arm) => !isArmInCurrentStudy(arm))
-    : []
 }
 
-function createSelectedArms() {
-  if (!selectedArms.value.length) {
-    loading.value = false
-    return
+// New rows are added at the top, so an index would hand every existing row's
+// field state (validation, focus) to its neighbour; key each row by identity
+const armKeys = new WeakMap()
+let nextArmKey = 0
+function getArmKey(arm) {
+  if (!armKeys.has(arm)) {
+    armKeys.set(arm, nextArmKey++)
   }
-  // When every source arm is selected (none skipped as already present), let the
-  // backend copy the whole source study in a single call instead of replaying
-  // each arm individually.
-  if (
-    selectAllSourceArms.value &&
-    selectedArms.value.length === sourceStudyArms.value.length
-  ) {
-    cohortsApi
-      .copyArmsFromStudy(
-        studiesGeneralStore.selectedStudy.uid,
-        selectedSourceStudy.value.uid
-      )
-      .then(() => {
-        loading.value = false
-        notificationHub.add({ msg: t('CohortsStepper.arms_saved') })
-        stepper.value.close()
-      })
-      .catch((error) => {
-        console.error(t('CohortsStepper.error_update_arms'), error)
-        loading.value = false
-      })
-    return
-  }
-  // Strip identifiers so the copied arms are created (POST) in the current
-  // study rather than referencing the source study's arms.
-  const payload = selectedArms.value.map((arm) => ({
-    method: 'POST',
-    content: {
-      arm_type_uid: arm.arm_type ? arm.arm_type.term_uid : null,
-      name: arm.name,
-      short_name: arm.short_name,
-      label: arm.label,
-      code: arm.code,
-      randomization_group: arm.randomization_group,
-      number_of_subjects: arm.number_of_subjects,
-      description: arm.description,
-    },
-  }))
-  cohortsApi
-    .armsBatchActions(studiesGeneralStore.selectedStudy.uid, payload)
-    .then((resp) => {
-      loading.value = false
-      if (reportBatchErrors(resp.data)) {
-        return
+  return armKeys.get(arm)
+}
+
+// A row nobody has filled in, such as the placeholder a new study starts with
+function isBlankArm(arm) {
+  return (
+    !arm.arm_uid &&
+    Object.values(arm).every(
+      (value) => value === null || value === undefined || value === ''
+    )
+  )
+}
+
+// Adds the picked arms at the top as new, unsaved rows. They are edited like any
+// other row and created by saveArms(), which POSTs rows without an arm_uid.
+// The source study's identifiers are deliberately not copied.
+function addSourceArms() {
+  const newArms = pickedSourceArms.value
+    // Re-checked here, since a row may have been edited after the pick
+    .filter((arm) => !isArmInCurrentStudy(arm))
+    .map((arm) => {
+      const row = {
+        arm_type_uid: arm.arm_type?.term_uid ?? null,
+        name: arm.name,
+        short_name: arm.short_name,
+        label: arm.label,
+        code: arm.code,
+        randomization_group: arm.randomization_group,
+        description: arm.description,
       }
-      notificationHub.add({ msg: t('CohortsStepper.arms_saved') })
-      stepper.value.close()
+      // In the full design the participants come from the linking step
+      if (isArmsOnly.value) {
+        row.number_of_subjects = arm.number_of_subjects
+      }
+      return row
     })
-    .catch((error) => {
-      console.error(t('CohortsStepper.error_update_arms'), error)
-      loading.value = false
-    })
+  // The study stays selected so more of its arms can be added
+  pickedSourceArms.value = []
+  if (!newArms.length) {
+    return
+  }
+  if (arms.value.every(isBlankArm)) {
+    arms.value = []
+  }
+  arms.value.unshift(...newArms)
 }
 
 async function getCohorts() {
@@ -1452,7 +1347,7 @@ async function getCohorts() {
       if (resp.data.items.length === 0) {
         return
       }
-      cohorts.value = resp.data.items
+      cohorts.value = resp.data.items.map(withPopulationUid)
     })
 }
 
@@ -1544,8 +1439,20 @@ function applyBranchChanges(updatedBranch) {
   min-height: 24px;
 }
 .tile {
-  padding: 20px;
+  padding: 8px 20px;
   display: inline-flex;
+  align-items: center;
+}
+.tile-name {
+  /* Replaces the paragraph's default 1em margins, which would not fit */
+  margin-top: 0;
+  margin-bottom: 4px;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 #v-field__field > label.v-label.v-field-label {
   font-size: 10px !important;

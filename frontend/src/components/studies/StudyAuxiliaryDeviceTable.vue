@@ -13,6 +13,7 @@
       hide-default-switches
       table-height="auto"
       :hide-default-body="sortMode && auxiliaryDevices.length > 0"
+      cells-follow-columns
       :history-config="{
         dataFetcher: fetchAuxiliaryDevicesHistory,
         title: $t('StudyAuxiliaryDeviceTable.global_history_title'),
@@ -189,12 +190,8 @@ const headers = [
 ]
 const hiddenByDefault = ['order', 'start_date', 'author_username']
 const defaultHeaders = headers.filter((h) => !hiddenByDefault.includes(h.key))
-// NNTable renders visible columns in headers order, selectedColumns is in pick order
-const sortModeColumns = computed(() =>
-  headers.filter((h) =>
-    table.value?.selectedColumns.some((c) => c.key === h.key)
-  )
-)
+// The user can reorder columns, so follow NNTable's own display order
+const sortModeColumns = computed(() => table.value?.shownColumns ?? [])
 const historyItems = ref([])
 const selectedAuxiliaryDevice = ref(null)
 const showForm = ref(false)

@@ -98,10 +98,10 @@ class MetadataRepository:
     ITEM_DATATYPE_RETURN = "DataTypeCTCodelistTerm.submission_value AS Item_Datatype"
     ITEM_VERSION_RETURN = "OdmItemLatest.version AS Item_Version"
     ITEM_UNIT_RETURN = (
-        "apoc.text.join(COLLECT(DISTINCT UnitDefinitionValue.name), '|') as Item_Units"
+        "string.join(COLLECT(DISTINCT UnitDefinitionValue.name), '|') as Item_Units"
     )
     ITEM_CODELIST_RETURN = "CTCodelistAttributesValue.name AS Item_Codelist"
-    ITEM_TERM_RETURN = "apoc.text.join(COLLECT(DISTINCT CTCodelistTerm.submission_value), '|') as Item_Terms"
+    ITEM_TERM_RETURN = "string.join(COLLECT(DISTINCT CTCodelistTerm.submission_value), '|') as Item_Terms"
 
     def get_odm_study_event(self, target_uid: str):
         query = f"""

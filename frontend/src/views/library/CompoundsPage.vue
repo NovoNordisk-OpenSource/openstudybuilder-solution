@@ -7,12 +7,7 @@
         :help-text="$t('_help.InterventionsView.general')"
       />
     </div>
-    <v-tabs v-model="tab" bg-color="white">
-      <v-tab v-for="item of tabs" :key="item.tab" :value="item.tab">
-        {{ item.name }}
-      </v-tab>
-    </v-tabs>
-    <v-window v-model="tab">
+    <NavigationTabs :tabs="tabs" @tab-changed="onTabChanged">
       <v-window-item value="compounds">
         <CompoundTable :tab-clicked-at="compoundsTabClickedAt" />
       </v-window-item>
@@ -30,28 +25,23 @@
       <v-window-item value="medicinal-products">
         <ProductsTree :tab-clicked-at="medicinalProductsTabClickedAt" />
       </v-window-item>
-    </v-window>
+    </NavigationTabs>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter, useRoute } from 'vue-router'
 import ActiveSubstancesTable from '@/components/library/ActiveSubstancesTable.vue'
 import CompoundAliasTable from '@/components/library/CompoundAliasTable.vue'
 import CompoundTable from '@/components/library/CompoundTable.vue'
 import PharmaceuticalProductTable from '@/components/library/PharmaceuticalProductTable.vue'
 import ProductsTree from '@/components/library/ProductsTree.vue'
 import HelpButton from '@/components/tools/HelpButton.vue'
-import { useAppStore } from '@/stores/app'
+import NavigationTabs from '@/components/tools/NavigationTabs.vue'
 
 const { t } = useI18n()
-const router = useRouter()
-const route = useRoute()
-const appStore = useAppStore()
 
-const tab = ref(null)
 const compoundAliasesTabClickedAt = ref(0)
 const medicinalProductsTabClickedAt = ref(0)
 const compoundsTabClickedAt = ref(0)
@@ -65,7 +55,8 @@ const tabs = [
   { tab: 'pharmaceutical-products', name: t('InterventionsView.tab4_title') },
   { tab: 'medicinal-products', name: t('InterventionsView.tab5_title') },
 ]
-watch(tab, (newValue) => {
+
+function onTabChanged(newValue) {
   switch (newValue) {
     case 'compounds':
       compoundsTabClickedAt.value = Date.now()
@@ -83,21 +74,5 @@ watch(tab, (newValue) => {
       medicinalProductsTabClickedAt.value = Date.now()
       break
   }
-  const newTab = newValue || tabs[0].tab
-  router.push({
-    name: 'Interventions',
-    params: { tab: newTab },
-  })
-  const tabName = tabs.find((el) => el.tab === newTab).name
-  appStore.addBreadcrumbsLevel(
-    tabName,
-    { name: 'Interventions', params: { tab: newTab } },
-    3,
-    true
-  )
-})
-
-onMounted(() => {
-  tab.value = route.params.tab ? route.params.tab : tabs[0].tab
-})
+}
 </script>

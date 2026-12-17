@@ -82,6 +82,7 @@ def add_sponsor_term(
     submission_value: str,
     definition: str = "A sponsor term.",
     status: str = "Final",
+    author: str | None = None,
 ) -> None:
     """A term the sponsor coined, sitting inside an existing codelist.
 
@@ -101,14 +102,16 @@ def add_sponsor_term(
         MERGE (root)-[:HAS_NAME_ROOT]->(nr:CTTermNameRoot)
         MERGE (root)-[:HAS_ATTRIBUTES_ROOT]->(ar:CTTermAttributesRoot)
         CREATE (nr)-[:HAS_VERSION {
-            version: '1.0', status: $status, start_date: datetime(), end_date: NULL
+            version: '1.0', status: $status, start_date: datetime(), end_date: NULL,
+            author_id: $author
         }]->(name_value:CTTermNameValue {
             name: $name, name_sentence_case: toLower($name)
         })
         MERGE (nr)-[:LATEST]->(name_value)
         MERGE (nr)-[:LATEST_FINAL]->(name_value)
         CREATE (ar)-[:HAS_VERSION {
-            version: '1.0', status: 'Final', start_date: datetime(), end_date: NULL
+            version: '1.0', status: 'Final', start_date: datetime(), end_date: NULL,
+            author_id: $author
         }]->(attributes:CTTermAttributesValue {definition: $definition})
         MERGE (ar)-[:LATEST]->(attributes)
         WITH root
@@ -125,6 +128,7 @@ def add_sponsor_term(
         submission_value=submission_value,
         definition=definition,
         status=status,
+        author=author,
     )
 
 
@@ -149,6 +153,81 @@ def use_term_in_a_study(
         CREATE (context)-[:HAS_SELECTED_CODELIST]->(codelist)
         CREATE (consumer:StudyVisit:StudySelection)-[:HAS_VISIT_TYPE]->(context)
         {CONSUMER_VERSIONS[version]}
+        """,
+        uid=term_uid,
+        codelist_uid=codelist_uid,
+    )
+
+
+def use_term_in_a_study_selection(
+    codelist_uid: str, term_uid: str, attached: bool = True
+) -> None:
+    """A real study selection: no version of its own, hanging off a `StudyValue`.
+
+    `attached=False` is what an edit leaves behind — the superseded node, still pointing
+    at the term but no longer part of any study, which is history rather than usage.
+    """
+
+    _write(
+        f"""
+        MATCH (root:CTTermRoot {{uid: $uid}})
+        MATCH (codelist:CTCodelistRoot {{uid: $codelist_uid}})
+        CREATE (context:CTTermContext)
+        CREATE (context)-[:HAS_SELECTED_TERM]->(root)
+        CREATE (context)-[:HAS_SELECTED_CODELIST]->(codelist)
+        CREATE (selection:StudyVisit:StudySelection)-[:HAS_VISIT_TYPE]->(context)
+        {"CREATE (:StudyValue)-[:HAS_STUDY_VISIT]->(selection)" if attached else ""}
+        """,
+        uid=term_uid,
+        codelist_uid=codelist_uid,
+    )
+
+
+def use_term_in_an_activity_item(
+    codelist_uid: str, term_uid: str, version: str = "live"
+) -> None:
+    """A real activity item: owned by an `ActivityInstanceValue` that carries the version.
+
+    The item class it also hangs off is there on purpose. `HAS_ACTIVITY_ITEM` from a class
+    root is a classification with no version, and must not make a closed instance's item
+    look live.
+    """
+
+    _write(
+        f"""
+        MATCH (root:CTTermRoot {{uid: $uid}})
+        MATCH (codelist:CTCodelistRoot {{uid: $codelist_uid}})
+        CREATE (context:CTTermContext)
+        CREATE (context)-[:HAS_SELECTED_TERM]->(root)
+        CREATE (context)-[:HAS_SELECTED_CODELIST]->(codelist)
+        CREATE (item:ActivityItem)-[:HAS_CT_TERM]->(context)
+        CREATE (:ActivityItemClassRoot)-[:HAS_ACTIVITY_ITEM]->(item)
+        CREATE (consumer:ActivityInstanceValue)-[:CONTAINS_ACTIVITY_ITEM]->(item)
+        {CONSUMER_VERSIONS[version]}
+        """,
+        uid=term_uid,
+        codelist_uid=codelist_uid,
+    )
+
+
+def use_term_in_a_template_root(
+    codelist_uid: str, term_uid: str, version: str = "live"
+) -> None:
+    """A template root that carries the term itself and owns its versions."""
+
+    end_date = "datetime()" if version == "closed" else "NULL"
+    _write(
+        f"""
+        MATCH (root:CTTermRoot {{uid: $uid}})
+        MATCH (codelist:CTCodelistRoot {{uid: $codelist_uid}})
+        CREATE (context:CTTermContext)
+        CREATE (context)-[:HAS_SELECTED_TERM]->(root)
+        CREATE (context)-[:HAS_SELECTED_CODELIST]->(codelist)
+        CREATE (template:SyntaxIndexingTemplateRoot:SyntaxTemplateRoot)
+              -[:HAS_CATEGORY]->(context)
+        CREATE (template)-[:HAS_VERSION {{
+            version: '1.0', status: 'Final', start_date: datetime(), end_date: {end_date}
+        }}]->(:SyntaxTemplateValue)
         """,
         uid=term_uid,
         codelist_uid=codelist_uid,
@@ -227,4 +306,144 @@ def use_term_name_value_in_a_syntax_instance(
         {CONSUMER_VERSIONS[version]}
         """,
         uid=term_uid,
+    )
+
+
+def add_study(
+    uid: str,
+    number: str,
+    status: str = "DRAFT",
+    package: tuple[str, str, str] | None = None,
+    extends: str | None = None,
+) -> None:
+    """A study as the main API stores one: a root, a value and the version between them.
+
+    `package` is `(name, effective_date, catalogue)`: the CT package its latest value is
+    pinned to, through a `StudyStandardVersion`, with the catalogue that holds the package.
+    """
+
+    _write(
+        """
+        CREATE (root:StudyRoot {uid: $uid})
+        CREATE (value:StudyValue {study_id_prefix: 'ABC', study_number: $number})
+        CREATE (root)-[:HAS_VERSION {
+            status: $status, start_date: datetime(), end_date: NULL
+        }]->(value)
+        CREATE (root)-[:LATEST]->(value)
+        """,
+        uid=uid,
+        number=number,
+        status=status,
+    )
+    if package:
+        name, effective_date, catalogue = package
+        _write(
+            """
+            MATCH (:StudyRoot {uid: $uid})-[:LATEST]->(value:StudyValue)
+            MERGE (catalogue:CTCatalogue {name: $catalogue})
+            MERGE (pkg:CTPackage {uid: $name})
+              ON CREATE SET pkg.name = $name, pkg.effective_date = $effective_date
+            MERGE (catalogue)-[:CONTAINS_PACKAGE]->(pkg)
+            CREATE (value)-[:HAS_STUDY_STANDARD_VERSION]->(:StudySelection:StudyStandardVersion)
+                  -[:HAS_CT_PACKAGE]->(pkg)
+            FOREACH (_ IN CASE WHEN $extends IS NULL THEN [] ELSE [1] END |
+                MERGE (base:CTPackage {uid: $extends})
+                  ON CREATE SET base.name = $extends
+                MERGE (pkg)-[:EXTENDS_PACKAGE]->(base)
+            )
+            """,
+            extends=extends,
+            uid=uid,
+            name=name,
+            effective_date=effective_date,
+            catalogue=catalogue,
+        )
+
+
+def put_codelist_in_catalogue(codelist_uid: str, catalogue: str) -> None:
+    _write(
+        """
+        MATCH (codelist:CTCodelistRoot {uid: $codelist_uid})
+        MERGE (catalogue:CTCatalogue {name: $catalogue})
+        MERGE (catalogue)-[:HAS_CODELIST]->(codelist)
+        """,
+        codelist_uid=codelist_uid,
+        catalogue=catalogue,
+    )
+
+
+def add_user(user_id: str, name: str) -> None:
+    _write(
+        "CREATE (:User {user_id: $user_id, name: $name})", user_id=user_id, name=name
+    )
+
+
+def use_term_in_a_study_objective(
+    study_uid: str,
+    codelist_uid: str,
+    term_uid: str,
+    objective_name: str,
+    author: str = "alice",
+) -> str:
+    """A study objective in the study's latest value, with the audit entry that made it.
+
+    Returns the selection's uid. The term is reached through `HAS_OBJECTIVE_LEVEL`, and
+    the objective's text sits on the library objective it selects, as in the real model.
+    """
+
+    uid = f"StudyObjective_{objective_name}"
+    _write(
+        """
+        MATCH (root:CTTermRoot {uid: $term_uid})
+        MATCH (codelist:CTCodelistRoot {uid: $codelist_uid})
+        MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(value:StudyValue)
+        CREATE (context:CTTermContext)
+        CREATE (context)-[:HAS_SELECTED_TERM]->(root)
+        CREATE (context)-[:HAS_SELECTED_CODELIST]->(codelist)
+        CREATE (selection:StudyObjective:StudySelection {uid: $uid})
+              -[:HAS_OBJECTIVE_LEVEL]->(context)
+        CREATE (selection)-[:HAS_SELECTED_OBJECTIVE]->(:ObjectiveValue {name: $name})
+        CREATE (value)-[:HAS_STUDY_OBJECTIVE]->(selection)
+        CREATE (:StudyAction:Create {author_id: $author, date: datetime()})
+              -[:AFTER]->(selection)
+        """,
+        term_uid=term_uid,
+        codelist_uid=codelist_uid,
+        study_uid=study_uid,
+        uid=uid,
+        name=objective_name,
+        author=author,
+    )
+    return uid
+
+
+def use_term_in_a_selected_activity_instance(
+    study_uid: str, codelist_uid: str, term_uid: str, instance_name: str
+) -> None:
+    """A live activity instance whose item carries the term, picked by a study."""
+
+    _write(
+        """
+        MATCH (root:CTTermRoot {uid: $term_uid})
+        MATCH (codelist:CTCodelistRoot {uid: $codelist_uid})
+        MATCH (:StudyRoot {uid: $study_uid})-[:LATEST]->(value:StudyValue)
+        CREATE (context:CTTermContext)
+        CREATE (context)-[:HAS_SELECTED_TERM]->(root)
+        CREATE (context)-[:HAS_SELECTED_CODELIST]->(codelist)
+        CREATE (item:ActivityItem)-[:HAS_CT_TERM]->(context)
+        CREATE (instance:ConceptValue:ActivityInstanceValue {name: $name})
+              -[:CONTAINS_ACTIVITY_ITEM]->(item)
+        CREATE (owner:ConceptRoot {uid: 'ActivityInstance_000001'})
+              -[:HAS_VERSION {
+                  version: '2.0', status: 'Final', start_date: datetime(),
+                  end_date: NULL, author_id: 'bob'
+              }]->(instance)
+        CREATE (selection:StudyActivityInstance:StudySelection {uid: 'SAI_1'})
+              -[:HAS_SELECTED_ACTIVITY_INSTANCE]->(instance)
+        CREATE (value)-[:HAS_STUDY_ACTIVITY_INSTANCE]->(selection)
+        """,
+        term_uid=term_uid,
+        codelist_uid=codelist_uid,
+        study_uid=study_uid,
+        name=instance_name,
     )

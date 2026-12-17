@@ -8,6 +8,8 @@
       <NotificationPanel />
     </div>
 
+    <SessionTimeoutDialog />
+
     <TopBar
       :hide-app-bar-nav-icon="layoutTemplate === 'empty'"
       @back-to-root="navigateToRoot"
@@ -54,6 +56,8 @@ import { useAuthStore } from '@/stores/auth'
 import SideBar from '@/components/layout/SideBar.vue'
 import TopBar from '@/components/layout/TopBar.vue'
 import SystemAnnouncement from '@/components/tools/SystemAnnouncement.vue'
+import SessionTimeoutDialog from '@/components/tools/SessionTimeoutDialog.vue'
+import { auth } from '@/plugins/auth'
 import { eventBus } from '@/plugins/eventBus'
 import notifications from '@/api/notifications'
 import NotificationPanel from './components/ui/notification/NotificationPanel.vue'
@@ -70,6 +74,17 @@ const $config = inject('$config')
 const { ENABLE_SCREEN_RECORDER } = $config
 
 const breadcrumbs = computed(() => appStore.breadcrumbs)
+const APP_TITLE = 'OpenStudyBuilder'
+watch(
+  breadcrumbs,
+  (items) => {
+    const titles = (items || []).map((item) => item.title).filter(Boolean)
+    const pageTitle = titles[titles.length - 1]
+    document.title = pageTitle ? `${pageTitle} | ${APP_TITLE}` : APP_TITLE
+  },
+  { immediate: true, deep: true }
+)
+
 const userInfo = computed(() => authStore.userInfo)
 const displayWelcomeMsg = computed(() => authStore.displayWelcomeMsg)
 const systemAnnouncement = computed(() => appStore.systemAnnouncement)
@@ -97,9 +112,13 @@ watch(
   () => {
     authStore.initialize()
     authStore.setWelcomeMsgFlag(true)
+    auth.startIdleWatch()
   }
 )
 onMounted(async () => {
+  // First, so a failing request below cannot stop the watch from starting.
+  // Idempotent: also called on userSignedIn above.
+  auth.startIdleWatch()
   await appStore.initialize()
   authStore.initialize()
   const resp = await notifications.getActive()

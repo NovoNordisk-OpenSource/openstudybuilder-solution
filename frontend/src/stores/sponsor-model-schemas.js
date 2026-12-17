@@ -13,6 +13,13 @@ export const useSponsorModelSchemasStore = defineStore('sponsorModelSchemas', {
   }),
 
   actions: {
+    // Schema versions never change, but a new one can be published (by a sponsor
+    // model import); drop what is cached so nothing stale is served for it.
+    invalidate() {
+      this.schemas = {}
+      this.pending = {}
+    },
+
     async fetchSchema(version, libraryName = undefined) {
       const cacheKey = libraryName
         ? `${libraryName}:${version}`

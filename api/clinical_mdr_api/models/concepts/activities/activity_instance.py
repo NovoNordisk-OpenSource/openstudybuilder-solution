@@ -15,6 +15,7 @@ from clinical_mdr_api.domains.concepts.activities.activity_instance import (
 from clinical_mdr_api.domains.concepts.activities.activity_item import (
     CTCodelistItem,
     CTTermItem,
+    sdtmig_version_sort_key,
 )
 from clinical_mdr_api.domains.concepts.activities.activity_sub_group import (
     ActivitySubGroupAR,
@@ -34,8 +35,8 @@ from clinical_mdr_api.models.concepts.activities.activity_item import (
     ActivityItem,
     ActivityItemCreateInput,
     CompactActivityItemClassForActivityItem,
+    CompactActivityItemCTTerm,
     CompactCodelist,
-    CompactCTTerm,
     CompactUnitDefinition,
 )
 from clinical_mdr_api.models.concepts.concept import (
@@ -43,8 +44,19 @@ from clinical_mdr_api.models.concepts.concept import (
     ExtendedConceptPostInput,
 )
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import (
+    FilterKind,
+    SearchRole,
+    table_field,
+)
 from clinical_mdr_api.models.utils import BaseModel, PatchInputModel
 from common.utils import convert_to_datetime
+
+
+def _ct_term_sort_key(
+    term: CompactActivityItemCTTerm | CTTermItem,
+) -> tuple[tuple[int, ...], str]:
+    return sdtmig_version_sort_key(term.from_sdtmig_version), term.uid or ""
 
 
 class ActivityInstanceHierarchySimpleModel(BaseModel):
@@ -82,6 +94,30 @@ class ActivityInstanceAttributes(ActivityBase):
     is_derived: Annotated[bool, Field()] = False
     legacy_description: Annotated[
         str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    default_number_of_decimals: Annotated[
+        int | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    adam_param: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
+        None
+    )
+    adam_conv_unit_param_code: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    adam_conv_unit_param: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    conv_unit_topic_code: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    derivation_specification: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    derivation_data_model_catalogue: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    derived_from_activity_instance_uids: Annotated[
+        list[str] | None, Field(json_schema_extra={"nullable": True})
     ] = None
     activity_instance_class: Annotated[
         CompactActivityInstanceClass,
@@ -134,14 +170,16 @@ class ActivityInstanceAttributes(ActivityBase):
             unit_definitions.sort(key=lambda x: x.uid or "")
             for term in activity_item.ct_terms:
                 ct_terms.append(
-                    CompactCTTerm(
+                    CompactActivityItemCTTerm(
                         uid=term.uid,
                         name=term.name,
                         submission_value=term.submission_value,
+                        from_sdtmig_version=term.from_sdtmig_version,
+                        to_sdtmig_version=term.to_sdtmig_version,
                         codelist_uid=term.codelist_uid,
                     )
                 )
-            ct_terms.sort(key=lambda x: x.uid or "")
+            ct_terms.sort(key=_ct_term_sort_key)
 
             activity_items.append(
                 ActivityItem(
@@ -174,6 +212,14 @@ class ActivityInstanceAttributes(ActivityBase):
             is_legacy_usage=activity_ar.concept_vo.is_legacy_usage,
             is_derived=activity_ar.concept_vo.is_derived,
             legacy_description=activity_ar.concept_vo.legacy_description,
+            default_number_of_decimals=activity_ar.concept_vo.default_number_of_decimals,
+            adam_param=activity_ar.concept_vo.adam_param,
+            adam_conv_unit_param_code=activity_ar.concept_vo.adam_conv_unit_param_code,
+            adam_conv_unit_param=activity_ar.concept_vo.adam_conv_unit_param,
+            conv_unit_topic_code=activity_ar.concept_vo.conv_unit_topic_code,
+            derivation_specification=activity_ar.concept_vo.derivation_specification,
+            derivation_data_model_catalogue=activity_ar.concept_vo.derivation_data_model_catalogue,
+            derived_from_activity_instance_uids=activity_ar.concept_vo.derived_from_activity_instance_uids,
             activity_instance_class=CompactActivityInstanceClass(
                 uid=activity_ar.concept_vo.activity_instance_class_uid,
                 name=activity_ar.concept_vo.activity_instance_class_name,
@@ -207,14 +253,16 @@ class ActivityInstanceAttributes(ActivityBase):
 
             ct_terms = sorted(
                 [
-                    CompactCTTerm(
+                    CompactActivityItemCTTerm(
                         uid=term.uid,
                         name=term.name,
                         submission_value=term.submission_value,
+                        from_sdtmig_version=term.from_sdtmig_version,
+                        to_sdtmig_version=term.to_sdtmig_version,
                     )
                     for term in activity_item.ct_terms
                 ],
-                key=lambda x: x.uid or "",
+                key=_ct_term_sort_key,
             )
 
             activity_items.append(
@@ -248,6 +296,14 @@ class ActivityInstanceAttributes(ActivityBase):
             is_legacy_usage=activity_instance_ar.concept_vo.is_legacy_usage,
             is_derived=activity_instance_ar.concept_vo.is_derived,
             legacy_description=activity_instance_ar.concept_vo.legacy_description,
+            default_number_of_decimals=activity_instance_ar.concept_vo.default_number_of_decimals,
+            adam_param=activity_instance_ar.concept_vo.adam_param,
+            adam_conv_unit_param_code=activity_instance_ar.concept_vo.adam_conv_unit_param_code,
+            adam_conv_unit_param=activity_instance_ar.concept_vo.adam_conv_unit_param,
+            conv_unit_topic_code=activity_instance_ar.concept_vo.conv_unit_topic_code,
+            derivation_specification=activity_instance_ar.concept_vo.derivation_specification,
+            derivation_data_model_catalogue=activity_instance_ar.concept_vo.derivation_data_model_catalogue,
+            derived_from_activity_instance_uids=activity_instance_ar.concept_vo.derived_from_activity_instance_uids,
             activity_instance_class=CompactActivityInstanceClass(
                 uid=activity_instance_ar.concept_vo.activity_instance_class_uid,
                 name=activity_instance_ar.concept_vo.activity_instance_class_name,
@@ -426,34 +482,127 @@ def _extract_sdtm_domain(activity_items: list[ActivityItem]) -> str | None:
 # ActivityInstance is a complete view of an Activity Instance
 # that combines both the instance attributes and the groupings.
 class ActivityInstance(ActivityBase):
+    name: Annotated[
+        str | None,
+        Field(
+            description="The name or the actual value. E.g. 'Systolic Blood Pressure', 'Body Temperature', 'Metformin', ...",
+            json_schema_extra=table_field(
+                search=SearchRole.DEFAULT,
+                fulltext=True,
+                source="has_latest_value.name",
+            ),
+        ),
+    ] = None
+    name_sentence_case: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.name_sentence_case",
+                nullable=True,
+            )
+        ),
+    ] = None
+    definition: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.definition",
+                nullable=True,
+            )
+        ),
+    ] = None
+    abbreviation: Annotated[
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                search=SearchRole.OPT_IN,
+                source="has_latest_value.abbreviation",
+                nullable=True,
+            )
+        ),
+    ] = None
+    library_name: Annotated[
+        str,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET, source="has_library.name"
+            )
+        ),
+    ]
     nci_concept_id: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+        str | None,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, nullable=True)),
     ] = None
     nci_concept_name: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+        str | None,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, nullable=True)),
     ] = None
 
-    topic_code: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
-        None
-    )
-    adam_param_code: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+    topic_code: Annotated[
+        str | None,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, nullable=True)),
     ] = None
-    is_research_lab: Annotated[bool, Field()] = False
+    adam_param_code: Annotated[
+        str | None,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, nullable=True)),
+    ] = None
+    is_research_lab: Annotated[
+        bool, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ] = False
     molecular_weight: Annotated[
         float | None, Field(json_schema_extra={"nullable": True})
     ] = None
-    is_required_for_activity: Annotated[bool, Field()] = False
-    is_default_selected_for_activity: Annotated[bool, Field()] = False
-    is_data_sharing: Annotated[bool, Field()] = False
-    is_legacy_usage: Annotated[bool, Field()] = False
+    is_required_for_activity: Annotated[
+        bool, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ] = False
+    is_default_selected_for_activity: Annotated[
+        bool, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ] = False
+    is_data_sharing: Annotated[
+        bool, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ] = False
+    is_legacy_usage: Annotated[
+        bool, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ] = False
     is_derived: Annotated[bool, Field()] = False
     legacy_description: Annotated[
+        str | None,
+        Field(json_schema_extra=table_field(search=SearchRole.OPT_IN, nullable=True)),
+    ] = None
+    default_number_of_decimals: Annotated[
+        int | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    adam_param: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
+        None
+    )
+    adam_conv_unit_param_code: Annotated[
         str | None, Field(json_schema_extra={"nullable": True})
     ] = None
+    adam_conv_unit_param: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    conv_unit_topic_code: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    derivation_specification: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    derivation_data_model_catalogue: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    derived_from_activity_instance_uids: Annotated[
+        list[str] | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    # The "Activity" and "Activity instance class" grouping of an instance are picked from a
+    # short, known list: a facet filter suits them, not free-text search.
     activity_instance_class: Annotated[
         CompactActivityInstanceClass,
-        Field(description="The uid and the name of the linked activity instance class"),
+        Field(
+            description="The uid and the name of the linked activity instance class",
+            json_schema_extra=table_field(filter=FilterKind.FACET),
+        ),
     ]
     activity_items: Annotated[
         list[ActivityItem] | None,
@@ -461,18 +610,22 @@ class ActivityInstance(ActivityBase):
             description="List of activity items",
         ),
     ] = None
-    start_date: Annotated[datetime | None, Field()] = None
+    start_date: Annotated[
+        datetime | None, Field(json_schema_extra=table_field(filter=FilterKind.RANGE))
+    ] = None
     end_date: Annotated[
         datetime | None, Field(json_schema_extra={"nullable": True})
     ] = None
-    status: Annotated[str | None, Field()] = None
-    version: Annotated[str | None, Field()] = None
+    status: Annotated[
+        str | None, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ] = None
+    version: Annotated[
+        str | None, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ] = None
     change_description: Annotated[str | None, Field()] = None
     author_username: Annotated[
         str | None,
-        Field(
-            json_schema_extra={"nullable": True},
-        ),
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
     ] = None
     possible_actions: Annotated[
         list[str] | None,
@@ -489,23 +642,34 @@ class ActivityInstance(ActivityBase):
         list[ActivityInstanceHierarchySimpleModel] | None, Field()
     ] = None
     activity_name: Annotated[
-        str | None, Field(json_schema_extra={"nullable": True})
+        str | None,
+        Field(json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True)),
     ] = None
     sdtm_domain: Annotated[
         str | None,
         Field(
             description="Name of the SDTM domain linked via the 'domain' activity item",
-            json_schema_extra={"nullable": True},
+            json_schema_extra=table_field(filter=FilterKind.FACET, nullable=True),
         ),
     ] = None
     groupings_status: Annotated[
-        str | None, Field(json_schema_extra={"remove_from_wildcard": True})
+        str | None,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET, remove_from_wildcard=True
+            )
+        ),
     ] = None
     groupings_version: Annotated[
         str | None, Field(json_schema_extra={"remove_from_wildcard": True})
     ] = None
     groupings_start_date: Annotated[
-        datetime | None, Field(json_schema_extra={"remove_from_wildcard": True})
+        datetime | None,
+        Field(
+            json_schema_extra=table_field(
+                filter=FilterKind.RANGE, remove_from_wildcard=True
+            )
+        ),
     ] = None
     groupings_end_date: Annotated[
         datetime | None,
@@ -553,14 +717,16 @@ class ActivityInstance(ActivityBase):
             unit_definitions.sort(key=lambda x: x.uid or "")
             for term in activity_item.ct_terms:
                 ct_terms.append(
-                    CompactCTTerm(
+                    CompactActivityItemCTTerm(
                         uid=term.uid,
                         name=term.name,
                         submission_value=term.submission_value,
+                        from_sdtmig_version=term.from_sdtmig_version,
+                        to_sdtmig_version=term.to_sdtmig_version,
                         codelist_uid=term.codelist_uid,
                     )
                 )
-            ct_terms.sort(key=lambda x: x.uid or "")
+            ct_terms.sort(key=_ct_term_sort_key)
 
             ct_codelist = (
                 CompactCodelist(
@@ -647,6 +813,14 @@ class ActivityInstance(ActivityBase):
             is_legacy_usage=attrs.is_legacy_usage,
             is_derived=attrs.is_derived,
             legacy_description=attrs.legacy_description,
+            default_number_of_decimals=attrs.default_number_of_decimals,
+            adam_param=attrs.adam_param,
+            adam_conv_unit_param_code=attrs.adam_conv_unit_param_code,
+            adam_conv_unit_param=attrs.adam_conv_unit_param,
+            conv_unit_topic_code=attrs.conv_unit_topic_code,
+            derivation_specification=attrs.derivation_specification,
+            derivation_data_model_catalogue=attrs.derivation_data_model_catalogue,
+            derived_from_activity_instance_uids=attrs.derived_from_activity_instance_uids,
             activity_groupings=activity_groupings,
             activity_name=activity_ar.concept_vo.activity_name,
             sdtm_domain=sdtm_domain,
@@ -693,14 +867,16 @@ class ActivityInstance(ActivityBase):
 
             ct_terms = sorted(
                 [
-                    CompactCTTerm(
+                    CompactActivityItemCTTerm(
                         uid=term.uid,
                         name=term.name,
                         submission_value=term.submission_value,
+                        from_sdtmig_version=term.from_sdtmig_version,
+                        to_sdtmig_version=term.to_sdtmig_version,
                     )
                     for term in activity_item.ct_terms
                 ],
-                key=lambda x: x.uid or "",
+                key=_ct_term_sort_key,
             )
 
             activity_items.append(
@@ -756,6 +932,14 @@ class ActivityInstance(ActivityBase):
             is_legacy_usage=attrs.is_legacy_usage,
             is_derived=attrs.is_derived,
             legacy_description=attrs.legacy_description,
+            default_number_of_decimals=attrs.default_number_of_decimals,
+            adam_param=attrs.adam_param,
+            adam_conv_unit_param_code=attrs.adam_conv_unit_param_code,
+            adam_conv_unit_param=attrs.adam_conv_unit_param,
+            conv_unit_topic_code=attrs.conv_unit_topic_code,
+            derivation_specification=attrs.derivation_specification,
+            derivation_data_model_catalogue=attrs.derivation_data_model_catalogue,
+            derived_from_activity_instance_uids=attrs.derived_from_activity_instance_uids,
             activity_groupings=sorted(
                 activity_instance_groupings,
                 key=lambda item: (
@@ -798,6 +982,14 @@ class ActivityInstanceCreateInput(ExtendedConceptPostInput):
     is_legacy_usage: Annotated[bool, Field()] = False
     is_derived: Annotated[bool, Field()] = False
     legacy_description: Annotated[str | None, Field(min_length=1)] = None
+    default_number_of_decimals: Annotated[int | None, Field(ge=0)] = None
+    adam_param: Annotated[str | None, Field(min_length=1)] = None
+    adam_conv_unit_param_code: Annotated[str | None, Field(min_length=1)] = None
+    adam_conv_unit_param: Annotated[str | None, Field(min_length=1)] = None
+    conv_unit_topic_code: Annotated[str | None, Field(min_length=1)] = None
+    derivation_specification: Annotated[str | None, Field(min_length=1)] = None
+    derivation_data_model_catalogue: Annotated[str | None, Field(min_length=1)] = None
+    derived_from_activity_instance_uids: list[str] | None = None
     activity_groupings: Annotated[list[ActivityInstanceGrouping] | None, Field()] = None
     activity_instance_class_uid: Annotated[str, Field(min_length=1)]
     activity_items: Annotated[list[ActivityItemCreateInput] | None, Field()] = None
@@ -820,6 +1012,20 @@ class ActivityInstancePreviewInput(ActivityInstanceCreateInput):
     ] = None
 
 
+class ActivityInstanceListItem(ActivityInstance):
+    """An item of the activity instances listing, which can also be searched."""
+
+    score: Annotated[
+        float | None,
+        Field(
+            description="Relevance of the activity instance to the search string, only returned by the ranked "
+            "search modes (`fulltext`) which order the instances by decreasing score. "
+            "A score without upper bound, only comparable within one response.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+
 class ActivityInstanceEditInput(ExtendedConceptPatchInput):
     nci_concept_id: Annotated[str | None, Field(min_length=1)] = None
     nci_concept_name: Annotated[str | None, Field(min_length=1)] = None
@@ -833,6 +1039,14 @@ class ActivityInstanceEditInput(ExtendedConceptPatchInput):
     is_legacy_usage: Annotated[bool | None, Field()] = None
     is_derived: Annotated[bool | None, Field()] = None
     legacy_description: Annotated[str | None, Field(min_length=1)] = None
+    default_number_of_decimals: Annotated[int | None, Field(ge=0)] = None
+    adam_param: Annotated[str | None, Field(min_length=1)] = None
+    adam_conv_unit_param_code: Annotated[str | None, Field(min_length=1)] = None
+    adam_conv_unit_param: Annotated[str | None, Field(min_length=1)] = None
+    conv_unit_topic_code: Annotated[str | None, Field(min_length=1)] = None
+    derivation_specification: Annotated[str | None, Field(min_length=1)] = None
+    derivation_data_model_catalogue: Annotated[str | None, Field(min_length=1)] = None
+    derived_from_activity_instance_uids: list[str] | None = None
     activity_instance_class_uid: Annotated[str | None, Field(min_length=1)] = None
     activity_groupings: Annotated[list[ActivityInstanceGrouping] | None, Field()] = None
     activity_items: Annotated[list[ActivityItemCreateInput] | None, Field()] = None
@@ -858,6 +1072,14 @@ class ActivityInstanceAttributesEditInput(ExtendedConceptPatchInput):
     is_legacy_usage: Annotated[bool | None, Field()] = None
     is_derived: Annotated[bool | None, Field()] = None
     legacy_description: Annotated[str | None, Field(min_length=1)] = None
+    default_number_of_decimals: Annotated[int | None, Field(ge=0)] = None
+    adam_param: Annotated[str | None, Field(min_length=1)] = None
+    adam_conv_unit_param_code: Annotated[str | None, Field(min_length=1)] = None
+    adam_conv_unit_param: Annotated[str | None, Field(min_length=1)] = None
+    conv_unit_topic_code: Annotated[str | None, Field(min_length=1)] = None
+    derivation_specification: Annotated[str | None, Field(min_length=1)] = None
+    derivation_data_model_catalogue: Annotated[str | None, Field(min_length=1)] = None
+    derived_from_activity_instance_uids: list[str] | None = None
     activity_instance_class_uid: Annotated[str | None, Field(min_length=1)] = None
     activity_items: Annotated[list[ActivityItemCreateInput] | None, Field()] = None
     strict_mode: Annotated[
@@ -982,9 +1204,43 @@ class SimpleActivityInstanceGrouping(SimpleActivityGrouping):
     activity: Annotated[SimpleActivityForActivityInstance, Field()]
 
 
+class DerivedFromActivityInstance(BaseModel):
+    uid: Annotated[str, Field()]
+    name: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    version: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+    status: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
+
+
+# Derivation details are only needed on the instance overview,
+# not on the instances listed by the activity overview
+class OverviewActivityInstance(SimpleActivityInstance):
+    default_number_of_decimals: Annotated[
+        int | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    adam_param: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = (
+        None
+    )
+    adam_conv_unit_param_code: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    adam_conv_unit_param: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    conv_unit_topic_code: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    derivation_specification: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    derivation_data_model_catalogue: Annotated[
+        str | None, Field(json_schema_extra={"nullable": True})
+    ] = None
+    derived_from: Annotated[list[DerivedFromActivityInstance], Field()]
+
+
 class ActivityInstanceOverview(BaseModel):
     activity_groupings_versions: Annotated[list[str], Field()]
-    activity_instance: Annotated[SimpleActivityInstance, Field()]
+    activity_instance: Annotated[OverviewActivityInstance, Field()]
     activity_items: Annotated[list[SimplifiedActivityItem], Field()]
     all_versions: Annotated[list[str], Field()]
 
@@ -1010,10 +1266,12 @@ class ActivityInstanceOverview(BaseModel):
                         uid=term.get("uid"),
                         codelist_uid=term.get("codelist_uid"),
                         submission_value=term.get("submission_value"),
+                        from_sdtmig_version=term.get("from_sdtmig_version"),
+                        to_sdtmig_version=term.get("to_sdtmig_version"),
                     )
                     for term in activity_item.get("ct_terms", {})
                 ],
-                key=lambda x: x.uid or "",
+                key=_ct_term_sort_key,
             )
             # Extract activity_item_class handling Neo4j node format
             aic = activity_item.get("activity_item_class", {})
@@ -1060,7 +1318,7 @@ class ActivityInstanceOverview(BaseModel):
 
         return cls(
             activity_groupings_versions=overview["groupings_versions"],
-            activity_instance=SimpleActivityInstance(
+            activity_instance=OverviewActivityInstance(
                 uid=overview.get("activity_instance_root").get("uid"),
                 name=overview.get("activity_instance_value").get("name"),
                 name_sentence_case=overview.get("activity_instance_value").get(
@@ -1101,6 +1359,29 @@ class ActivityInstanceOverview(BaseModel):
                 molecular_weight=overview.get("activity_instance_value").get(
                     "molecular_weight"
                 ),
+                default_number_of_decimals=overview.get("activity_instance_value").get(
+                    "default_number_of_decimals"
+                ),
+                adam_param=overview.get("activity_instance_value").get("adam_param"),
+                adam_conv_unit_param_code=overview.get("activity_instance_value").get(
+                    "adam_conv_unit_param_code"
+                ),
+                adam_conv_unit_param=overview.get("activity_instance_value").get(
+                    "adam_conv_unit_param"
+                ),
+                conv_unit_topic_code=overview.get("activity_instance_value").get(
+                    "conv_unit_topic_code"
+                ),
+                derivation_specification=overview.get("activity_instance_value").get(
+                    "derivation_specification"
+                ),
+                derivation_data_model_catalogue=overview.get(
+                    "derivation_data_model_catalogue"
+                ),
+                derived_from=[
+                    DerivedFromActivityInstance(**source)
+                    for source in overview.get("derived_from") or []
+                ],
                 library_name=overview["instance_library_name"],
                 activity_instance_class=SimpleActivityInstanceClassForActivity(
                     name=overview.get("activity_instance_class").get("name")

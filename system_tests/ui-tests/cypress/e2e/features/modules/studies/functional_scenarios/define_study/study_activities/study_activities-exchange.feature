@@ -1,4 +1,4 @@
-@REQ_ID:1074260
+@REQ_ID:novo-osb-urs-study-activity-soa
 Feature: Studies - Define Study - Study Activities - Exchange Activity
 
     As a system user,
@@ -13,10 +13,10 @@ Feature: Studies - Define Study - Study Activities - Exchange Activity
     Scenario: [TestData] Old placeholder activity workflow feature flag is disabled and test data is prepared
         Then [API] The feature flag 'streamline_placeholder_activities' is enabled
         #When User clears list of exchanged activities
-        Given [API] Activity in status Draft exists
+        Given [API] Activity in status Draft in version < 1.0 exists
         And [API] Activity is approved
         And Name of Activity from Library for exchaning placeholder is saved
-        Given [API] Activity in status Draft exists
+        Given [API] Activity in status Draft in version < 1.0 exists
         And [API] Activity is approved
         And Name of Activity from Library for exchaning placeholder is saved
         Given User selects study with id 'CDISC DEV-9881'
@@ -76,7 +76,7 @@ Feature: Studies - Define Study - Study Activities - Exchange Activity
         And The Study Activity is found
         And User intercepts available studies request
         When The 'Exchange Activity' option is clicked from the three dot menu list
-        And Activity from studies is selected
+        And User checks option to select from studies
         And User waits for available studies request
         And User selects study 'CDISC DEV-9881'
         And Form continue button is clicked
@@ -98,7 +98,7 @@ Feature: Studies - Define Study - Study Activities - Exchange Activity
         And The Study Activity is found
         And User intercepts available studies request
         When The 'Exchange Activity' option is clicked from the three dot menu list
-        And Activity from studies is selected
+        And User checks option to select from studies
         And User waits for available studies request
         And User selects study 'CDISC DEV-9881'
         And Form continue button is clicked
@@ -134,7 +134,7 @@ Feature: Studies - Define Study - Study Activities - Exchange Activity
         When The Study Activity is found
         And User intercepts available studies request
         When The 'Exchange Activity' option is clicked from the three dot menu list
-        And Activity from studies is selected
+        And User checks option to select from studies
         And User waits for available studies request
         And User selects study 'CDISC DEV-9881'
         And Form continue button is clicked
@@ -176,7 +176,7 @@ Feature: Studies - Define Study - Study Activities - Exchange Activity
         When User search added activity in detailed SoA
         And User intercepts available studies request
         When Action 'Exchange Activity' is selected for activity added to study via API
-        And Activity from studies is selected
+        And User checks option to select from studies
         And User waits for available studies request
         And User selects study 'CDISC DEV-9881'
         And Form continue button is clicked

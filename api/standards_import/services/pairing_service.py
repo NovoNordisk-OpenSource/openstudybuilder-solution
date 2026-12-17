@@ -12,6 +12,7 @@ name and which is the code — not to guess that a pairing exists.
 
 import io
 import logging
+import re
 from typing import Any
 
 import openpyxl
@@ -25,6 +26,9 @@ SHEET_SUFFIX = "Paired Codelist Metadata"
 CONCEPT_ID_HEADER = "Code"
 SUBMISSION_VALUE_HEADER = "CDISC Submission Value"
 CODELIST_NAME_HEADER = "Codelist Name"
+
+# "SDTM Paired Codelist Metadata" -> "SDTM", spelled as the other catalogue names are.
+SHEET_TITLE_RE = re.compile(rf"^(.+?)\s+{SHEET_SUFFIX}$", re.IGNORECASE)
 
 # How a code codelist's submission value relates to its name codelist's. Used to tell
 # the two rows of a pair apart.
@@ -164,3 +168,12 @@ def value_at(row: tuple[Any, ...], index: int | None) -> str | None:
         return None
     text = str(row[index]).strip()
     return text or None
+
+
+def derive_catalogue_from_sheet(sheet_name: str) -> str | None:
+    """Reads the catalogue out of a sheet title, or `None` if it does not say."""
+
+    match = SHEET_TITLE_RE.match(sheet_name.strip())
+    if match is None:
+        return None
+    return f"{match.group(1).strip().upper()} CT"

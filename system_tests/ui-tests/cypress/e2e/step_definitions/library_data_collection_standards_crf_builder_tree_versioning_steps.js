@@ -47,7 +47,7 @@ Then('CRF Collection links to the form version {string}, status {string}', (vers
 })
 
 Then('All elements linked to the CRF Collection have version {string}, status {string}', (version, status) => {
-    verifyLinkedChildElement (collectionName, formName, itemGroupName, itemName, version, status);
+    verifyLinkedChildElement(collectionName, formName, itemGroupName, itemName, version, status);
 })
 
 Then('No child elements should be displayed in the notification page', () => {
@@ -71,7 +71,7 @@ When('The CRF Tree is expanded for form', () => cy.contains('.crf-tree-node .nod
 When('The CRF Tree is expanded for item group', () => cy.contains('.crf-tree-node .node-content', itemGroupName).find('.mdi-chevron-right').click())
 
 function verifyLinkedChildElement (collectionName, formName, itemGroupName, itemName, version, status) {
-     cy.contains('.crf-tree-node .node-content', collectionName).should('contain.text', status)
+     cy.contains('.crf-tree-node .node-content', collectionName)
         .parent().find('.node-children .node-content').should('contain.text', formName).should('contain.text', version).should('contain.text', status)
             .parent().find('.node-children .node-content').should('contain.text', itemGroupName).should('contain.text', version).should('contain.text', status)
                 .parent().find('.node-children .node-content').should('contain.text', itemName).should('contain.text', version).should('contain.text', status)

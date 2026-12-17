@@ -2,13 +2,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Self
 
+from clinical_mdr_api.domains.ct_term_models import SimpleTermModel
 from clinical_mdr_api.domains.libraries.object import ParametrizedTemplateVO
 from clinical_mdr_api.domains.syntax_pre_instances.pre_instance_ar import PreInstanceAR
 from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemMetadataVO,
     LibraryVO,
 )
-from clinical_mdr_api.models.controlled_terminologies.ct_term import SimpleTermModel
 from clinical_mdr_api.models.generic_models import SimpleNameModel
 
 

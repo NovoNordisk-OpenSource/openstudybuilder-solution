@@ -264,9 +264,9 @@ class GenericSyntaxTemplateRepository[AggregateRootType](
                         WITH collect(udv.name) as unit_names, pr
                         OPTIONAL MATCH (pr)-[:HAS_CONJUNCTION]->(co:Conjunction)
                         WITH unit_names, co
-                        RETURN apoc.text.join(unit_names, " " + coalesce(co.string, "") + " ") AS unit
+                        RETURN string.join(unit_names, s" {{coalesce(co.string, '')}} ") AS unit
                     }}
-                    WITH pr.uid AS puid, ev.name + coalesce(" " + unit, "") + coalesce(" " + tv.name, "") AS pname, labels(pr) as labels
+                    WITH pr.uid AS puid, s"{{ev.name}}{{coalesce(' ' + unit, '')}}{{coalesce(' ' + tv.name, '')}}" AS pname, labels(pr) as labels
                     ORDER BY pname ASC
                     RETURN collect({{uid: puid, name: pname, type: $pt_name, labels: labels}}) AS terms
                 }}

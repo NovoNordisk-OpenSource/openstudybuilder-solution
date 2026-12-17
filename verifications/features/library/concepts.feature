@@ -1,4 +1,4 @@
-@REQ_ID:1370753
+@REQ_ID:novo-osb-urs-concept-definitions @REQ_ID:novo-osb-urs-preservation-traceability-gxp-process
 Feature: Rules for Concepts in Library
 
   @impact:business_rules

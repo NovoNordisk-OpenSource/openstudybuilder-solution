@@ -157,7 +157,7 @@ def ct_config_value_case(request, prepare_report_file):
     query = f"""
         // All string properties on CTConfigValue nodes are in snake_case
         MATCH (n:CTConfigValue)
-        WHERE NOT all(prop in keys(n) WHERE NOT apoc.meta.cypher.isType(n[prop], "STRING") OR n[prop] =~ "^[a-z.]+(_[a-z.]+)*$")
+        WHERE NOT all(prop in keys(n) WHERE NOT (n[prop] IS :: STRING NOT NULL) OR n[prop] =~ "^[a-z.]+(_[a-z.]+)*$")
         {build_root_summary_return_statement('n')}
     """
 

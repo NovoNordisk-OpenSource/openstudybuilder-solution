@@ -23,6 +23,8 @@ class ActivityInstanceClassActivityItemClassRelVO:
     is_adam_param_specific_enabled: bool
     is_additional_optional: bool
     is_default_linked: bool
+    is_for_derived: bool = False
+    is_for_collected: bool = True
 
 
 @dataclass(frozen=True)

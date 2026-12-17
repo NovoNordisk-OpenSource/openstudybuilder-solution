@@ -1,8 +1,14 @@
 const { When, Then } = require("@badeball/cypress-cucumber-preprocessor");
 
+When('{string} value is visible in the table first row in column {string}', (value, column) => cy.checkRowByIndex(0, column, value))
+
+When('{string} value is visible in the overlay table first row in column {string}', (value, column) => cy.checkRowByIndex(0, column, value, true))
+
 When('Table contains value {string}', (value) => cy.contains('table tbody tr', value).should('be.visible'))
 
 When('No results are present the table', () => cy.get('table tbody tr').should('have.text', 'No data available'))
+
+When('No results are present the overlay table', () => cy.get('.v-overlay table tbody tr').should('have.text', 'No data available'))
 
 When('No results are returned in the form table', () => cy.get('.v-overlay tbody tr').should('have.text', 'No data available'))
 
@@ -69,6 +75,8 @@ When('{string} action is available', action => cy.get(`[data-cy="${action}"]`).s
 When('{string} action is not available', action => cy.get(`[data-cy="${action}"]`).should('not.exist'))
 
 Then('More than one result is found', () => cy.checkIfMoreThanOneResultFound())
+
+Then('More than one result is found in the overlay table', () => cy.checkIfMoreThanOneResultFound(true))
 
 Then('The not existing item is searched for', () => cy.searchFor('gregsfs'))
 

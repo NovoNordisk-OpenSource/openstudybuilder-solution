@@ -1,4 +1,4 @@
-@REQ_ID:2866926
+@REQ_ID:novo-osb-urs-overview-study-design-structure
 Feature: Library - Overview Pages - Study Structures
 
     As a user, I want to see the overview page of Study Structure for existing studies

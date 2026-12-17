@@ -728,7 +728,7 @@ class OdmGenericRepository[AggregateRootType](LibraryItemRepositoryImplBase, ABC
             WITH otr
             MATCH (otr)-[v:HAS_VERSION]->()
             WHERE v.end_date IS NULL
-            SET v.end_date = datetime(apoc.date.toISO8601(datetime().epochSeconds, 's'))
+            SET v.end_date = datetime.fromepoch(datetime().epochSeconds, 0)
             """,
             {"uid": uid},
         )
@@ -1065,20 +1065,16 @@ class OdmGenericRepository[AggregateRootType](LibraryItemRepositoryImplBase, ABC
             query += " WITH root"
 
             if sdtm_domain_uids:
-                query += ", apoc.coll.sort(COLLECT(DISTINCT ct_term_root.uid)) AS sdtm_domain_uids"
-                _where.append("sdtm_domain_uids = apoc.coll.sort($sdtm_domain_uids)")
+                query += ", coll.sort(COLLECT(DISTINCT ct_term_root.uid)) AS sdtm_domain_uids"
+                _where.append("sdtm_domain_uids = coll.sort($sdtm_domain_uids)")
 
             if term_uids:
-                query += (
-                    ", apoc.coll.sort(COLLECT(DISTINCT ct_term_root.uid)) AS term_uids"
-                )
-                _where.append("term_uids = apoc.coll.sort($term_uids)")
+                query += ", coll.sort(COLLECT(DISTINCT ct_term_root.uid)) AS term_uids"
+                _where.append("term_uids = coll.sort($term_uids)")
 
             if unit_definition_uids:
-                query += ", apoc.coll.sort(COLLECT(DISTINCT unit_definition_root.uid)) AS unit_definition_uids"
-                _where.append(
-                    "unit_definition_uids = apoc.coll.sort($unit_definition_uids)"
-                )
+                query += ", coll.sort(COLLECT(DISTINCT unit_definition_root.uid)) AS unit_definition_uids"
+                _where.append("unit_definition_uids = coll.sort($unit_definition_uids)")
 
         if _where:
             query += " WHERE " + " AND ".join(_where)

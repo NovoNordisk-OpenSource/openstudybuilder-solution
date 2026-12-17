@@ -65,7 +65,7 @@ class CTTermGenericRepository[AggregateRootType](LibraryItemRepositoryImplBase, 
             term_root,
             term_ver_root,
             term_ver_value,
-            apoc.coll.dropDuplicateNeighbors(apoc.coll.sort(apoc.coll.flatten(collect(catalogue_names)))) AS catalogue_names,
+            apoc.coll.dropDuplicateNeighbors(coll.sort(coll.flatten(collect(catalogue_names)))) AS catalogue_names,
             library,
             collect(DISTINCT is_ts_term) AS ts_flags
         WITH *, true IN ts_flags AS is_ts_term

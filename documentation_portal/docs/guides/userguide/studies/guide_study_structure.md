@@ -1,4 +1,4 @@
-# Study Structure (Structural Study Design)
+# Study Structure - Structural Study Design
 
 **Where to find it:** Studies → Define Study → Study Structure.
 
@@ -87,7 +87,7 @@ The Study Arms section is designed to support different types of study design cl
 
 3. To change the design class, go to the **Study Arms** tab and select the pencil icon. Then select a different class and select **Continue**. If the change would remove existing data, a warning is shown, and you can confirm with **Change study design class** or cancel with **Keep study design class**:
    - changing from **Study with arms only** to **Study with cohorts, branches and subpopulations**: all branch arms are removed;
-   - changing from **Study with cohorts, branches and subpopulations** to **Study with arms only**: all cohorts and branch arms are removed.
+   - changing from **Study with cohorts, branches and subpopulations** to **Study with arms only**: the study source variable is removed. Cohorts and branch arms are kept.
 
 The current class is displayed as **Study Design Class** in the **Overview** tab.
 
@@ -274,31 +274,7 @@ A Study element is created by choosing:
 
 ## Study Visits
 
-The study visits tab contains all the visits needed for a study. OpenStudyBuilder contains four visit types:
-
-- **Scheduled visit**. These are the normal visits scheduled in a study and visible in the schedule of activities
-- **Unscheduled visit**. This is primarily a technical placeholder for events happening outside normal visits and not visible in the schedule of activities
-- **Non-visit**. This is primarily a technical placeholder for data that are not visit related. This visit type is not visible in the schedule of activities
-- **Special visit**. Other visits without specific timing but related to data collection. An example is early treatment discontinuation, where certain data are to be collected, but not at the timing of the planned End of Treatment visit. The special visit is always related to another visit and is shown in the schedule of activities as visit VXXA.
-
-[![Screenshot - Special Visit added as related to visit 10 End of Treatment](/images/user_guides/guide_sstruct_06.png)](/images/user_guides/guide_sstruct_06.png)
-
-Figure 4: Special Visit added as related to visit 10 End of Treatment
-
-The **Global Anchor Visit** is used as a reference visit with timing as '0'. This can be the first visit, the second visit or any other visit. The important part is to define which visit to use as global anchor visit as all other visits will have timing related to this visit directly or indirectly (see Figure 5).
-
-It is possible to duplicate visits, where the only difference is the timing. Other attributes can be edited using the edit button above the visit table.
-
-> [!NOTE]
-> The Global Anchor Visit is not defining an SDTM baseline (--BLFL) for any assessment.
-
-[![Screenshot - Randomisation Visit as Global Anchor Visit](/images/user_guides/guide_sstruct_07.png)](/images/user_guides/guide_sstruct_07.png)
-
-Figure 5: Randomisation Visit as Global Anchor Visit
-
-**Groups of visits**/Visits stretching across several days can also be created in the OpenStudyBuilder. This is done via the "Add visit" form with defining an **Anchor visit in visit group** and linking additional sub-visits to this anchor visit.
-
-The detailed visit functionalities will be separately covered in another guide.
+Study Visits defines the visits in a study schedule and how they relate to study timing and epochs. These visits provide the structure for planning data collection and presenting the schedule in study outputs. For detailed guidance on visit types, timing, visit groups and visit management, see [Study Structure - Study Visits](./guide_visits.md).
 
 ## Design Matrix
 
@@ -308,4 +284,4 @@ Elements must be linked to an arm/epoch combination and **saved** before exiting
 
 [![Screenshot - Design matrix in edit mode](/images/user_guides/guide_sstruct_08.png)](/images/user_guides/guide_sstruct_08.png)
 
-Figure 6: Design matrix in edit mode
+Figure 4: Design matrix in edit mode

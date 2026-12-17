@@ -23,6 +23,14 @@
         </v-chip>
         <ReviewStateChip :review="detail.review" class="ml-2" />
         <v-spacer />
+        <ConceptHistoryButton
+          concept-type="term"
+          :concept-id="detail.concept_id"
+          :effective-date="effectiveDate"
+          :catalogues="detail.catalogues"
+          :preferred-catalogue="catalogue"
+          class="mr-2"
+        />
         <!-- Placed as on the codelist view, and refused up front for the same reason.
              It does nothing yet: the API keys every review mark on a codelist, and a
              term's state is only inherited from the codelists holding it. -->
@@ -53,25 +61,6 @@
       {{ detail.concept_id }}
     </div>
 
-    <!-- Which of the term's codelists the membership card and the pair findings are
-         about. The term's own findings and attributes do not depend on it. -->
-    <template v-if="detail">
-      <v-select
-        v-if="codelists.length"
-        v-model="selectedCodelistId"
-        :items="codelists"
-        :item-title="codelistTitle"
-        item-value="codelist_id"
-        :label="$t('StandardsImport.term_codelist')"
-        hide-details
-        class="codelist-select mt-4"
-        data-cy="standards-import-term-codelist"
-      />
-      <div v-else class="text-medium-emphasis mt-4">
-        {{ $t('StandardsImport.term_no_codelists') }}
-      </div>
-    </template>
-
     <v-progress-linear v-if="loading" indeterminate class="mt-4" />
 
     <v-alert
@@ -85,207 +74,93 @@
 
     <template v-else-if="detail">
       <!-- First, as on the codelist view: a finding is what can hold the release back.
-           The term's own findings hold wherever it is held, so they stay listed
-           whichever codelist is selected; a pair finding only under its codelist. -->
-      <v-sheet color="white" rounded="xl" elevation="0" class="pa-4 mt-4">
-        <div class="card-title mb-3">
-          {{ $t('StandardsImport.codelist_findings') }}
-        </div>
-        <div v-if="!findings.length" class="text-medium-emphasis">
-          {{ $t('StandardsImport.term_no_findings') }}
-        </div>
-        <v-table
-          v-else
-          class="review-table"
-          density="comfortable"
-          data-cy="standards-import-term-findings"
-        >
-          <thead>
-            <tr>
-              <th class="actions-column" />
-              <th>{{ $t('StandardsImport.type') }}</th>
-              <th>{{ $t('StandardsImport.col_codelist') }}</th>
-              <th>{{ $t('StandardsImport.candidates') }}</th>
-              <th>{{ $t('StandardsImport.status') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="finding in findings" :key="finding.uid">
-              <td class="py-2">
-                <ActionsMenu :actions="actions" :item="finding" />
-              </td>
-              <td class="py-2">
-                {{ findingTypeLabel(finding.type) }}
-                <EnumInfoTooltip
-                  enum-key="inconsistency_type"
-                  :value="finding.type"
-                />
-              </td>
-              <td class="py-2">
-                <template v-if="finding.codelist">
-                  <div class="font-weight-medium">
-                    {{
-                      finding.codelist.submission_value ||
-                      finding.codelist.codelist_id
-                    }}
-                  </div>
-                  <div class="text-caption text-medium-emphasis">
-                    {{ finding.codelist.codelist_id }}
-                  </div>
-                </template>
-                <span v-else class="text-medium-emphasis">
-                  {{ $t('StandardsImport.term_findings_every_codelist') }}
-                </span>
-              </td>
-              <td class="py-2">
-                <FindingDetails :finding="finding" />
-              </td>
-              <td class="py-2">
-                <v-chip
-                  size="small"
-                  variant="tonal"
-                  :color="findingStatusColor(finding.status)"
-                >
-                  {{ $t(`StandardsImport.${finding.status.toLowerCase()}`) }}
-                </v-chip>
-              </td>
-            </tr>
-          </tbody>
-        </v-table>
-      </v-sheet>
-
-      <!-- The term inside the selected codelist: whether the release opens or closes
-           the membership, and its submission value there on either side. -->
+           Only what is still to be dealt with is listed - the open ones, which block the
+           import, and the informational ones, which want acknowledging; what has been
+           settled is in the changelog below. Each is shown with the codelist it is
+           about, or for every codelist where it is about the term itself. -->
       <v-sheet
-        v-if="selectedCodelist"
+        v-if="findingGroups.length"
         color="white"
         rounded="xl"
         elevation="0"
         class="pa-4 mt-4"
+        data-cy="standards-import-term-findings"
       >
-        <div class="d-flex align-center mb-3">
-          <div class="card-title">
-            {{ $t('StandardsImport.term_membership') }}
+        <div class="card-title mb-3">
+          {{ $t('StandardsImport.codelist_findings') }}
+        </div>
+        <div v-for="group in findingGroups" :key="group.key" class="mb-4">
+          <div class="d-flex align-center mb-1">
+            <div class="text-subtitle-1 font-weight-medium">
+              {{ group.title }}
+            </div>
+            <v-chip
+              size="x-small"
+              variant="tonal"
+              :color="findingStatusColor(group.key.toUpperCase())"
+              class="ml-2"
+            >
+              {{ group.findings.length }}
+            </v-chip>
           </div>
-          <v-chip
-            size="small"
-            variant="tonal"
-            class="ml-3"
-            :color="membershipChangeColor(selectedCodelist.membership_change)"
+          <v-table
+            class="review-table"
+            density="comfortable"
+            :data-cy="`standards-import-term-findings-${group.key}`"
           >
-            {{
-              selectedCodelist.membership_change
-                ? $t(
-                    `StandardsImport.membership_${selectedCodelist.membership_change.toLowerCase()}`
-                  )
-                : $t('StandardsImport.term_membership_unchanged')
-            }}
-          </v-chip>
+            <thead>
+              <tr>
+                <th class="actions-column" />
+                <th>{{ $t('StandardsImport.type') }}</th>
+                <th>{{ $t('StandardsImport.col_codelist') }}</th>
+                <th>{{ $t('StandardsImport.candidates') }}</th>
+                <th>{{ $t('StandardsImport.status') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="finding in group.findings" :key="finding.uid">
+                <td class="py-2">
+                  <ActionsMenu :actions="actions" :item="finding" />
+                </td>
+                <td class="py-2">
+                  {{ findingTypeLabel(finding.type) }}
+                  <EnumInfoTooltip
+                    enum-key="inconsistency_type"
+                    :value="finding.type"
+                  />
+                </td>
+                <td class="py-2">
+                  <template v-if="finding.codelist">
+                    <div class="font-weight-medium">
+                      {{
+                        finding.codelist.submission_value ||
+                        finding.codelist.codelist_id
+                      }}
+                    </div>
+                    <div class="text-caption text-medium-emphasis">
+                      {{ finding.codelist.codelist_id }}
+                    </div>
+                  </template>
+                  <span v-else class="text-medium-emphasis">
+                    {{ $t('StandardsImport.term_findings_every_codelist') }}
+                  </span>
+                </td>
+                <td class="py-2">
+                  <FindingDetails :finding="finding" />
+                </td>
+                <td class="py-2">
+                  <v-chip
+                    size="small"
+                    variant="tonal"
+                    :color="findingStatusColor(finding.status)"
+                  >
+                    {{ $t(`StandardsImport.${finding.status.toLowerCase()}`) }}
+                  </v-chip>
+                </td>
+              </tr>
+            </tbody>
+          </v-table>
         </div>
-        <v-table
-          class="review-table"
-          density="comfortable"
-          data-cy="standards-import-term-membership"
-        >
-          <thead>
-            <tr>
-              <th class="attribute-column">
-                {{ $t('StandardsImport.codelist_col_attribute') }}
-              </th>
-              <th>{{ $t('StandardsImport.codelist_col_previous') }}</th>
-              <th>{{ $t('StandardsImport.codelist_col_this_release') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td class="font-weight-medium py-2">
-                {{ $t(attributeLabelKey('submission_value')) }}
-              </td>
-              <td class="py-2">
-                <AttributeDiff
-                  v-if="submissionValues.previous != null"
-                  :old-value="submissionValues.previous"
-                  :new-value="
-                    submissionValues.current ?? submissionValues.previous
-                  "
-                  side="old"
-                />
-                <span v-else class="text-medium-emphasis">
-                  {{ $t('StandardsImport.term_not_a_member') }}
-                </span>
-              </td>
-              <td class="py-2">
-                <AttributeDiff
-                  v-if="submissionValues.current != null"
-                  :old-value="
-                    submissionValues.previous ?? submissionValues.current
-                  "
-                  :new-value="submissionValues.current"
-                  side="new"
-                />
-                <span v-else class="text-medium-emphasis">
-                  {{ $t('StandardsImport.term_not_a_member') }}
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </v-table>
-      </v-sheet>
-
-      <!-- What is already built on the term: what a change to it, or its leaving a
-           codelist, would land on. Read live, and over the whole term - a reference
-           goes to the term, not to the codelist it was picked from. -->
-      <v-sheet color="white" rounded="xl" elevation="0" class="pa-4 mt-4">
-        <div class="d-flex align-center mb-1">
-          <div class="card-title">{{ $t('StandardsImport.term_usage') }}</div>
-          <v-chip
-            v-if="usageTotal"
-            size="small"
-            variant="tonal"
-            color="warning"
-            class="ml-3"
-          >
-            {{ $t('StandardsImport.term_usage_count', usageTotal) }}
-          </v-chip>
-        </div>
-        <div class="text-caption text-medium-emphasis mb-3">
-          {{ $t('StandardsImport.term_usage_hint') }}
-        </div>
-        <div v-if="isNew" class="text-medium-emphasis">
-          {{ $t('StandardsImport.term_usage_new') }}
-        </div>
-        <div v-else-if="!detail.usage.length" class="text-medium-emphasis">
-          {{ $t('StandardsImport.term_usage_none') }}
-        </div>
-        <v-table
-          v-else
-          class="review-table"
-          density="comfortable"
-          data-cy="standards-import-term-usage"
-        >
-          <thead>
-            <tr>
-              <th>{{ $t('StandardsImport.term_usage_col_consumer') }}</th>
-              <th>{{ $t('StandardsImport.term_usage_col_through') }}</th>
-              <th>{{ $t('StandardsImport.term_usage_col_relationship') }}</th>
-              <th class="text-right">
-                {{ $t('StandardsImport.term_usage_col_count') }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(entry, index) in detail.usage" :key="index">
-              <td class="font-weight-medium py-2">
-                {{ entry.consumer_labels.join(' / ') }}
-              </td>
-              <td class="py-2">{{ usageThroughLabel(entry.through) }}</td>
-              <td class="py-2 text-medium-emphasis">
-                {{ entry.relationship }}
-              </td>
-              <td class="py-2 text-right">{{ entry.count }}</td>
-            </tr>
-          </tbody>
-        </v-table>
       </v-sheet>
 
       <v-sheet color="white" rounded="xl" elevation="0" class="pa-4 mt-4">
@@ -345,20 +220,115 @@
         </v-table>
       </v-sheet>
 
-      <!-- Only once a terminology-changes sheet mentioning the term was uploaded. -->
-      <v-sheet
-        v-if="detail.changelog?.length"
-        color="white"
-        rounded="xl"
-        elevation="0"
-        class="pa-4 mt-4"
-        data-cy="standards-import-term-changelog"
-      >
-        <div class="card-title mb-3">
-          {{ $t('StandardsImport.diff_changelog_available') }}
+      <!-- What is already built on the term: what a change to it, or its leaving a
+           codelist, would land on. Read live, and over the whole term - a reference
+           goes to the term, not to the codelist it was picked from. -->
+      <v-sheet color="white" rounded="xl" elevation="0" class="pa-4 mt-4">
+        <div class="d-flex align-center mb-1">
+          <div class="card-title">{{ $t('StandardsImport.term_usage') }}</div>
+          <v-chip
+            v-if="usageTotal"
+            size="small"
+            variant="tonal"
+            color="warning"
+            class="ml-3"
+          >
+            {{ $t('StandardsImport.term_usage_count', usageTotal) }}
+          </v-chip>
         </div>
-        <ChangelogEntryList :entries="detail.changelog" />
+        <div class="text-caption text-medium-emphasis mb-3">
+          {{ $t('StandardsImport.term_usage_hint') }}
+        </div>
+        <TermDownstreamUsage
+          :usage="detail.usage"
+          :codelists="codelists"
+          :is-new="isNew"
+        />
       </v-sheet>
+
+      <!-- One row per codelist holding the term once this release lands, or leaving
+           it: whether the release adds the term there, takes it out, or leaves it be,
+           and its submission value there - which is the codelist's, not the term's. -->
+      <v-sheet color="white" rounded="xl" elevation="0" class="pa-4 mt-4">
+        <div class="card-title mb-3">
+          {{ $t('StandardsImport.term_codelist_membership') }}
+        </div>
+        <div v-if="!codelists.length" class="text-medium-emphasis">
+          {{ $t('StandardsImport.term_no_codelists') }}
+        </div>
+        <v-table
+          v-else
+          class="review-table"
+          density="comfortable"
+          data-cy="standards-import-term-membership"
+        >
+          <thead>
+            <tr>
+              <th>{{ $t('StandardsImport.col_codelist') }}</th>
+              <th>{{ $t(attributeLabelKey('submission_value')) }}</th>
+              <th>{{ $t('StandardsImport.status') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="codelist in codelists" :key="codelist.codelist_id">
+              <td class="py-2">
+                <div class="font-weight-medium">
+                  {{ codelist.submission_value || codelist.codelist_id }}
+                </div>
+                <div
+                  v-if="codelist.name"
+                  class="text-caption text-medium-emphasis"
+                >
+                  {{ codelist.name }}
+                </div>
+              </td>
+              <td class="py-2">
+                <AttributeDiff
+                  :old-value="submissionValues(codelist).previous"
+                  :new-value="submissionValues(codelist).current"
+                  side="inline"
+                />
+              </td>
+              <td class="py-2">
+                <v-chip
+                  size="small"
+                  variant="tonal"
+                  :color="membershipChangeColor(codelist.membership_change)"
+                  :data-cy="`standards-import-term-membership-${membershipKey(codelist)}`"
+                >
+                  {{
+                    $t(`StandardsImport.membership_${membershipKey(codelist)}`)
+                  }}
+                </v-chip>
+                <!-- A term is never deleted from MDR, only taken out of a codelist, so
+                     one this release adds back is not new: say when it left. -->
+                <div
+                  v-if="codelist.previously_removed_on"
+                  class="text-caption text-medium-emphasis mt-1"
+                  data-cy="standards-import-term-membership-readded"
+                >
+                  {{
+                    $t('StandardsImport.term_membership_readded', {
+                      date: codelist.previously_removed_on,
+                    })
+                  }}
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-sheet>
+
+      <!-- What CDISC said about the term, then every decision on it - its own findings
+           and those about it in each codelist - and the review mark of each codelist
+           holding it, which is where its review comes from. -->
+      <ConceptChangelog
+        :changelog="detail.changelog || []"
+        :findings="historyFindings"
+        :reviews="historyReviews"
+        :subject-id="detail.concept_id"
+        @undo="undoResolution"
+      />
     </template>
 
     <ResolveInconsistencyDialog
@@ -374,7 +344,9 @@
 import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AttributeDiff from './AttributeDiff.vue'
-import ChangelogEntryList from './ChangelogEntryList.vue'
+import ConceptChangelog from './ConceptChangelog.vue'
+import ConceptHistoryButton from './ConceptHistoryButton.vue'
+import TermDownstreamUsage from './TermDownstreamUsage.vue'
 import ReviewStateChip from './ReviewStateChip.vue'
 import ResolveInconsistencyDialog from './ResolveInconsistencyDialog.vue'
 import FindingDetails from './FindingDetails.vue'
@@ -384,7 +356,6 @@ import { useStandardsImportTypeDescriptionsStore } from '@/stores/standardsImpor
 import codelistsApi from '@/api/standardsImport/codelists'
 import inconsistenciesApi from '@/api/standardsImport/inconsistencies'
 import {
-  FINDING_STATUSES,
   attributeLabelKey,
   canResolveFinding,
   canUndoFinding,
@@ -393,7 +364,7 @@ import {
   findingTypeLabel,
 } from '@/utils/standardsImport'
 
-const { t, te } = useI18n()
+const { t } = useI18n()
 const notificationHub = inject('notificationHub')
 
 const props = defineProps({
@@ -405,9 +376,9 @@ const props = defineProps({
     type: String,
     required: true,
   },
-  // The codelist the term was opened from, selected first. Null from the terms table,
-  // which lists a term once for all of its codelists.
-  codelistId: {
+  // The catalogue selected on the review page, which the history is of where the term
+  // is in it.
+  catalogue: {
     type: String,
     default: null,
   },
@@ -419,7 +390,6 @@ const loading = ref(false)
 const error = ref('')
 const resolveDialogOpen = ref(false)
 const selectedFinding = ref({})
-const selectedCodelistId = ref(null)
 
 // The same two actions the finding queue offers, under the same conditions.
 const actions = [
@@ -458,30 +428,48 @@ function currentValue(attribute) {
   return change ? change.new_value : attribute.value
 }
 const codelists = computed(() => detail.value?.codelists || [])
-const selectedCodelist = computed(
-  () =>
-    codelists.value.find(
-      (codelist) => codelist.codelist_id === selectedCodelistId.value
-    ) || null
-)
 
-// The term's own findings, then the selected codelist's pair findings, each carrying
-// the codelist it is about (none for the term's own). What still needs someone first.
-const findings = computed(() => {
-  const termFindings = (detail.value?.findings || []).map((finding) => ({
-    ...finding,
-    codelist: null,
-  }))
-  const pairFindings = (selectedCodelist.value?.findings || []).map(
-    (finding) => ({ ...finding, codelist: selectedCodelist.value })
-  )
-  return [...termFindings, ...pairFindings].sort(
-    (a, b) =>
-      FINDING_STATUSES.indexOf(a.status) - FINDING_STATUSES.indexOf(b.status)
-  )
+// What is still to be dealt with, by kind: the open findings, which block the import, and
+// the informational ones, which want acknowledging. The term's own findings hold wherever
+// it is held, so they carry no codelist; a pair finding carries the one it is about.
+const findingGroups = computed(() => {
+  const all = [
+    ...(detail.value?.findings || []).map((finding) => ({
+      ...finding,
+      codelist: null,
+    })),
+    ...codelists.value.flatMap((codelist) =>
+      (codelist.findings || []).map((finding) => ({ ...finding, codelist }))
+    ),
+  ]
+  return [
+    { key: 'open', title: t('StandardsImport.findings_group_open') },
+    {
+      key: 'informational',
+      title: t('StandardsImport.findings_group_informational'),
+    },
+  ]
+    .map((group) => ({
+      ...group,
+      findings: all.filter(
+        (finding) => finding.status === group.key.toUpperCase()
+      ),
+    }))
+    .filter((group) => group.findings.length)
 })
-// Mirrors `blocks_review` in the API, over every codelist rather than the selected
-// one: the term's review is inherited from all of them.
+// Everything decided about the term, in every codelist.
+const historyFindings = computed(() => [
+  ...(detail.value?.findings || []),
+  ...codelists.value.flatMap((codelist) => codelist.findings || []),
+])
+const historyReviews = computed(() =>
+  codelists.value.map((codelist) => ({
+    review: codelist.review,
+    codelist: codelist.submission_value || codelist.codelist_id,
+  }))
+)
+// Mirrors `blocks_review` in the API, over every codelist: the term's review is
+// inherited from all of them.
 const REVIEW_BLOCKING_STATUSES = ['OPEN', 'INFORMATIONAL']
 function blocksReview(finding) {
   return REVIEW_BLOCKING_STATUSES.includes(finding.status)
@@ -492,19 +480,17 @@ const hasOpenFindings = computed(
     codelists.value.some((codelist) => codelist.findings.some(blocksReview))
 )
 
-// The term's submission value in the selected codelist, before and after the release;
-// null on the side where the term is not a member. A membership the release ends
-// carries the value MDR holds, so it belongs on the "before" side only.
-const submissionValues = computed(() => {
-  const codelist = selectedCodelist.value
-  if (!codelist) {
-    return { previous: null, current: null }
-  }
+// The term's submission value in one codelist, before and after the release. The same on
+// both sides where it does not move, so the diff shows it plain; a membership the release
+// opens or closes has the one value it has, MDR's for one that closes.
+function submissionValues(codelist) {
   switch (codelist.membership_change) {
     case 'ADDED':
-      return { previous: null, current: codelist.term_submission_value }
     case 'ENDED':
-      return { previous: codelist.term_submission_value, current: null }
+      return {
+        previous: codelist.term_submission_value,
+        current: codelist.term_submission_value,
+      }
     default:
       return {
         previous:
@@ -512,40 +498,27 @@ const submissionValues = computed(() => {
         current: codelist.term_submission_value,
       }
   }
-})
-
-const usageTotal = computed(() =>
-  (detail.value?.usage || []).reduce((total, entry) => total + entry.count, 0)
-)
-
-// The API names the path in words of its own; one it adds later reads as it comes.
-function usageThroughLabel(through) {
-  const key = `StandardsImport.term_usage_through_${through.replaceAll(' ', '_')}`
-  return te(key) ? t(key) : through
 }
 
-function codelistTitle(codelist) {
-  const label = codelist.submission_value || codelist.codelist_id
-  return codelist.name ? `${label} · ${codelist.name}` : label
+const usageTotal = computed(() => detail.value?.usage?.total || 0)
+
+// Which `StandardsImport.membership_*` label a codelist's row takes.
+function membershipKey(codelist) {
+  switch (codelist.membership_change) {
+    case 'ADDED':
+      return 'added'
+    case 'ENDED':
+      return 'ended'
+    default:
+      return 'stays'
+  }
 }
 
 function membershipChangeColor(change) {
   if (!change) {
-    return undefined
+    return 'secondary'
   }
   return change === 'ADDED' ? 'success' : 'error'
-}
-
-// Keeps the reader's choice across a reload; otherwise the codelist the term was
-// opened from, or the first one it belongs to.
-function selectDefaultCodelist() {
-  const ids = codelists.value.map((codelist) => codelist.codelist_id)
-  if (ids.includes(selectedCodelistId.value)) {
-    return
-  }
-  selectedCodelistId.value = ids.includes(props.codelistId)
-    ? props.codelistId
-    : ids[0] || null
 }
 
 // `reset` blanks the view first, for a different term. After a decision it stays up
@@ -553,7 +526,6 @@ function selectDefaultCodelist() {
 function load({ reset = true } = {}) {
   if (reset) {
     detail.value = null
-    selectedCodelistId.value = null
   }
   loading.value = true
   error.value = ''
@@ -561,7 +533,6 @@ function load({ reset = true } = {}) {
     .getTerm(props.effectiveDate, props.conceptId)
     .then((response) => {
       detail.value = response.data
-      selectDefaultCodelist()
     })
     .catch((err) => {
       error.value =
@@ -615,9 +586,6 @@ useStandardsImportTypeDescriptionsStore()
 }
 .actions-column {
   width: 56px;
-}
-.codelist-select {
-  max-width: 480px;
 }
 /* Values run to several lines; the label stays level with their first one. */
 td {

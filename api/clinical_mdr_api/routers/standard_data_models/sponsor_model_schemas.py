@@ -24,7 +24,12 @@ router = APIRouter()
 LibraryNameQuery = Query(
     description=f"Library the schema belongs to. Defaults to {settings.sponsor_library_name}."
 )
-SchemaVersionPath = Path(description="The integer version of the schema.", ge=1)
+SchemaVersionPath = Path(
+    description="The integer version of the schema.",
+    ge=1,
+    # Larger values cannot be stored, and failed the Neo4j query with a 500.
+    le=settings.max_int_neo4j,
+)
 
 
 @router.get(
@@ -70,6 +75,43 @@ def get_schema(
 ) -> SponsorModelSchema:
     return SponsorModelSchemaService().get_by_version(
         schema_version=schema_version, library_name=library_name
+    )
+
+
+@router.get(
+    "/{schema_version}/yaml",
+    dependencies=[security, rbac.LIBRARY_READ],
+    summary="Download the YAML text of a sponsor model schema version",
+    description="""
+Returns the schema exactly as it was published, comments included, as a file named
+`<library>.v<version>.yaml`. Use it to keep a schema version published from the UI in the
+`import_sponsor_data` schema folder, so a later local file for that version is identical.
+""",
+    status_code=200,
+    response_class=Response,
+    responses={
+        200: {"content": {"application/yaml": {}}},
+        403: _generic_descriptions.ERROR_403,
+        404: {
+            "model": ErrorResponse,
+            "description": "Not Found - The schema version doesn't exist for the library.",
+        },
+    },
+)
+def get_schema_yaml(
+    schema_version: Annotated[int, SchemaVersionPath],
+    library_name: Annotated[str, LibraryNameQuery] = settings.sponsor_library_name,
+) -> Response:
+    text = SponsorModelSchemaService().get_yaml(
+        schema_version=schema_version, library_name=library_name
+    )
+    library_tag = library_name.strip().lower().replace(" ", "_")
+    return Response(
+        content=text,
+        media_type="application/yaml",
+        headers={
+            "Content-Disposition": f'attachment; filename="{library_tag}.v{schema_version}.yaml"'
+        },
     )
 
 

@@ -142,6 +142,7 @@ def test_an_unstorable_rule_leaves_the_item_untouched(writes):
             ResolutionInput(
                 strategy=ResolutionStrategy.CUSTOM_VALUE,
                 value="MAX",
+                note="Pinned to the property.",
                 save_as_rule=True,
                 rule_scope=RuleScope.PROPERTY,
             ),
@@ -164,6 +165,7 @@ def test_use_submission_value_cannot_be_saved_as_a_rule_from_a_review(
             "f",
             ResolutionInput(
                 strategy=ResolutionStrategy.USE_SUBMISSION_VALUE,
+                note="Named by its submission value.",
                 save_as_rule=True,
                 rule_scope=RuleScope.CONCEPT,
             ),
@@ -178,6 +180,7 @@ def test_a_valid_rule_is_written_after_the_decision_and_the_count_refreshed(writ
         ResolutionInput(
             strategy=ResolutionStrategy.CUSTOM_VALUE,
             value="MAX",
+            note="MAX is what the sponsor calls it.",
             save_as_rule=True,
             rule_scope=RuleScope.OCCURRENCE,
         ),
@@ -186,6 +189,56 @@ def test_a_valid_rule_is_written_after_the_decision_and_the_count_refreshed(writ
     assert [call[0] for call in writes.calls] == [
         "record_decision",
         "upsert_rule",
+        "refresh_open_count",
+    ]
+
+
+# --- a rule has to say what it is for -------------------------------------------
+
+
+@pytest.mark.parametrize("note", [None, "", "   "], ids=["none", "empty", "blank"])
+def test_a_rule_cannot_be_saved_without_a_note(writes, note):
+    """Nothing is written either: the item stays in the queue for the reviewer to try
+    again, rather than being settled with the rule missing."""
+
+    with pytest.raises(ValidationException, match="note is required"):
+        inconsistency_service.resolve(
+            "f",
+            ResolutionInput(
+                strategy=ResolutionStrategy.CUSTOM_VALUE,
+                value="MAX",
+                note=note,
+                save_as_rule=True,
+                rule_scope=RuleScope.OCCURRENCE,
+            ),
+        )
+
+    assert writes.calls == []
+
+
+def test_the_note_ends_up_on_the_rule():
+    rule = rule_from_resolution(
+        SUBMISSION_VALUE_FINDING,
+        ResolutionInput(
+            strategy=ResolutionStrategy.CUSTOM_VALUE,
+            value="MAX",
+            note="MAX is what the sponsor calls it.",
+            save_as_rule=True,
+            rule_scope=RuleScope.OCCURRENCE,
+        ),
+    )
+
+    assert rule["note"] == "MAX is what the sponsor calls it."
+
+
+def test_a_decision_that_is_not_saved_as_a_rule_needs_no_note(writes):
+    inconsistency_service.resolve(
+        "f",
+        ResolutionInput(strategy=ResolutionStrategy.CUSTOM_VALUE, value="MAX"),
+    )
+
+    assert [call[0] for call in writes.calls] == [
+        "record_decision",
         "refresh_open_count",
     ]
 

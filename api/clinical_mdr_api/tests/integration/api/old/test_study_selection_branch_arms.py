@@ -76,6 +76,7 @@ def test_data():
     StudyRoot.generate_node_uids_if_not_present()
     study = StudyRoot.nodes.all()[0]
     TestUtils.create_ct_catalogue(catalogue_name=settings.sdtm_ct_catalogue_name)
+    TestUtils.create_ct_catalogue(catalogue_name=settings.osb_ct_catalogue_name)
     TestUtils.set_study_standard_version(
         study_uid=study.uid, create_codelists_and_terms_for_package=False
     )

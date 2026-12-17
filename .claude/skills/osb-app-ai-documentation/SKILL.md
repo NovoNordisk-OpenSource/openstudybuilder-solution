@@ -7,7 +7,7 @@ description: "Use when you need end-user documentation (markdown draft + annotat
 
 Generate **draft** user-guide content for the main OpenStudyBuilder web application:
 read the existing guide (or a stated page/feature), drive Playwright through the
-live UI to capture **masked**, box+arrow-annotated screenshots, and write a draft
+live UI to capture **masked** screenshots annotated with named arrows or letter badges, and write a draft
 that follows the Documentation Practice & Design Guideline (Baseline → Quick Guide →
 Experienced → Troubleshooting → Related topics) to `documentation_portal/osb-app-docs/`
 for the dev to review and paste into the real guide.
@@ -114,8 +114,13 @@ For each placeholder / step:
    `.claude/skills/osb-app-ai-documentation/templates/annotation-snippet.js`
    (idempotent; re-inject after every page load).
 3. Apply masks (`references/sensitive-info.md`); log the counts.
-4. `osbAnnotate(osbFind('<exact label>'), { arrow: 'auto', label, mark })` — `mark` is a
-   LETTER and only when the shot has several targets.
+4. Pick ONE annotation kind per screenshot (`references/annotation-conventions.md`):
+   - **Name it** (orientation shot, the reader learns what a UI element is called):
+     `osbAnnotate(el, { arrow: {x, y}, label: '<UI name>' })` — box + arrow + label chip,
+     no letter. Place the arrow origin explicitly so it crosses no other content.
+   - **Point to it** (procedure shot, the guide text says "(A)", "(B)"):
+     `osbAnnotate(osbFind('<exact label>'), { mark: 'A' })` — box + LETTER badge only.
+     No arrow, no label; never `arrow: 'auto'`.
 5. `browser_take_screenshot` → `annotated-<slug>-NN-<step>.png`.
 6. `osbAnnotateClear()` → `browser_take_screenshot` → `<slug>-NN-<step>.png`.
 7. **Read both PNGs** and confirm: boxes landed on the right control, nothing sensitive
@@ -187,7 +192,7 @@ published guides in place; NeoDash reports (use `osb-neodash-ai-documentation`).
 
 Relative to `.claude/skills/osb-app-ai-documentation/`:
 
-- `templates/annotation-snippet.js` — `osbFind` (exact-label lookup), `osbAnnotate`/`osbAnnotateClear` (red box, arrow, label, letter badge), `osbMask`/`osbMaskMatching`/`osbMaskClear` (opaque cover over sensitive content).
+- `templates/annotation-snippet.js` — `osbFind` (exact-label lookup), `osbAnnotate`/`osbAnnotateClear` (red box; named arrow + label OR letter badge), `osbMask`/`osbMaskMatching`/`osbMaskClear` (opaque cover over sensitive content).
 - `templates/subsection-howto.md` — draft template for the guideline's subsection blocks A–F.
 - `references/guideline-rules.md` — guideline distilled: structure, voice, wording, callouts, what to hide.
 - `references/local-setup.md` — running API + frontend locally for capture (data choice, auth, ports, Playwright notes).

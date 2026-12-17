@@ -13,6 +13,7 @@ from clinical_mdr_api.domains.versioned_object_aggregate import (
 )
 from clinical_mdr_api.models.concepts.concept import VersionProperties
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import FilterKind, table_field
 from clinical_mdr_api.models.utils import BaseModel, InputModel, PatchInputModel
 from common.utils import convert_to_datetime
 
@@ -172,10 +173,11 @@ class CompactActivityInstanceClass(BaseModel):
     name: Annotated[
         str | None,
         Field(
-            json_schema_extra={
-                "source": "parent_class.has_latest_value.name",
-                "nullable": True,
-            },
+            json_schema_extra=table_field(
+                filter=FilterKind.FACET,
+                source="parent_class.has_latest_value.name",
+                nullable=True,
+            ),
         ),
     ] = None
 

@@ -565,6 +565,7 @@ class StudyArmSelectionService(StudySelectionMixin):
                 self._repos.ct_term_name_repository.term_specific_exists_by_uid,
                 arm_exists_callback_by=repos.study_arm_repository.arm_exists_by,
                 validate=validate,
+                order=selection_create_input.order,
             )
 
             # sync with DB and save the update
@@ -1001,6 +1002,7 @@ class StudyArmSelectionService(StudySelectionMixin):
                     self._repos.ct_term_name_repository.term_specific_exists_by_uid,
                     arm_exists_callback_by=repos.study_arm_repository.arm_exists_by,
                     validate=False,
+                    order=resolved_spec.order,
                 )
                 indexes.register_vo(new_selection)
                 created_vo_uids.add(new_selection.study_selection_uid)
@@ -1104,7 +1106,14 @@ class StudyArmSelectionService(StudySelectionMixin):
             else:
                 raise exceptions.MethodNotAllowedException(method=operation.method)
 
-        if patched_arm_uids:
+        # Appends and PATCHes never move an arm, but an insertion at an explicit
+        # order shifts arms already reported earlier in this batch.
+        insertion_requested = any(
+            isinstance(operation.content, StudySelectionArmCreateInput)
+            and operation.content.order is not None
+            for operation in operations
+        )
+        if patched_arm_uids or insertion_requested:
             study_arm_ar: StudySelectionArmAR = (
                 self._repos.study_arm_repository.find_by_study(study_uid=study_uid)
             )
@@ -1114,4 +1123,24 @@ class StudyArmSelectionService(StudySelectionMixin):
                         self._repos.ct_term_name_repository.term_specific_exists_by_uid,
                         arm_exists_callback_by=self._repos.study_arm_repository.arm_exists_by,
                     )
+            if insertion_requested:
+                self._set_final_orders_on_batch_results(study_arm_ar, results)
         return [result for result in results if result is not None]
+
+    @staticmethod
+    def _set_final_orders_on_batch_results(
+        study_arm_ar: StudySelectionArmAR,
+        results: list[StudySelectionArmBatchOutput | None],
+    ) -> None:
+        final_orders = {
+            selection.study_selection_uid: order
+            for order, selection in enumerate(
+                study_arm_ar.study_arms_selection, start=1
+            )
+        }
+        for result in results:
+            if result is None or not isinstance(result.content, StudySelectionArm):
+                continue
+            final_order = final_orders.get(result.content.arm_uid)
+            if final_order is not None:
+                result.content.order = final_order

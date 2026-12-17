@@ -1,4 +1,4 @@
-@REQ_ID:987736 @pending_implementation
+@REQ_ID:novo-osb-urs-create-study-definition @pending_implementation
 Feature: Studies - Manage Study - Study Core Attributes
 
     Background: User must be logged in

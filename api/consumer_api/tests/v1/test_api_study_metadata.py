@@ -8,8 +8,15 @@ from fastapi.testclient import TestClient
 from clinical_mdr_api.domains.study_definition_aggregates.study_metadata import (
     StudyStatus,
 )
+from clinical_mdr_api.domains.study_selections.study_design_population import (
+    StudyDesignPopulationType,
+)
+from clinical_mdr_api.domains.study_selections.study_selection_cohort import (
+    StudyCohortType,
+)
 from clinical_mdr_api.models.controlled_terminologies.ct_term import (
     SimpleCTTermNameWithConflictFlag,
+    SimpleTermModel,
 )
 from clinical_mdr_api.models.study_selections.study import (
     HighLevelStudyDesignJsonModel,
@@ -18,9 +25,44 @@ from clinical_mdr_api.models.study_selections.study import (
     StudyPatchRequestJsonModel,
     StudyPopulationJsonModel,
 )
+from clinical_mdr_api.models.study_selections.study_design_population import (
+    StudyDesignPopulationInput,
+)
+from clinical_mdr_api.models.study_selections.study_dictionary_selection import (
+    StudyDictionarySelectionInput,
+)
 from clinical_mdr_api.models.study_selections.study_epoch import StudyEpochEditInput
+from clinical_mdr_api.models.study_selections.study_selection import (
+    StudyCompoundDosingInput,
+    StudySelectionCompoundEditInput,
+)
+from clinical_mdr_api.models.study_selections.study_subgroup import (
+    StudySelectionSubgroupFactorCreateInput,
+    StudySelectionSubgroupLevelCreateInput,
+)
 from clinical_mdr_api.services.studies.study import StudyService
+from clinical_mdr_api.services.studies.study_activity_instance_selection import (
+    StudyActivityInstanceSelectionService,
+)
+from clinical_mdr_api.services.studies.study_compound_dosing_selection import (
+    StudyCompoundDosingSelectionService,
+)
+from clinical_mdr_api.services.studies.study_compound_selection import (
+    StudyCompoundSelectionService,
+)
+from clinical_mdr_api.services.studies.study_design_population import (
+    StudyDesignPopulationService,
+)
+from clinical_mdr_api.services.studies.study_dictionary_selection import (
+    StudyDictionarySelectionService,
+)
 from clinical_mdr_api.services.studies.study_epoch import StudyEpochService
+from clinical_mdr_api.services.studies.study_subgroup_factor_selection import (
+    StudySubgroupFactorSelectionService,
+)
+from clinical_mdr_api.services.studies.study_subgroup_level_selection import (
+    StudySubgroupLevelSelectionService,
+)
 from clinical_mdr_api.tests.integration.utils.api import inject_base_data
 from clinical_mdr_api.tests.integration.utils.factory_visit import (
     create_study_visit_codelists,
@@ -31,14 +73,14 @@ from clinical_mdr_api.tests.integration.utils.method_library import (
     edit_study_epoch,
     input_metadata_in_study,
 )
-from clinical_mdr_api.tests.integration.utils.utils import TestUtils
+from clinical_mdr_api.tests.integration.utils.utils import CT_CODELIST_UIDS, TestUtils
 from common.config import settings
 from consumer_api.consumer_api import app
 from consumer_api.tests.utils import assert_response_status_code, set_db
 
 BASE_URL = "/v1"
 
-# Test data counts (align with audit trail pattern, no activities)
+# Test data counts (align with audit trail pattern)
 total_studies: int = 5
 total_study_visits_version_1: int = 5
 
@@ -68,6 +110,11 @@ STUDY_METADATA_LISTING_TOP_LEVEL_KEYS = [
     "objectives",
     "endpoints",
     "auxiliary_devices",
+    "meddra_version",
+    "compounds",
+    "compound_dosings",
+    "subgroup_factors",
+    "design_populations",
 ]
 
 # StudyArmListingModel keys (for arms in study-metadata response)
@@ -83,6 +130,34 @@ STUDY_ARM_LISTING_KEYS = [
     "type",
 ]
 
+# StudyCompoundListingModel keys (for compounds in study-metadata response)
+STUDY_COMPOUND_LISTING_KEYS = [
+    "uid",
+    "order",
+    "compound_uid",
+    "compound_name",
+    "type_of_treatment",
+    "dosage_forms",
+    "other_information",
+]
+
+# StudyCompoundDosingListingModel keys (for compound_dosings in study-metadata response)
+STUDY_COMPOUND_DOSING_LISTING_KEYS = [
+    "uid",
+    "order",
+    "study_compound_uid",
+    "element_uid",
+    "dose_value",
+    "dose_unit_uid",
+    "dose_unit_name",
+    "free_text_dose_value",
+    "dose_frequency",
+    "free_text_dose_frequency",
+    "dose_collection_activity_instance_uid",
+    "dose_collection_activity_instance_name",
+    "dose_collection_topic_cd",
+]
+
 # CT term shape with codelist metadata (CTTermWithCodelistAndConflictFlag-like)
 CT_TERM_WITH_CONFLICT_KEYS = [
     "term_uid",
@@ -95,6 +170,13 @@ CT_TERM_WITH_CONFLICT_KEYS = [
     "queried_effective_date",
     "date_conflict",
 ]
+
+
+def assert_dictionary_term_object(term_value, field_name: str):
+    """Assert dictionary term response shape."""
+    assert isinstance(term_value, dict), f"{field_name} must be an object when present"
+    for key in DICTIONARY_TERM_WITH_CODELIST_KEYS:
+        assert key in term_value, f"{field_name} missing key: {key}"
 
 
 def assert_ct_conflict_object(term_value, field_name: str):
@@ -141,6 +223,31 @@ STUDY_BRANCH_ARM_LISTING_KEYS = [
     "order",
     "arm_uid",
     "rand_grp",
+]
+
+# StudyDesignPopulationListingModel keys (for design_populations in study-metadata response)
+STUDY_DESIGN_POPULATION_LISTING_KEYS = [
+    "uid",
+    "order",
+    "group_id",
+    "name",
+    "definition",
+    "notes",
+    "population_type",
+    "activity_instance",
+    "cohorts",
+]
+
+# StudyDesignPopulationCohortListingModel keys (for cohorts nested in design populations)
+STUDY_DESIGN_POPULATION_COHORT_LISTING_KEYS = [
+    "uid",
+    "order",
+    "name",
+    "short_name",
+    "code",
+    "no_subject",
+    "desc",
+    "data_response_value",
 ]
 
 # StudyCohortListingModel keys (for cohorts in study-metadata response)
@@ -304,6 +411,16 @@ STUDY_ATTRIBUTES_LISTING_KEYS = [
     "study_intent_nf",
 ]
 
+# DictionaryTermWithCodelist keys (items of therapy_area / indication / diag_grp)
+DICTIONARY_TERM_WITH_CODELIST_KEYS = [
+    "term_uid",
+    "name",
+    "dictionary_id",
+    "codelist_uid",
+    "codelist_name",
+    "library_name",
+]
+
 # StudyPopulationListingModel keys (for study_population in study-metadata response)
 STUDY_POPULATION_LISTING_KEYS = [
     "therapy_area",
@@ -340,6 +457,7 @@ STUDY_POPULATION_LISTING_KEYS = [
 db: Any
 study: Any
 studies: list[Any]
+meddra_term: Any
 study_visits: list[Any]
 project_id: str
 study_number: str
@@ -348,6 +466,237 @@ null_flavor_study: Any
 null_flavor_project_id: str
 null_flavor_study_number: str
 ae_lag_time_unit_uid: str
+compound_test_data: dict[str, Any]
+
+
+def _create_measured_subgroup_factor(study_uid: str) -> None:
+    """Create a subgroup factor measured by a CategoricFindings activity instance."""
+    activity_group = TestUtils.create_activity_group("Subgroup Factor Group")
+    activity_subgroup = TestUtils.create_activity_subgroup("Subgroup Factor Subgroup")
+    activity_instance_class = TestUtils.create_activity_instance_class(
+        name=settings.categoric_findings_class_name
+    )
+    assert activity_instance_class.uid is not None
+    activity = TestUtils.create_activity(
+        "Sex activity",
+        activity_groups=[activity_group.uid],
+        activity_subgroups=[activity_subgroup.uid],
+    )
+    activity_instance = TestUtils.create_activity_instance(
+        name="Sex",
+        name_sentence_case="sex",
+        activity_instance_class_uid=activity_instance_class.uid,
+        topic_code="SEXTOPIC",
+        adam_param_code="SEXPARAM",
+        nci_concept_id="C28421",
+        nci_concept_name="Sex",
+        is_required_for_activity=True,
+        activities=[activity.uid],
+        activity_subgroups=[activity_subgroup.uid],
+        activity_groups=[activity_group.uid],
+        activity_items=[],
+    )
+    StudySubgroupFactorSelectionService().make_selection(
+        study_uid=study_uid,
+        selection_create_input=StudySelectionSubgroupFactorCreateInput(
+            name="Sex",
+            short_name="SEX",
+            activity_instance_uid=activity_instance.uid,
+        ),
+    )
+
+
+def _create_dose_collection_instance(
+    study_uid: str,
+    soa_group_term_uid: str,
+    activity_group_uid: str,
+    activity_subgroup_uid: str,
+    activity_instance_class_uid: str,
+    name: str,
+    topic_code: str,
+) -> tuple[str, str]:
+    """Create an activity instance and select it on the study.
+
+    Returns the library activity instance uid and the study activity instance uid.
+    """
+    activity = TestUtils.create_activity(
+        f"{name} activity",
+        activity_groups=[activity_group_uid],
+        activity_subgroups=[activity_subgroup_uid],
+    )
+    activity_instance = TestUtils.create_activity_instance(
+        name=name,
+        name_sentence_case=name.lower(),
+        activity_instance_class_uid=activity_instance_class_uid,
+        topic_code=topic_code,
+        is_required_for_activity=True,
+        activities=[activity.uid],
+        activity_subgroups=[activity_subgroup_uid],
+        activity_groups=[activity_group_uid],
+        activity_items=[],
+    )
+    study_activity = TestUtils.create_study_activity(
+        study_uid=study_uid,
+        soa_group_term_uid=soa_group_term_uid,
+        activity_uid=activity.uid,
+        activity_group_uid=activity_group_uid,
+        activity_subgroup_uid=activity_subgroup_uid,
+        activity_instance_uid=activity_instance.uid,
+    )
+    study_activity_instances = (
+        StudyActivityInstanceSelectionService().get_all_selection(study_uid=study_uid)
+    )
+    study_activity_instance_uid = next(
+        instance.study_activity_instance_uid
+        for instance in study_activity_instances.items
+        if instance.study_activity_uid == study_activity.study_activity_uid
+    )
+    return activity_instance.uid, study_activity_instance_uid
+
+
+def _create_study_compounds_and_dosings(
+    study_uid: str, study_element_uid: str, soa_group_term_uid: str
+) -> None:
+    """Create two study compounds and two dosings on the given study.
+
+    The free text dosing is created first, on the second compound, so the dose
+    order (study-wide) differs from the compound order. That dosing also carries
+    the dose collection study activity instance; the other one uses library dose
+    and frequency.
+    """
+    global compound_test_data
+
+    type_of_treatment_codelist = TestUtils.create_ct_codelist(
+        name="Type of Treatment",
+        sponsor_preferred_name="Type of Treatment",
+        submission_value=settings.type_of_treatment_cl_submval,
+        extensible=True,
+        approve=True,
+    )
+    type_of_treatment_term = TestUtils.create_ct_term(
+        codelist_uid=type_of_treatment_codelist.codelist_uid,
+        sponsor_preferred_name="Investigational Treatment",
+        submission_value="INVTRT",
+    )
+    # Created in reverse alphabetical order, to show the list is sorted by name
+    tablet_term = TestUtils.create_ct_term(
+        codelist_uid=CT_CODELIST_UIDS.dosage_form,
+        sponsor_preferred_name="Tablet",
+        submission_value="TABLET",
+    )
+    capsule_term = TestUtils.create_ct_term(
+        codelist_uid=CT_CODELIST_UIDS.dosage_form,
+        sponsor_preferred_name="Capsule",
+        submission_value="CAPSULE",
+    )
+    frequency_term = TestUtils.create_ct_term(
+        codelist_uid=CT_CODELIST_UIDS.frequency,
+        sponsor_preferred_name="Once Daily",
+        submission_value="QD",
+    )
+    dose_value = TestUtils.create_numeric_value_with_unit(value=10, unit="mg")
+
+    compound_alpha = TestUtils.create_compound(name="Compound Alpha", approve=True)
+    compound_alpha_alias = TestUtils.create_compound_alias(
+        name="Compound Alpha alias", compound_uid=compound_alpha.uid, approve=True
+    )
+    compound_beta = TestUtils.create_compound(name="Compound Beta", approve=True)
+    compound_beta_alias = TestUtils.create_compound_alias(
+        name="Compound Beta alias", compound_uid=compound_beta.uid, approve=True
+    )
+    pharmaceutical_product = TestUtils.create_pharmaceutical_product(
+        dosage_form_uids=[tablet_term.term_uid, capsule_term.term_uid],
+        approve=True,
+    )
+    medicinal_product_alpha = TestUtils.create_medicinal_product(
+        name="Medicinal Product Alpha",
+        dose_value_uids=[dose_value.uid],
+        dose_frequency_uids=[frequency_term.term_uid],
+        pharmaceutical_product_uids=[pharmaceutical_product.uid],
+        compound_uid=compound_alpha.uid,
+        approve=True,
+    )
+    # No pharmaceutical product, so this compound has no dosage forms
+    medicinal_product_beta = TestUtils.create_medicinal_product(
+        name="Medicinal Product Beta",
+        compound_uid=compound_beta.uid,
+        approve=True,
+    )
+    study_compound_alpha = TestUtils.create_study_compound(
+        study_uid=study_uid,
+        compound_alias_uid=compound_alpha_alias.uid,
+        medicinal_product_uid=medicinal_product_alpha.uid,
+        type_of_treatment_uid=type_of_treatment_term.term_uid,
+        other_info="Take with water",
+    )
+    study_compound_beta = TestUtils.create_study_compound(
+        study_uid=study_uid,
+        compound_alias_uid=compound_beta_alias.uid,
+        medicinal_product_uid=medicinal_product_beta.uid,
+        other_info="Second compound",
+    )
+
+    # Dose collection study activity instance
+    activity_group = TestUtils.create_activity_group("Dose Collection Group")
+    activity_subgroup = TestUtils.create_activity_subgroup("Dose Collection Subgroup")
+    activity_instance_class = TestUtils.create_activity_instance_class(
+        name="Dose collection activity instance class"
+    )
+    assert activity_instance_class.uid is not None
+    activity_instance_uid, study_activity_instance_uid = (
+        _create_dose_collection_instance(
+            study_uid=study_uid,
+            soa_group_term_uid=soa_group_term_uid,
+            activity_group_uid=activity_group.uid,
+            activity_subgroup_uid=activity_subgroup.uid,
+            activity_instance_class_uid=activity_instance_class.uid,
+            name="Dose collection activity instance",
+            topic_code="DOSECOLL",
+        )
+    )
+
+    dosing_service = StudyCompoundDosingSelectionService()
+    free_text_dosing = dosing_service.make_selection(
+        study_uid=study_uid,
+        selection_create_input=StudyCompoundDosingInput(
+            study_compound_uid=study_compound_beta.study_compound_uid,
+            study_element_uid=study_element_uid,
+            free_text_dose_value="2 puffs",
+            free_text_dose_frequency="Every other day",
+            study_activity_instance_uid=study_activity_instance_uid,
+        ),
+    )
+    library_dosing = dosing_service.make_selection(
+        study_uid=study_uid,
+        selection_create_input=StudyCompoundDosingInput(
+            study_compound_uid=study_compound_alpha.study_compound_uid,
+            study_element_uid=study_element_uid,
+            dose_value_uid=dose_value.uid,
+            dose_frequency_uid=frequency_term.term_uid,
+        ),
+    )
+
+    compound_test_data = {
+        "compound_alpha_uid": compound_alpha.uid,
+        "compound_beta_uid": compound_beta.uid,
+        "compound_alpha_alias_uid": compound_alpha_alias.uid,
+        "compound_beta_alias_uid": compound_beta_alias.uid,
+        "medicinal_product_alpha_uid": medicinal_product_alpha.uid,
+        "medicinal_product_beta_uid": medicinal_product_beta.uid,
+        "study_compound_alpha_uid": study_compound_alpha.study_compound_uid,
+        "study_compound_beta_uid": study_compound_beta.study_compound_uid,
+        "type_of_treatment_term_uid": type_of_treatment_term.term_uid,
+        "frequency_term_uid": frequency_term.term_uid,
+        "dose_value_uid": dose_value.uid,
+        "dose_unit_uid": dose_value.unit_definition_uid,
+        "soa_group_term_uid": soa_group_term_uid,
+        "activity_group_uid": activity_group.uid,
+        "activity_subgroup_uid": activity_subgroup.uid,
+        "activity_instance_class_uid": activity_instance_class.uid,
+        "activity_instance_uid": activity_instance_uid,
+        "free_text_dosing_uid": free_text_dosing.study_compound_dosing_uid,
+        "library_dosing_uid": library_dosing.study_compound_dosing_uid,
+    }
 
 
 @pytest.fixture(scope="module")
@@ -358,7 +707,8 @@ def api_client(test_data):
 
 @pytest.fixture(scope="module")
 def test_data(api_client):
-    """Initialize test data: same non-activity components as audit trail (limit 5)."""
+    """Initialize test data: same components as audit trail (limit 5), plus
+    compounds, dosings and the one study activity backing dose collection."""
     db_name = "consumer-api-v1-papillons-study-metadata"
     global db
     db = set_db(db_name)
@@ -407,7 +757,8 @@ def test_data(api_client):
             )
         )
 
-    # Flowchart codelist + EFFICACY term (no activities)
+    # Flowchart codelist + EFFICACY term (SoA group of the dose collection
+    # study activity created further down)
     flowchart_codelist = TestUtils.create_ct_codelist(
         name="Flowchart Group",
         submission_value="FLWCRTGRP",
@@ -416,7 +767,7 @@ def test_data(api_client):
         extensible=True,
         approve=True,
     )
-    TestUtils.create_ct_term(
+    soa_group_term = TestUtils.create_ct_term(
         sponsor_preferred_name="EFFICACY",
         submission_value="EFFICACY",
         codelist_uid=flowchart_codelist.codelist_uid,
@@ -547,6 +898,36 @@ def test_data(api_client):
         number_of_subjects=50,
         branch_arm_uids=[branch_1_uid, branch_2_uid],
     )
+    # Design populations (before locking): a branching one with a linked cohort,
+    # and a general one without cohorts
+    branching_population = StudyDesignPopulationService().create(
+        study_uid=studies[0].uid,
+        population_input=StudyDesignPopulationInput(
+            group_id="POP1",
+            name="Branching population",
+            definition="Population used for branching",
+            notes="Branching notes",
+            population_type=StudyDesignPopulationType.STUDY_BRANCHING,
+        ),
+    )
+    StudyDesignPopulationService().create(
+        study_uid=studies[0].uid,
+        population_input=StudyDesignPopulationInput(
+            name="General population",
+            population_type=StudyDesignPopulationType.GENERAL,
+        ),
+    )
+    TestUtils.create_study_cohort(
+        study_uid=studies[0].uid,
+        name="Population Cohort",
+        short_name="PC",
+        code="COHP",
+        description="Cohort linked to a design population",
+        number_of_subjects=10,
+        arm_uids=[arm_1.arm_uid],
+        cohort_type=StudyCohortType.STUDY_BRANCHING,
+        design_population_uid=branching_population.uid,
+    )
 
     # Element subtype codelist and term for study elements (required by create_study_element)
     element_subtype_codelist = TestUtils.create_ct_codelist(
@@ -589,7 +970,7 @@ def test_data(api_client):
         submission_value="CRITRTP",
         extensible=True,
         approve=True,
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
     )
     TestUtils.create_ct_term(
         codelist_uid=criteria_type_codelist.codelist_uid,
@@ -600,7 +981,7 @@ def test_data(api_client):
         submission_value="Exclusion Criteria",
         concept_id="C25370",
         term_uid="C25370",
-        catalogue_name=settings.sdtm_ct_catalogue_name,
+        catalogue_name=settings.osb_ct_catalogue_name,
     )
     exclusion_criteria_template = TestUtils.create_criteria_template(
         name="Papillons exclusion criterion template",
@@ -635,6 +1016,60 @@ def test_data(api_client):
         study_uid=studies[0].uid,
         auxiliary_device_term_uid=auxiliary_device_term.term_uid,
     )
+    TestUtils.create_library(name="MedDRA", is_editable=True)
+    meddra_codelist = TestUtils.create_dictionary_codelist(
+        name="MedDRA Versions", library_name="MedDRA"
+    )
+    global meddra_term
+    meddra_term = SimpleTermModel(term_uid="DictionaryTerm_MEDDRA_27.1")
+    _create_final_dictionary_term(
+        meddra_codelist.codelist_uid,
+        meddra_term.term_uid,
+        "Version 27.1 (September 2024)",
+        "27.1",
+        "MedDRA",
+    )
+    ucum_codelist = TestUtils.create_dictionary_codelist(
+        name="UCUM", library_name="UCUM"
+    )
+    other_dictionary_term = SimpleTermModel(term_uid="DictionaryTerm_UCUM_mg")
+    _create_final_dictionary_term(
+        ucum_codelist.codelist_uid, other_dictionary_term.term_uid, "mg", "mg", "UCUM"
+    )
+    for selected_term, description in (
+        (meddra_term, "primary"),
+        (other_dictionary_term, "not a MedDRA version"),
+    ):
+        StudyDictionarySelectionService().create(
+            study_uid=studies[0].uid,
+            study_dictionary_selection_input=StudyDictionarySelectionInput(
+                dictionary_term_uid=selected_term.term_uid, description=description
+            ),
+        )
+    subgroup_factor = StudySubgroupFactorSelectionService().make_selection(
+        study_uid=studies[0].uid,
+        selection_create_input=StudySelectionSubgroupFactorCreateInput(
+            name="Age group", short_name="AGEGRP", code="SGF1", description="Age"
+        ),
+    )
+    assert subgroup_factor.subgroup_factor_uid is not None
+    for level_name, level_short_name in (("Adult", "ADULT"), ("Elderly", "ELDERLY")):
+        StudySubgroupLevelSelectionService().make_selection(
+            study_uid=studies[0].uid,
+            selection_create_input=StudySelectionSubgroupLevelCreateInput(
+                name=level_name,
+                short_name=level_short_name,
+                subgroup_factor_uid=subgroup_factor.subgroup_factor_uid,
+            ),
+        )
+    # Created before the lock so that version 1 contains them
+    _create_study_compounds_and_dosings(
+        study_uid=studies[0].uid,
+        study_element_uid=element_uid,
+        soa_group_term_uid=soa_group_term.term_uid,
+    )
+    compound_test_data["element_subtype_term_uid"] = element_subtype_term.term_uid
+    _create_measured_subgroup_factor(study_uid=studies[0].uid)
     study_service = StudyService()
     study_service.lock(
         uid=studies[0].uid,
@@ -765,6 +1200,301 @@ def test_get_study_metadata_auxiliary_devices_shape_and_content(api_client):
         device["device"]["codelist_submission_value"]
         == settings.auxiliary_device_cl_submval
     )
+
+
+def test_get_study_metadata_meddra_version_shape_and_content(api_client):
+    """GET /v1/papillons/study-metadata returns the single MedDRA version selected in the study."""
+    res = _get_study_metadata_response(api_client)
+    version = res["meddra_version"]
+    assert version["uid"]
+    assert version["description"] == "primary"
+    term = version["term"]
+    assert term["term_uid"] == meddra_term.term_uid
+    assert term["name"] == "Version 27.1 (September 2024)"
+    assert term["dictionary_id"] == "27.1"
+    assert term["codelist_name"] == "MedDRA Versions"
+    assert term["library_name"] == "MedDRA"
+
+
+def _assert_compounds_and_dosings(res: dict[str, Any]) -> None:
+    """Assert the compounds and compound_dosings created by the test_data fixture."""
+    compounds = res["compounds"]
+    assert [c["uid"] for c in compounds] == [
+        compound_test_data["study_compound_alpha_uid"],
+        compound_test_data["study_compound_beta_uid"],
+    ]
+    for compound in compounds:
+        assert set(compound) == set(STUDY_COMPOUND_LISTING_KEYS)
+    assert [c["order"] for c in compounds] == [1, 2]
+
+    alpha, beta = compounds
+    assert alpha["compound_uid"] == compound_test_data["compound_alpha_uid"]
+    assert alpha["compound_name"] == "Compound Alpha"
+    assert alpha["other_information"] == "Take with water"
+    assert_ct_conflict_object(alpha["type_of_treatment"], "compounds.type_of_treatment")
+    assert (
+        alpha["type_of_treatment"]["term_uid"]
+        == compound_test_data["type_of_treatment_term_uid"]
+    )
+    assert alpha["type_of_treatment"]["sponsor_preferred_name"] == (
+        "Investigational Treatment"
+    )
+    assert (
+        alpha["type_of_treatment"]["codelist_submission_value"]
+        == settings.type_of_treatment_cl_submval
+    )
+    # Sorted by name, and each form appears once
+    assert [f["sponsor_preferred_name"] for f in alpha["dosage_forms"]] == [
+        "Capsule",
+        "Tablet",
+    ]
+    for dosage_form in alpha["dosage_forms"]:
+        assert_ct_conflict_object(dosage_form, "compounds.dosage_forms")
+        assert (
+            dosage_form["codelist_submission_value"] == settings.dosage_form_cl_submval
+        )
+
+    assert beta["compound_uid"] == compound_test_data["compound_beta_uid"]
+    assert beta["compound_name"] == "Compound Beta"
+    assert beta["other_information"] == "Second compound"
+    assert beta["type_of_treatment"] is None
+    assert beta["dosage_forms"] == []
+
+    dosings = res["compound_dosings"]
+    # Dose order is study-wide: the free text dosing of the second compound was
+    # created first, so it comes before the first compound's dosing
+    assert [d["uid"] for d in dosings] == [
+        compound_test_data["free_text_dosing_uid"],
+        compound_test_data["library_dosing_uid"],
+    ]
+    for dosing in dosings:
+        assert set(dosing) == set(STUDY_COMPOUND_DOSING_LISTING_KEYS)
+    assert [d["order"] for d in dosings] == [1, 2]
+
+    compound_uids = {c["uid"] for c in compounds}
+    element_uids = {e["uid"] for e in res["elements"]}
+    for dosing in dosings:
+        assert dosing["study_compound_uid"] in compound_uids
+        assert dosing["element_uid"] in element_uids
+
+    free_text, library = dosings
+    assert (
+        free_text["study_compound_uid"] == compound_test_data["study_compound_beta_uid"]
+    )
+    assert free_text["free_text_dose_value"] == "2 puffs"
+    assert free_text["free_text_dose_frequency"] == "Every other day"
+    assert free_text["dose_value"] is None
+    assert free_text["dose_unit_uid"] is None
+    assert free_text["dose_unit_name"] is None
+    assert free_text["dose_frequency"] is None
+    assert (
+        free_text["dose_collection_activity_instance_uid"]
+        == compound_test_data["activity_instance_uid"]
+    )
+    assert (
+        free_text["dose_collection_activity_instance_name"]
+        == "Dose collection activity instance"
+    )
+    assert free_text["dose_collection_topic_cd"] == "DOSECOLL"
+
+    assert (
+        library["study_compound_uid"] == compound_test_data["study_compound_alpha_uid"]
+    )
+    assert library["dose_value"] == 10
+    assert library["dose_unit_uid"] == compound_test_data["dose_unit_uid"]
+    assert library["dose_unit_name"] == "mg"
+    assert library["free_text_dose_value"] is None
+    assert_ct_conflict_object(
+        library["dose_frequency"], "compound_dosings.dose_frequency"
+    )
+    assert (
+        library["dose_frequency"]["term_uid"]
+        == compound_test_data["frequency_term_uid"]
+    )
+    assert library["dose_frequency"]["sponsor_preferred_name"] == "Once Daily"
+    assert (
+        library["dose_frequency"]["codelist_submission_value"]
+        == settings.dose_frequency_cl_submval
+    )
+    assert library["free_text_dose_frequency"] is None
+    assert library["dose_collection_activity_instance_uid"] is None
+    assert library["dose_collection_activity_instance_name"] is None
+    assert library["dose_collection_topic_cd"] is None
+
+
+def test_get_study_metadata_compounds_shape_and_content(api_client):
+    """GET /v1/papillons/study-metadata returns the study's compounds and dosings."""
+    _assert_compounds_and_dosings(_get_study_metadata_response(api_client))
+
+
+def test_get_study_metadata_compounds_locked_version(api_client):
+    """A locked study version returns the compounds and dosings it was locked with."""
+    response = api_client.get(
+        f"{BASE_URL}/papillons/study-metadata",
+        params={
+            "project_id": project_id,
+            "study_number": study_number,
+            "study_value_version": "1",
+        },
+    )
+    assert_response_status_code(response, 200)
+    res = response.json()
+    # study_version is rendered through float(), so version 1 reads "1.0"
+    assert float(res["study_version"]) == 1
+    _assert_compounds_and_dosings(res)
+
+
+def test_get_study_metadata_compounds_isolated_per_locked_version(api_client):
+    """Each locked version returns its own compounds, dosings and their links.
+
+    Version 1 is locked with one compound and one dosing. Version 2 then edits the
+    compound, moves the dosing to a new element and a new dose collection
+    instance, and adds a second compound. Version 1 must still return what it was
+    locked with, and version 2 the changes, without links leaking between them.
+    """
+    study = TestUtils.create_study(acronym=f"MCP-CV-{TestUtils.random_str(4)}")
+    TestUtils.set_study_title(study.uid, study_title="MCP compound versions study")
+
+    def _element(name: str, code: str) -> str:
+        element = TestUtils.create_study_element(
+            study_uid=study.uid,
+            name=name,
+            short_name=code,
+            code=code,
+            element_subtype_uid=compound_test_data["element_subtype_term_uid"],
+        )
+        assert element.element_uid is not None
+        return element.element_uid
+
+    def _dose_collection(name: str, topic_code: str) -> tuple[str, str]:
+        return _create_dose_collection_instance(
+            study_uid=study.uid,
+            soa_group_term_uid=compound_test_data["soa_group_term_uid"],
+            activity_group_uid=compound_test_data["activity_group_uid"],
+            activity_subgroup_uid=compound_test_data["activity_subgroup_uid"],
+            activity_instance_class_uid=compound_test_data[
+                "activity_instance_class_uid"
+            ],
+            name=name,
+            topic_code=topic_code,
+        )
+
+    # Version 1. Version 2's dose collection instance is created first, so it is
+    # the older one: picking the newest linked instance can't pass by accident.
+    element_v1_uid = _element("Version 1 element", "V1EL")
+    instance_v2_uid, study_instance_v2_uid = _dose_collection(
+        "Version 2 dose collection", "DOSECOLLV2"
+    )
+    instance_v1_uid, study_instance_v1_uid = _dose_collection(
+        "Version 1 dose collection", "DOSECOLLV1"
+    )
+    study_compound = TestUtils.create_study_compound(
+        study_uid=study.uid,
+        compound_alias_uid=compound_test_data["compound_alpha_alias_uid"],
+        medicinal_product_uid=compound_test_data["medicinal_product_alpha_uid"],
+        type_of_treatment_uid=compound_test_data["type_of_treatment_term_uid"],
+        other_info="Version 1 info",
+    )
+    dosing = StudyCompoundDosingSelectionService().make_selection(
+        study_uid=study.uid,
+        selection_create_input=StudyCompoundDosingInput(
+            study_compound_uid=study_compound.study_compound_uid,
+            study_element_uid=element_v1_uid,
+            dose_value_uid=compound_test_data["dose_value_uid"],
+            dose_frequency_uid=compound_test_data["frequency_term_uid"],
+            study_activity_instance_uid=study_instance_v1_uid,
+        ),
+    )
+    StudyService().lock(
+        uid=study.uid,
+        change_description="lock version 1",
+        reason_for_lock_term_uid=_test_data_dict["reason_for_lock_terms"][0].term_uid,
+    )
+
+    # Version 2
+    StudyService().unlock(
+        uid=study.uid,
+        reason_for_unlock_term_uid=_test_data_dict["reason_for_unlock_terms"][
+            0
+        ].term_uid,
+    )
+    element_v2_uid = _element("Version 2 element", "V2EL")
+    StudyCompoundSelectionService().patch_selection(
+        study_uid=study.uid,
+        study_selection_uid=study_compound.study_compound_uid,
+        selection_update_input=StudySelectionCompoundEditInput(
+            other_info="Version 2 info"
+        ),
+    )
+    StudyCompoundDosingSelectionService().patch_selection(
+        study_uid=study.uid,
+        study_selection_uid=dosing.study_compound_dosing_uid,
+        selection_update_input=StudyCompoundDosingInput(
+            study_compound_uid=study_compound.study_compound_uid,
+            study_element_uid=element_v2_uid,
+            study_activity_instance_uid=study_instance_v2_uid,
+        ),
+    )
+    added_compound = TestUtils.create_study_compound(
+        study_uid=study.uid,
+        compound_alias_uid=compound_test_data["compound_beta_alias_uid"],
+        medicinal_product_uid=compound_test_data["medicinal_product_beta_uid"],
+        other_info="Added in version 2",
+    )
+    StudyService().lock(
+        uid=study.uid,
+        change_description="lock version 2",
+        reason_for_lock_term_uid=_test_data_dict["reason_for_lock_terms"][0].term_uid,
+    )
+
+    id_metadata = study.current_metadata.identification_metadata
+
+    def _get_version(version: str) -> dict[str, Any]:
+        response = api_client.get(
+            f"{BASE_URL}/papillons/study-metadata",
+            params={
+                "project_id": id_metadata.project_number,
+                "study_number": id_metadata.study_number,
+                "study_value_version": version,
+            },
+        )
+        assert_response_status_code(response, 200)
+        res = response.json()
+        # Every dosing joins to a compound and an element of the same version
+        compound_uids = {c["uid"] for c in res["compounds"]}
+        element_uids = {e["uid"] for e in res["elements"]}
+        for item in res["compound_dosings"]:
+            assert item["study_compound_uid"] in compound_uids
+            assert item["element_uid"] in element_uids
+        return res
+
+    version_1 = _get_version("1")
+    assert [c["uid"] for c in version_1["compounds"]] == [
+        study_compound.study_compound_uid
+    ]
+    assert version_1["compounds"][0]["other_information"] == "Version 1 info"
+    assert [e["uid"] for e in version_1["elements"]] == [element_v1_uid]
+    assert len(version_1["compound_dosings"]) == 1
+    dosing_v1 = version_1["compound_dosings"][0]
+    assert dosing_v1["uid"] == dosing.study_compound_dosing_uid
+    assert dosing_v1["element_uid"] == element_v1_uid
+    assert dosing_v1["dose_collection_activity_instance_uid"] == instance_v1_uid
+    assert dosing_v1["dose_collection_topic_cd"] == "DOSECOLLV1"
+
+    version_2 = _get_version("2")
+    assert [c["uid"] for c in version_2["compounds"]] == [
+        study_compound.study_compound_uid,
+        added_compound.study_compound_uid,
+    ]
+    assert version_2["compounds"][0]["other_information"] == "Version 2 info"
+    assert version_2["compounds"][1]["other_information"] == "Added in version 2"
+    # The dosing is the same selection, edited, not a duplicate
+    assert len(version_2["compound_dosings"]) == 1
+    dosing_v2 = version_2["compound_dosings"][0]
+    assert dosing_v2["uid"] == dosing.study_compound_dosing_uid
+    assert dosing_v2["element_uid"] == element_v2_uid
+    assert dosing_v2["dose_collection_activity_instance_uid"] == instance_v2_uid
+    assert dosing_v2["dose_collection_topic_cd"] == "DOSECOLLV2"
 
 
 def test_get_study_metadata_arms_date_conflict_true_on_ct_package_mismatch(api_client):
@@ -1465,7 +2195,7 @@ def test_get_study_metadata_study_population_shape_and_content(api_client):
             ), f"study_population.{list_key} must be a list"
             for item in study_population[list_key]:
                 assert isinstance(item, dict), f"{list_key} items must be dicts"
-                assert_ct_conflict_object(item, f"study_population.{list_key}[]")
+                assert_dictionary_term_object(item, f"study_population.{list_key}[]")
         plan_no_subject = study_population.get("plan_no_subject")
         assert plan_no_subject is None or isinstance(
             plan_no_subject, int
@@ -1793,6 +2523,111 @@ def test_get_study_metadata_age_rules_resolved(api_client):
         assert rule["codelist_submission_value"] == submission_value
 
 
+def _create_final_dictionary_term(
+    codelist_uid: str, term_uid: str, name: str, dictionary_id: str, library_name: str
+):
+    """Seed a Final dictionary term with a fixed uid.
+
+    Base data already holds DictionaryTerm_000001..5, so terms created through the
+    service (counter-based uids) would collide with them.
+    """
+    db.cypher_query(
+        """
+        MATCH (codelist:DictionaryCodelistRoot {uid: $codelist_uid})
+        MATCH (library:Library {name: $library_name})
+        CREATE (root:DictionaryTermRoot {uid: $term_uid})
+        CREATE (root)-[:LATEST]->(value:DictionaryTermValue {
+            name: $name, name_sentence_case: toLower($name),
+            dictionary_id: $dictionary_id
+        })
+        CREATE (root)-[:LATEST_FINAL]->(value)
+        CREATE (root)-[version:HAS_VERSION {
+            change_description: "Approved version",
+            start_date: datetime("2020-06-26T00:00:00"),
+            status: "Final",
+            author_id: "unknown-user",
+            version: "1.0"
+        }]->(value)
+        CREATE (codelist)-[:HAS_TERM]->(root)
+        CREATE (library)-[:CONTAINS_DICTIONARY_TERM]->(root)
+        """,
+        params={
+            "codelist_uid": codelist_uid,
+            "library_name": library_name,
+            "term_uid": term_uid,
+            "name": name,
+            "dictionary_id": dictionary_id,
+        },
+    )
+
+
+def test_get_study_metadata_study_population_dictionary_terms_resolved(api_client):
+    """therapy_area, indication and diag_grp resolve SNOMED dictionary terms with their codelist."""
+    codelist = TestUtils.create_dictionary_codelist(
+        name="DiseaseDisorder", library_name="SNOMED"
+    )
+    diabetes = SimpleTermModel(term_uid="DictionaryTerm_SNOMED_73211009")
+    autoimmune = SimpleTermModel(term_uid="DictionaryTerm_SNOMED_85828009")
+    for term, name, dictionary_id in (
+        (diabetes, "Diabetes mellitus", "73211009"),
+        (autoimmune, "Autoimmune disease", "85828009"),
+    ):
+        _create_final_dictionary_term(
+            codelist.codelist_uid, term.term_uid, name, dictionary_id, "SNOMED"
+        )
+    population_study = TestUtils.create_study(
+        acronym=f"MCP-POP-{TestUtils.random_str(4)}"
+    )
+    TestUtils.set_study_title(population_study.uid, study_title="Population study")
+    _patch_and_lock_study(
+        population_study.uid,
+        study_population=StudyPopulationJsonModel(
+            therapeutic_area_codes=[diabetes],
+            disease_condition_or_indication_codes=[
+                diabetes,
+                autoimmune,
+            ],
+            diagnosis_group_codes=[autoimmune],
+        ),
+    )
+    identification = population_study.current_metadata.identification_metadata
+    response = api_client.get(
+        f"{BASE_URL}/papillons/study-metadata",
+        params={
+            "project_id": identification.project_number,
+            "study_number": identification.study_number,
+            "datetime": "2099-12-30T00:00:00Z",
+        },
+    )
+    assert_response_status_code(response, 200)
+    study_population = response.json()["study_population"]
+
+    assert study_population["indication"] == [
+        {
+            "term_uid": diabetes.term_uid,
+            "name": "Diabetes mellitus",
+            "dictionary_id": "73211009",
+            "codelist_uid": codelist.codelist_uid,
+            "codelist_name": "DiseaseDisorder",
+            "library_name": "SNOMED",
+        },
+        {
+            "term_uid": autoimmune.term_uid,
+            "name": "Autoimmune disease",
+            "dictionary_id": "85828009",
+            "codelist_uid": codelist.codelist_uid,
+            "codelist_name": "DiseaseDisorder",
+            "library_name": "SNOMED",
+        },
+    ]
+    assert [t["term_uid"] for t in study_population["therapy_area"]] == [
+        diabetes.term_uid
+    ]
+    assert [t["term_uid"] for t in study_population["diag_grp"]] == [
+        autoimmune.term_uid
+    ]
+
+
 # Keep last: rewrites every SDTM CT package date, which breaks later study locks.
 def test_get_study_metadata_null_flavors_date_conflict_true_on_ct_package_mismatch(
     api_client,
@@ -1805,3 +2640,74 @@ def test_get_study_metadata_null_flavors_date_conflict_true_on_ct_package_mismat
     assert (
         study_type["stype_nf"]["date_conflict"] is True
     ), "expected date_conflict=True for study_type.stype_nf"
+
+
+def test_get_study_metadata_subgroup_factors_and_levels(api_client):
+    """GET /v1/papillons/study-metadata returns subgroup factors with their levels nested."""
+    res = _get_study_metadata_response(api_client)
+    assert "subgroup_levels" not in res
+    factors = res["subgroup_factors"]
+    assert [f["name"] for f in factors] == ["Age group", "Sex"]
+    factor = factors[0]
+    assert factor["name"] == "Age group"
+    assert factor["short_name"] == "AGEGRP"
+    assert factor["code"] == "SGF1"
+    assert factor["desc"] == "Age"
+    assert factor["activity_instance"] is None
+    levels = factor["subgroup_levels"]
+    assert [lvl["name"] for lvl in levels] == ["Adult", "Elderly"]
+    assert [lvl["short_name"] for lvl in levels] == ["ADULT", "ELDERLY"]
+    assert [lvl["order"] for lvl in levels] == sorted(lvl["order"] for lvl in levels)
+    assert all(lvl["data_response_value"] is None for lvl in levels)
+
+    measured = factors[1]
+    assert measured["subgroup_levels"] == []
+    activity_instance = measured["activity_instance"]
+    assert activity_instance["uid"]
+    assert activity_instance["name"] == "Sex"
+    assert activity_instance["topic_code"] == "SEXTOPIC"
+    assert activity_instance["param_code"] == "SEXPARAM"
+    assert activity_instance["nci_concept_id"] == "C28421"
+    assert activity_instance["nci_concept_name"] == "Sex"
+    assert activity_instance["version"] == "1.0"
+
+
+def test_get_study_metadata_design_populations_with_cohorts(api_client):
+    """GET /v1/papillons/study-metadata returns design populations with their linked cohorts nested."""
+    res = _get_study_metadata_response(api_client)
+    populations = res["design_populations"]
+    assert [p["name"] for p in populations] == [
+        "Branching population",
+        "General population",
+    ]
+    assert [p["order"] for p in populations] == sorted(p["order"] for p in populations)
+    for population in populations:
+        for key in STUDY_DESIGN_POPULATION_LISTING_KEYS:
+            assert key in population, f"Design population missing key: {key}"
+
+    branching, general = populations
+    assert branching["uid"]
+    assert branching["group_id"] == "POP1"
+    assert branching["definition"] == "Population used for branching"
+    assert branching["notes"] == "Branching notes"
+    assert branching["population_type"] == "STUDY_BRANCHING"
+    assert branching["activity_instance"] is None
+    assert general["population_type"] == "GENERAL"
+    assert general["cohorts"] == []
+
+    cohorts = branching["cohorts"]
+    assert [c["name"] for c in cohorts] == ["Population Cohort"]
+    cohort = cohorts[0]
+    for key in STUDY_DESIGN_POPULATION_COHORT_LISTING_KEYS:
+        assert key in cohort, f"Design population cohort missing key: {key}"
+    assert cohort["short_name"] == "PC"
+    assert cohort["code"] == "COHP"
+    assert cohort["no_subject"] == 10
+    assert cohort["desc"] == "Cohort linked to a design population"
+    assert cohort["data_response_value"] is None
+    # Cohorts not linked to a population stay out of the nested lists
+    assert "Cohort 1" not in {c["name"] for p in populations for c in p["cohorts"]}
+    # The existing top-level cohorts list is unchanged and still has all cohorts
+    assert {"Cohort 1", "Cohort 2", "Population Cohort"} <= {
+        c["name"] for c in res["cohorts"]
+    }

@@ -3,6 +3,7 @@ from typing import Any
 
 from neomodel import db
 
+from clinical_mdr_api.domain_repositories._utils.transactions import ensure_transaction
 from clinical_mdr_api.domain_repositories.models.generic import (
     Library,
     VersionRelationship,
@@ -24,7 +25,6 @@ from clinical_mdr_api.models.odms.common_models import (
     OdmTranslatedTextModel,
 )
 from clinical_mdr_api.models.odms.form import OdmForm
-from clinical_mdr_api.services._utils import ensure_transaction
 from common.utils import convert_to_datetime
 
 
@@ -203,10 +203,10 @@ class FormRepository(OdmGenericRepository[OdmFormAR]):
             + ", ".join(self._get_computed_field_expressions().values())
             + """
             WITH *,
-            apoc.coll.toSet([item_group in item_groups | item_group.uid]) AS item_group_uids,
-            apoc.coll.toSet([vendor_element in vendor_elements | vendor_element.uid]) AS vendor_element_uids,
-            apoc.coll.toSet([vendor_attribute in vendor_attributes | vendor_attribute.uid]) AS vendor_attribute_uids,
-            apoc.coll.toSet([vendor_element_attribute in vendor_element_attributes | vendor_element_attribute.uid]) AS vendor_element_attribute_uids
+            coll.distinct([item_group in item_groups | item_group.uid]) AS item_group_uids,
+            coll.distinct([vendor_element in vendor_elements | vendor_element.uid]) AS vendor_element_uids,
+            coll.distinct([vendor_attribute in vendor_attributes | vendor_attribute.uid]) AS vendor_attribute_uids,
+            coll.distinct([vendor_element_attribute in vendor_element_attributes | vendor_element_attribute.uid]) AS vendor_element_attribute_uids
             """
         )
 

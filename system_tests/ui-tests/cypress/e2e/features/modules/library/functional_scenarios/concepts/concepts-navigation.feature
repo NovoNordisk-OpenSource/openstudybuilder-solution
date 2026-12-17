@@ -1,4 +1,4 @@
-@REQ_ID:1070683 @smoke_test
+@REQ_ID:novo-osb-urs-concept-definitions @smoke_test
 
 Feature: Library - Concepts - Activities - Navigation
     As a user I want to navigate to each page

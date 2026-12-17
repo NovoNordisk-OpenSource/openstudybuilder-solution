@@ -250,10 +250,26 @@ def get_activity_item_classes(
             description="Optionally, the uid of a dataset to filter relevant activity item classes against"
         ),
     ] = None,
+    is_for_collected: Annotated[
+        bool | None,
+        Query(
+            description="Optionally, return only activity item classes whose link to the activity instance class has this is_for_collected value"
+        ),
+    ] = None,
+    is_for_derived: Annotated[
+        bool | None,
+        Query(
+            description="Optionally, return only activity item classes whose link to the activity instance class has this is_for_derived value"
+        ),
+    ] = None,
 ) -> list[CompactActivityItemClassForInstanceClass]:
     service = ActivityItemClassService()
     return service.get_all_for_activity_instance_class(
-        activity_instance_class_uid, ig_uid, dataset_uid
+        activity_instance_class_uid,
+        ig_uid,
+        dataset_uid,
+        is_for_collected,
+        is_for_derived,
     )
 
 

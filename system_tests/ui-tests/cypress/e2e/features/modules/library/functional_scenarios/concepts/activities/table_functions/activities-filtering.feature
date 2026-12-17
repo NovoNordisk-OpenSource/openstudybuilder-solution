@@ -1,4 +1,4 @@
-@REQ_ID:1070683 @skip_on_prv_val
+@REQ_ID:novo-osb-urs-concept-definitions @skip_on_prv_val
 
 Feature: Library - Concepts - Activities - Activities - Filtering
     As a user, I want to manage every Activities in the Concepts Library
@@ -11,7 +11,7 @@ Feature: Library - Concepts - Activities - Activities - Filtering
         Then The Final status is selected by default
 
     Scenario: [Table][Filtering][Status selection] User must be able to use status selection to filter instance depending on its status
-        When [API] Activity in status Draft exists
+        When [API] Activity in status Draft in version < 1.0 exists
         When User sets status filter to 'final'
         And Activity is searched for and not found
         When User sets status filter to 'draft'

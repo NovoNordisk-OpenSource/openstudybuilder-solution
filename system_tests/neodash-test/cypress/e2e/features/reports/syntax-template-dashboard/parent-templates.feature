@@ -1,5 +1,5 @@
-@REQ_ID:1070684
-@REQ_ID:1070686
+@REQ_ID:novo-osb-urs-syntax-templates
+@REQ_ID:novo-osb-urs-view-instantiations-syntax-templates
 @neodash_tests
 Feature: Syntax Template Dashboard - Parent Templates
 

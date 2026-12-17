@@ -1,5 +1,5 @@
-@REQ_ID:1070684
-@REQ_ID:1070686
+@REQ_ID:novo-osb-urs-syntax-templates
+@REQ_ID:novo-osb-urs-view-instantiations-syntax-templates
 @neodash_tests
 Feature: Syntax Template Dashboard - Readme
 
@@ -14,7 +14,9 @@ Feature: Syntax Template Dashboard - Readme
         Then The following set of neoDash reports are displayed
             | report |
             | Guide  |
-
+        And The panel 'Guide' displays 'browsing Syntax Template related data'
+        And The panel 'Guide' displays 'Select Template Parameter Value'
+        And The panel 'Guide' displays 'Parent Templates'
 
 
 

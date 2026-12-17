@@ -1,9 +1,7 @@
-let tableBodyLocator = 'table tbody'
-let tableBodyLocatorInPopUp = '.v-sheet table tbody'
-let tableRowLocator = 'table tbody tr'
-let tableHeaderLocator = 'table thead'
-let tableHeaderCellLocator = 'table thead th'
-let tableHeaderCellLocatorInPopUp = '.v-sheet table thead th'
+let tableBodyLocator = (inOverlay) => inOverlay ? '.v-overlay table tbody' : 'table tbody'
+let tableRowLocator = (inOverlay) => inOverlay ? '.v-overlay table tbody tr' : 'table tbody tr'
+let tableHeaderLocator = (inOverlay) => inOverlay ? '.v-overlay table thead' : 'table thead'
+let tableHeaderCellLocator = (inOverlay) => inOverlay ? '.v-overlay table thead th' : 'table thead th'
 let expandActionsLocator = 'table-item-action-button'
 let regex = (column) => new RegExp(`^${column}$`, 'g')
 
@@ -28,25 +26,25 @@ Cypress.Commands.add('performActionOnFlaggedItem', (action) => {
     cy.clickButton(action)
 })
 
-Cypress.Commands.add('clickTableActionsButton', (rowIndex) => {
-    cy.get(tableRowLocator).filter(':visible').eq(rowIndex).within(() => cy.clickButton('table-item-action-button', true))
+Cypress.Commands.add('clickTableActionsButton', (rowIndex, inOverlay = false) => {
+    cy.get(tableRowLocator(inOverlay)).filter(':visible').eq(rowIndex).within(() => cy.clickButton('table-item-action-button', true))
 })
 
-Cypress.Commands.add('clickHeaderActionsButton', (headerName) => {
-    cy.get(tableHeaderLocator).filter(':visible').contains(headerName).parent().find('button').click()
+Cypress.Commands.add('clickHeaderActionsButton', (headerName, inOverlay = false) => {
+    cy.get(tableHeaderLocator(inOverlay)).filter(':visible').contains(headerName).parent().find('button').click()
 })
 
-Cypress.Commands.add('searchAndCheckPresence', (value, shouldBePresent) => {
+Cypress.Commands.add('searchAndCheckPresence', (value, shouldBePresent, inOverlay = false) => {
     cy.waitForTable()
     cy.searchFor(value)
-    shouldBePresent ? cy.tableContains(value) : cy.confirmNoResultsFound(value)
+    shouldBePresent ? cy.tableContains(value) : cy.confirmNoResultsFound(inOverlay)
 })
 
-Cypress.Commands.add('checkIfMoreThanOneResultFound', () => cy.get(tableRowLocator).should('have.length.above', 1))
+Cypress.Commands.add('checkIfMoreThanOneResultFound', (inOverlay = false) => cy.get(tableRowLocator(inOverlay)).should('have.length.above', 1))
 
-Cypress.Commands.add('checkOnlyOneResultReturned', () => cy.get(tableRowLocator).should('have.length', 1))
+Cypress.Commands.add('checkOnlyOneResultReturned', (inOverlay = false) => cy.get(tableRowLocator(inOverlay)).should('have.length', 1))
 
-Cypress.Commands.add('confirmNoResultsFound', () => cy.get(tableRowLocator).should('have.text', 'No data available'))
+Cypress.Commands.add('confirmNoResultsFound', (inOverlay = false) => cy.get(tableRowLocator(inOverlay)).should('have.text', 'No data available'))
 
 Cypress.Commands.add('searchFor', (value) => {
     cy.get(`[data-cy="search-field"] input`).then(el => {
@@ -63,9 +61,9 @@ Cypress.Commands.add('searchForInPopUp', (value) => {
     cy.wait(1500)
 })
 
-Cypress.Commands.add('headerContains', (value) => {
+Cypress.Commands.add('headerContains', (value, inOverlay = false) => {
     cy.get('button.v-btn--loading').should('not.exist')
-    cy.get(tableHeaderLocator).should('contain', value.toString())
+    cy.get(tableHeaderLocator(inOverlay)).should('contain', value.toString())
 })
 
 Cypress.Commands.add('tableContains', (value) => {
@@ -76,57 +74,48 @@ Cypress.Commands.add('tableContainsPredefinedData', (dataTable) => {
     dataTable.hashes().forEach(data => cy.checkRowByIndex(data.row, data.column, data.value))
 })
 
-Cypress.Commands.add('checkRowByIndex', (rowIndex, columnName, expected) => {
-    checkValue(rowIndex, columnName, expected)
+Cypress.Commands.add('checkRowByIndex', (rowIndex, columnName, expected, inOverlay = false) => {
+    checkValue(rowIndex, columnName, expected, inOverlay)
 })
 
-Cypress.Commands.add('checkLastRow', (columnName, expectedValue) => {
-    cy.get(tableRowLocator).then(rows => checkValue(rows.length - 1, columnName, expectedValue))
+Cypress.Commands.add('checkLastRow', (columnName, expectedValue, inOverlay = false) => {
+    cy.get(tableRowLocator(inOverlay)).then(rows => checkValue(rows.length - 1, columnName, expectedValue, inOverlay))
 })
 
-Cypress.Commands.add('getRowIndex', (rowKey) => {
-    return cy.contains(tableRowLocator, rowKey).invoke('index')
+Cypress.Commands.add('getRowIndex', (rowKey, inOverlay = false) => {
+    return cy.contains(tableRowLocator(inOverlay), rowKey).invoke('index')
 })
 
-Cypress.Commands.add('getCellValue', (rowIndex, columnName) => {
-    return getCellByName(rowIndex, columnName).invoke('text')
+Cypress.Commands.add('getCellValue', (rowIndex, columnName, inOverlay = false) => {
+    return getCellByName(rowIndex, columnName, inOverlay).invoke('text')
 })
 
-Cypress.Commands.add('getCellValueNoVisibilityCheck', (rowIndex, columnName) => {
-    return getCellByNameNoVisibilityCheck(rowIndex, columnName).invoke('text')
+Cypress.Commands.add('getCellValueNoVisibilityCheck', (rowIndex, columnName, inOverlay = false) => {
+    return getCellByNameNoVisibilityCheck(rowIndex, columnName, inOverlay).invoke('text')
 })
 
-Cypress.Commands.add('getCellValueInPopUp', (rowIndex, columnName) => {
-    return getCellByNameInPopUp(rowIndex, columnName).invoke('text')
-})
-
-Cypress.Commands.add('addTableFilter', (filerName) => {
+Cypress.Commands.add('addTableFilter', (filerName, inOverlay = false) => {
     cy.waitForTable()
-    cy.contains(tableHeaderCellLocator, filerName).find('button').click()
+    cy.contains(tableHeaderCellLocator(inOverlay), filerName).find('button').click()
     cy.contains('.v-overlay__content .v-list-item', 'Add to filter').click()
 })
 
-function getCellByName(rowIndex, columnName) {
-    return cy.contains(tableHeaderCellLocator, regex(columnName))
+function getCellByName(rowIndex, columnName, inOverlay) {
+    return cy.contains(tableHeaderCellLocator(inOverlay), regex(columnName))
             .invoke('index')
-            .then((columnIndex) => cy.get(tableBodyLocator).filter(':visible').find('tr').eq(rowIndex).find('td').eq(columnIndex))
+            .then((columnIndex) => cy.get(tableBodyLocator(inOverlay)).filter(':visible').find('tr').eq(rowIndex).find('td').eq(columnIndex))
 }
 
-function getCellByNameNoVisibilityCheck(rowIndex, columnName) {
-    return cy.contains(tableHeaderCellLocator, regex(columnName))
+function getCellByNameNoVisibilityCheck(rowIndex, columnName, inOverlay) {
+    return cy.contains(tableHeaderCellLocator(inOverlay), regex(columnName))
             .invoke('index')
-            .then((columnIndex) => cy.get(tableBodyLocator).find('tr').eq(rowIndex).find('td').eq(columnIndex))
+            .then((columnIndex) => cy.get(tableBodyLocator(inOverlay)).find('tr').eq(rowIndex).find('td').eq(columnIndex))
 }
 
-function getCellByNameInPopUp(rowIndex, columnName) {
-    return cy.contains(tableHeaderCellLocatorInPopUp, regex(columnName)).invoke('index')
-            .then((columnIndex) => cy.get(tableBodyLocatorInPopUp).find('tr').eq(rowIndex).find('td').eq(columnIndex))
-}
-
-function checkValue(rowIndex, columnName, expected) {
+function checkValue(rowIndex, columnName, expected, inOverlay) {
     if (expected == null) {
-        getCellByName(rowIndex, columnName).should('be.empty')
+        getCellByName(rowIndex, columnName, inOverlay).should('be.empty')
     } else {
-        getCellByName(rowIndex, columnName).should('contain', expected)
+        getCellByName(rowIndex, columnName, inOverlay).should('contain', expected)
     }
 }

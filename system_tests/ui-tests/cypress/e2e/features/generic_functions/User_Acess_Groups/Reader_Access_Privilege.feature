@@ -1,4 +1,4 @@
-@REQ_ID:2332138
+@REQ_ID:novo-osb-urs-library-study-read
 @pending_implementation
 
 Feature: OpenStudyBuilder: Reader access privilege

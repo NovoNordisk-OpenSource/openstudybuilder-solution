@@ -12,8 +12,10 @@ from common.auth.user import user
 from common.exceptions import NotFoundException, ValidationException
 from standards_import.config import settings
 from standards_import.models.changelog import ChangelogEntry, StagedChangelogFile
+from standards_import.models.inconsistencies import InconsistencyStatus
 from standards_import.models.jobs import Job, JobKind, JobStatus
 from standards_import.models.packages import (
+    CatalogueFindingCounts,
     DiscoveredRelease,
     EffectiveDateStatus,
     EffectiveDateSummary,
@@ -23,6 +25,7 @@ from standards_import.models.packages import (
 )
 from standards_import.repositories import (
     changelog_repository,
+    inconsistency_repository,
     job_repository,
     mdr_repository,
     pairing_repository,
@@ -536,13 +539,13 @@ def auto_stage_release(release: DiscoveredRelease, api_key: str) -> None:
     counted rather than raised over.
     """
 
-    import httpx  # pylint: disable=import-outside-toplevel
+    import httpx2  # pylint: disable=import-outside-toplevel
 
     try:
         payload = cdisc_client.fetch_package_content(release.href, api_key)
         stage_package_file(payload)
         release.auto_staged = True
-    except (httpx.HTTPError, ValidationException) as exc:
+    except (httpx2.HTTPError, ValidationException) as exc:
         message = exc.msg if isinstance(exc, ValidationException) else str(exc)
         log.warning(
             "Could not auto-stage %s %s: %s",
@@ -746,10 +749,22 @@ def get_effective_date(effective_date: date) -> EffectiveDateSummary:
         files = staging_repository.get_staged_files(
             session, effective_date=effective_date.isoformat()
         )
+        finding_counts = inconsistency_repository.get_finding_counts_by_catalogue(
+            session, effective_date.isoformat()
+        )
 
-    return build_effective_date_summary(
+    summary = build_effective_date_summary(
         record, [StagedPackageFile.from_record(file) for file in files]
     )
+    summary.catalogue_findings = [
+        CatalogueFindingCounts(
+            catalogue=derive_catalogue(package_name)[0],
+            open=counts.get(InconsistencyStatus.OPEN.value, 0),
+            informational=counts.get(InconsistencyStatus.INFORMATIONAL.value, 0),
+        )
+        for package_name, counts in sorted(finding_counts.items())
+    ]
+    return summary
 
 
 def build_effective_date_summary(
@@ -761,8 +776,17 @@ def build_effective_date_summary(
         files=files,
         analyzed_at=to_native(record.get("analyzed_at")),
         assessed_at=to_native(record.get("assessed_at")),
+        assessment_skipped_count=record.get("assessment_skipped_count") or 0,
         imported_at=to_native(record.get("imported_at")),
         open_inconsistency_count=record.get("open_inconsistency_count") or 0,
         pairing_files=record.get("pairing_files") or 0,
+        pairing_catalogue_names=sorted(
+            {
+                catalogue
+                for source in record.get("pairing_sources") or []
+                if (catalogue := pairing_service.derive_catalogue_from_sheet(source))
+            }
+        ),
         changelog_catalogues=record.get("changelog_catalogues") or 0,
+        changelog_catalogue_names=sorted(record.get("changelog_catalogue_names") or []),
     )

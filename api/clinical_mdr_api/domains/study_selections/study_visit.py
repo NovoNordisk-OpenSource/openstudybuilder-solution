@@ -6,11 +6,11 @@ from typing import Any, Self
 
 import neo4j.time
 
+from clinical_mdr_api.domains.ct_term_models import (
+    SimpleCTTermNameWithConflictFlag,
+)
 from clinical_mdr_api.domains.study_definition_aggregates.study_metadata import (
     StudyStatus,
-)
-from clinical_mdr_api.models.controlled_terminologies.ct_term import (
-    SimpleCTTermNameWithConflictFlag,
 )
 from common import exceptions
 from common.config import settings

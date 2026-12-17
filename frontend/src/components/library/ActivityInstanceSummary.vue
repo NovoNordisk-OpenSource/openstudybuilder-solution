@@ -35,6 +35,18 @@
           </v-list-item>
           <v-list-item class="summary-label">
             <v-list-item-title class="text-label-large">{{
+              $t('ActivityInstanceOverview.instance_type')
+            }}</v-list-item-title>
+            <template #append>
+              <span class="summary-value text-body-large font-weight-bold">{{
+                activityInstance?.is_derived
+                  ? $t('ActivityInstanceOverview.derived')
+                  : $t('ActivityInstanceOverview.collected')
+              }}</span>
+            </template>
+          </v-list-item>
+          <v-list-item class="summary-label">
+            <v-list-item-title class="text-label-large">{{
               $t('_global.start_date')
             }}</v-list-item-title>
             <template #append>
@@ -124,13 +136,84 @@
       </v-card>
     </v-col>
   </v-row>
+  <v-row v-if="activityInstance?.is_derived" class="mb-4">
+    <v-col cols="12" md="6">
+      <v-card color="white" class="summary-card" elevation="1">
+        <v-card-title class="text-title-large font-weight-bold text-primary">
+          {{ $t('ActivityInstanceOverview.derivation_details') }}
+        </v-card-title>
+        <v-list density="compact" bg-color="white">
+          <v-list-item
+            v-for="field in derivationFields"
+            :key="field.key"
+            class="summary-label"
+          >
+            <v-list-item-title class="text-label-large">{{
+              field.label
+            }}</v-list-item-title>
+            <!-- Free text can be long: shown under its label instead of beside it -->
+            <div
+              v-if="field.key === 'derivation_specification'"
+              class="summary-value text-body-large font-weight-bold derivation-text"
+            >
+              {{ field.value }}
+            </div>
+            <template v-if="field.key !== 'derivation_specification'" #append>
+              <span class="summary-value text-body-large font-weight-bold">{{
+                field.value
+              }}</span>
+            </template>
+          </v-list-item>
+        </v-list>
+      </v-card>
+    </v-col>
+    <v-col cols="12" md="6">
+      <v-card color="white" class="summary-card" elevation="1">
+        <v-card-title class="text-title-large font-weight-bold text-primary">
+          {{ $t('ActivityInstanceOverview.derived_from') }}
+          ({{ activityInstance.derived_from?.length || 0 }})
+        </v-card-title>
+        <v-list density="compact" bg-color="white">
+          <v-list-item
+            v-for="source in activityInstance.derived_from"
+            :key="source.uid"
+            class="summary-label"
+          >
+            <v-list-item-title class="text-label-large">
+              <router-link
+                :to="{
+                  name: 'ActivityInstanceOverview',
+                  params: { id: source.uid },
+                }"
+              >
+                {{ source.name || source.uid }}
+              </router-link>
+            </v-list-item-title>
+            <template #append>
+              <span class="summary-value text-body-large font-weight-bold mr-2"
+                >{{ $t('_global.version') }} {{ source.version }}</span
+              >
+              <StatusChip v-if="source.status" :status="source.status" />
+            </template>
+          </v-list-item>
+          <v-list-item
+            v-if="!activityInstance.derived_from?.length"
+            class="summary-label"
+          >
+            <v-list-item-title class="text-label-large">-</v-list-item-title>
+          </v-list-item>
+        </v-list>
+      </v-card>
+    </v-col>
+  </v-row>
 </template>
 
 <script setup>
-import { getCurrentInstance } from 'vue'
+import { computed, getCurrentInstance } from 'vue'
+import { useI18n } from 'vue-i18n'
 import StatusChip from '@/components/tools/StatusChip.vue'
 
-defineProps({
+const props = defineProps({
   activityInstance: {
     type: Object,
     default: () => ({}),
@@ -147,6 +230,30 @@ defineProps({
 
 const $filters =
   getCurrentInstance().appContext.config.globalProperties.$filters
+
+const { t } = useI18n()
+
+const derivationFields = computed(() =>
+  [
+    'derivation_data_model_catalogue',
+    'adam_param',
+    'default_number_of_decimals',
+    'conv_unit_topic_code',
+    'adam_conv_unit_param_code',
+    'adam_conv_unit_param',
+    'derivation_specification',
+  ]
+    .map((key) => ({
+      key,
+      label: t(`ActivityInstanceOverview.${key}`),
+      value: props.activityInstance?.[key],
+    }))
+    // 0 decimals is a real value, only null/empty fields are hidden
+    .filter(
+      (field) =>
+        field.value !== null && field.value !== undefined && field.value !== ''
+    )
+)
 </script>
 
 <style scoped>
@@ -166,5 +273,9 @@ const $filters =
 
 .summary-value {
   color: var(--semantic-system-brand, #001965);
+}
+
+.derivation-text {
+  white-space: pre-line;
 }
 </style>

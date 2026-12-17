@@ -221,7 +221,7 @@ ActivitySubGroup,
 Activity,
 `Activity Instance`,
 `Activity Item Class`,
-apoc.text.join(collect(terms), ",") as Term,
+string.join(collect(terms), ",") as Term,
 `Code List`,
 Role,
 `Data Type`','MATCH(p_act:ActivityValue)-[R1:HAS_GROUPING]->(g:ActivityGrouping)-[R2:IN_SUBGROUP]->(sg:ActivityValidGroup)<-[R3:HAS_GROUP]-(p_asgrp:ActivitySubGroupValue),
@@ -262,7 +262,7 @@ ActivitySubGroup,
 Activity,
 `Activity Instance`,
 `Activity Item Class`,
-apoc.text.join(collect(terms), ",") as Term,
+string.join(collect(terms), ",") as Term,
 `Code List`,
 Role,
 `Data Type`',{a:$neodash_activity,b:$neodash_activity_instance}) YIELD value 
@@ -714,7 +714,7 @@ WITH distinct aic,asgrp,aitmc1,ai,unit_ct,ct2,role,dtype,
 CASE WHEN aitmc1.name='test_name_code' THEN ct2.concept_id ELSE 'C17998' END as conceptId
 with distinct aic,asgrp,aitmc1,ai,unit_ct,ct2,role,dtype,conceptId,
 collect(distinct(coalesce(ct2.code_submission_value,unit_ct.name))) as val_lst
-WITH aic, asgrp,conceptId,dtype, aitmc1,ai, apoc.coll.flatten(collect(val_lst)) as val_list,toInteger(aitmc1.order) as var_order,apoc.text.replace(aitmc1.name," ","%20") as aitmc1_term
+WITH aic, asgrp,conceptId,dtype, aitmc1,ai, coll.flatten(collect(val_lst)) as val_list,toInteger(aitmc1.order) as var_order,string.regexReplace(aitmc1.name," ","%20") as aitmc1_term
 with aic, asgrp, conceptId,dtype, aitmc1,ai,val_list,var_order,aitmc1_term
 call apoc.load.json("https://api-evsrest.nci.nih.gov/api/v1/concept/ncit/search?fromRecord=0&include=minimal&pageSize=10&term="+aitmc1_term+"&type=match&value=term") YIELD value
 WITH aic, asgrp, conceptId,dtype, aitmc1,ai,val_list,var_order, value.concepts[0].code as item_concept_id
@@ -732,8 +732,8 @@ with asgrp, aic, ai, collect(distinct conceptId) as conceptId ,collect(varlist) 
 CASE when (apoc.any.property(aic,'name')='NumericFinding') THEN 'Quantitative' ELSE 
 CASE WHEN (apoc.any.property(aic,'name')='CategoricFinding') THEN 'Ordinal' ELSE 
  null END END as aiclass
- with apoc.text.join(collect(distinct(asgrp.name)),', ') as asgrp,ai,vars,aiclass,
- CASE when size(conceptId)>1 THEN apoc.text.join(apoc.coll.removeAll(conceptId, ['C17998']),'') ELSE apoc.text.join(conceptId,'') END as conceptId
+ with string.join(collect(distinct(asgrp.name)),', ') as asgrp,ai,vars,aiclass,
+ CASE when size(conceptId)>1 THEN string.join(apoc.coll.removeAll(conceptId, ['C17998']),'') ELSE string.join(conceptId,'') END as conceptId
 call apoc.load.json("https://api-evsrest.nci.nih.gov/api/v1/concept/ncit/"+conceptId+"/parents") YIELD value
 WITH asgrp, ai,vars, aiclass,conceptId, value.code as parentConceptId
 CALL apoc.load.json("https://api-evsrest.nci.nih.gov/api/v1/concept/ncit/"+conceptId+"?include=definitions") YIELD value 
@@ -777,7 +777,7 @@ order by `Trial ID`",
 $neodash_operator='AND',
 "MATCH(act:ActivityValue)<-[r1:HAS_SELECTED_ACTIVITY]-(sa:StudyActivity)<-[r2:HAS_STUDY_ACTIVITY]-(s:StudyValue)
 with s, collect(distinct act.name) as all_activities
-with s, $a as Activities, all_activities where apoc.coll.containsAll(all_activities,$a) 
+with s, $a as Activities, all_activities where all(elem IN $a WHERE elem IN all_activities) 
 return  
 CASE WHEN s.subpart_id is not null THEN s.study_id_prefix+'-'+s.study_number+'-'+s.subpart_id ELSE s.study_id_prefix+'-'+s.study_number END as `Trial ID`, 
 s.study_acronym as `Study Acronym`, Activities
@@ -795,14 +795,14 @@ match (sr:StudyRoot)-[r0:HAS_VERSION]->(s)
 OPTIONAL MATCH (sr)-[r1:LATEST]->(s)
 optional match(s)<-[r:AFTER]-(sact:StudyAction)
 with distinct s,Activities,trialid,sr.uid as StudyRoot, collect(r0.status) as statuses ,collect(r0.version) as versions, type(r1) as Latest,sact.date as date order by StudyRoot, sact.date
-with s,Activities,StudyRoot, s.study_acronym as acronym, trialid, split(apoc.temporal.format(date, 'iso_local_date_time'),'.')[0] as Date, case when 'LOCKED' in statuses then 'LOCKED' else 'DRAFT' END as Status,
-apoc.text.join(apoc.coll.toSet(versions),'') as Version,Latest 
+with s,Activities,StudyRoot, s.study_acronym as acronym, trialid, format(localdatetime.truncate('second', date)) as Date, case when 'LOCKED' in statuses then 'LOCKED' else 'DRAFT' END as Status,
+string.join(coll.distinct(versions),'') as Version,Latest 
 return StudyRoot, trialid, acronym, Date, Version, Latest,Status, Activities, id(s) as sid
 order by trialid",
 $neodash_operator='AND',
 "MATCH(act:ActivityValue)<-[r1:HAS_SELECTED_ACTIVITY]-(sa:StudyActivity)<-[r2:HAS_STUDY_ACTIVITY]-(s:StudyValue)
 with s, collect(distinct act.name) as all_activities
-with s, $a as Activities, all_activities where apoc.coll.containsAll(all_activities,$a) 
+with s, $a as Activities, all_activities where all(elem IN $a WHERE elem IN all_activities) 
 match(sr:StudyRoot)-[r0:HAS_VERSION]->(s:StudyValue)
 with r0, s, Activities, CASE WHEN s.subpart_id is not null THEN s.study_id_prefix+'-'+s.study_number+'-'+s.subpart_id ELSE s.study_id_prefix+'-'+s.study_number END as trialid
 with s, Activities,trialid 
@@ -810,8 +810,8 @@ match (sr:StudyRoot)-[r0:HAS_VERSION]->(s)
 OPTIONAL MATCH (sr)-[r1:LATEST]->(s)
 optional match(s)<-[r:AFTER]-(sact:StudyAction)
 with distinct s,Activities,trialid,sr.uid as StudyRoot, collect(r0.status) as statuses ,collect(r0.version) as versions, type(r1) as Latest,sact.date as date order by StudyRoot, sact.date
-with s,Activities,StudyRoot, s.study_acronym as acronym, trialid, split(apoc.temporal.format(date, 'iso_local_date_time'),'.')[0] as Date, case when 'LOCKED' in statuses then 'LOCKED' else 'DRAFT' END as Status,
-apoc.text.join(apoc.coll.toSet(versions),'') as Version,Latest 
+with s,Activities,StudyRoot, s.study_acronym as acronym, trialid, format(localdatetime.truncate('second', date)) as Date, case when 'LOCKED' in statuses then 'LOCKED' else 'DRAFT' END as Status,
+string.join(coll.distinct(versions),'') as Version,Latest 
 return StudyRoot, trialid, acronym, Date, Version, Latest,Status, Activities, id(s) as sid
 order by trialid"], "return null",{a:$neodash_study_activity}) YIELD value
 return value.StudyRoot as StudyRoot, 

@@ -47,6 +47,7 @@ ALL_ROUTES_METHODS_ROLES = (
     ("/inconsistencies/{uid}/resolution", "DELETE", WRITE),
     ("/resolution-rules", "GET", READ),
     ("/resolution-rules", "POST", WRITE),
+    ("/resolution-rules/overview", "GET", READ),
     ("/resolution-rules/{uid}", "GET", READ),
     ("/resolution-rules/{uid}", "PATCH", WRITE),
     ("/resolution-rules/{uid}", "DELETE", WRITE),

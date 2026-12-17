@@ -1,5 +1,11 @@
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+class StudyDesignPopulationType(StrEnum):
+    GENERAL = "GENERAL"
+    STUDY_BRANCHING = "STUDY_BRANCHING"
 
 
 @dataclass
@@ -17,10 +23,15 @@ class StudyDesignPopulationVO:
     notes: str | None
     order: int
     author_id: str
+    population_type: StudyDesignPopulationType = StudyDesignPopulationType.GENERAL
     start_date: datetime.datetime | None = None
     author_username: str | None = None
     accepted_version: bool = False
     uid: str | None = None
+    study_cohorts: list[dict[str, str | None]] = field(default_factory=list)
+    activity_instance_uid: str | None = None
+    activity_instance_name: str | None = None
+    activity_instance_updated: bool = False
 
     def edit_core_properties(
         self,
@@ -28,7 +39,11 @@ class StudyDesignPopulationVO:
         name: str | None,
         definition: str | None,
         notes: str | None,
+        population_type: StudyDesignPopulationType,
+        activity_instance_uid: str | None,
     ) -> None:
+        self.activity_instance_uid = activity_instance_uid
+        self.population_type = population_type
         self.group_id = group_id
         self.name = name
         self.definition = definition

@@ -1,5 +1,7 @@
 const { When, Then } = require("@badeball/cypress-cucumber-preprocessor");
 
+Then('The visits timeline view is loaded', () => cy.get('.v-window-item--active .visit-timeline-container').should('be.visible'))
+
 When('The study visits timeline view shows no visits defined for the current study with a message {string}', (message) => {
     cy.get('.empty-state').should('contain.text', message)
 })

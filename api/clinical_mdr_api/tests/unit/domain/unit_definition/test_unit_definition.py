@@ -178,7 +178,7 @@ def get_mock_dictionary_item(name):
 @composite
 def unit_definition_values(draw, valid_unit_ct_uid_set: list[str] | None = None):
     master_unit = draw(booleans())
-    convertible_unit = draw(booleans())
+    convertible_unit = master_unit or draw(booleans())
     if master_unit:
         conversion_factor_to_master = 1.0
     elif convertible_unit:
@@ -442,6 +442,7 @@ def test__unit_definition_value_vo__from_input__existing_unit_ct_id__success(
 ):
     # assumptions
     if master_unit:
+        convertible_unit = True
         conversion_factor_to_master = 1.0
     elif not convertible_unit:
         conversion_factor_to_master = None
@@ -1075,7 +1076,7 @@ def test__unit_definition_value_vo__from_input_values__non_1_conversion_factor_f
             name=unit_definition_value.name,
             ct_units=unit_definition_value.ct_units,
             unit_subsets=unit_definition_value.unit_subsets,
-            convertible_unit=unit_definition_value.convertible_unit,
+            convertible_unit=True,
             display_unit=unit_definition_value.display_unit,
             master_unit=True,
             us_conventional_unit=unit_definition_value.us_conventional_unit,
@@ -1118,6 +1119,39 @@ def test__unit_definition_value_vo__from_input_values__conversion_factor_for_non
             use_complex_unit_conversion=unit_definition_value.use_complex_unit_conversion,
             use_molecular_weight=unit_definition_value.use_molecular_weight,
             conversion_factor_to_master=conversion_factor,
+            unit_ct_uid_exists_callback=lambda _: True,
+            unit_dimension_uid=unit_definition_value.unit_dimension_uid,
+            ucum_uid=unit_definition_value.ucum_uid,
+            definition=unit_definition_value.definition,
+            order=unit_definition_value.order,
+            comment=unit_definition_value.comment,
+            ucum_uid_exists_callback=lambda _: True,
+            find_term_by_uid=lambda _: get_mock_ct_item(
+                unit_definition_value.unit_dimension_uid
+            ),
+            is_template_parameter=False,
+        )
+
+
+@settings(max_examples=int(max(10, settings.default.max_examples / 10)), deadline=None)
+@given(unit_definition_value=unit_definition_values())
+def test__unit_definition_value_vo__from_input_values__non_convertible_master_unit__failure(
+    unit_definition_value: UnitDefinitionValueVO,
+):
+    # then
+    with pytest.raises(ValidationException, match="convertible_unit must be true"):
+        # when
+        UnitDefinitionValueVO.from_input_values(
+            name=unit_definition_value.name,
+            ct_units=unit_definition_value.ct_units,
+            unit_subsets=unit_definition_value.unit_subsets,
+            convertible_unit=False,
+            display_unit=unit_definition_value.display_unit,
+            master_unit=True,
+            us_conventional_unit=unit_definition_value.us_conventional_unit,
+            use_complex_unit_conversion=unit_definition_value.use_complex_unit_conversion,
+            use_molecular_weight=unit_definition_value.use_molecular_weight,
+            conversion_factor_to_master=1.0,
             unit_ct_uid_exists_callback=lambda _: True,
             unit_dimension_uid=unit_definition_value.unit_dimension_uid,
             ucum_uid=unit_definition_value.ucum_uid,

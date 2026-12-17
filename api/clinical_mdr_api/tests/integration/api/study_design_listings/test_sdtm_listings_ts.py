@@ -3,6 +3,7 @@ Tests for /listings/studies/all/adam/ endpoints
 """
 
 import logging
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1405,3 +1406,78 @@ def test_ts_listing_null_flavor(api_client: TestClient):
     assert phase_row["TSVALCD"] in (None, "")
     assert phase_row["TSVCDREF"] in (None, "")
     assert phase_row["TSVALNF"] == "NA"
+
+
+def _ncohort_rows(api_client: TestClient) -> list[dict[str, Any]]:
+    response = api_client.get(
+        "/listings/studies/study_root/sdtm/ts",
+        params={"page_size": 100},
+    )
+    assert_response_status_code(response, 200)
+    return [r for r in response.json()["items"] if r["TSPARMCD"] == "NCOHORT"]
+
+
+def test_ts_listing_ncohort_other_study_attribute_overrides_derived_count(
+    api_client: TestClient,
+):
+    derived_rows = _ncohort_rows(api_client)
+    assert len(derived_rows) == 1
+
+    # Rebinds C126063 (NCOHORT) as an Other Study Attribute for the rest of the
+    # module and is not restored: keep this the last test in the module, or move
+    # the rebinding into a fixture before adding tests that rely on NCOHORT.
+    ts_service = CTTermNameService()
+    ts_service.patch_trial_summary_parameter(
+        "C126063",
+        CTTermNameTSParameterInput(
+            osb_field_name="other_study_attributes",
+            osb_page_reference=settings.study_other_attributes_page_reference,
+            semantic_data_type_uid="DT_TEXT",
+            required_level="Required",
+            cardinality="One",
+        ),
+    )
+    ts_service.approve("C126063")
+
+    # Configured as an Other Study Attribute but not specified: still derived
+    assert _ncohort_rows(api_client) == derived_rows
+
+    # A blank value is rejected, so it can never mask the derived count
+    for blank_value in ("", "   "):
+        response = api_client.post(
+            f"/studies/{study_uid}/study-other-attributes",
+            json={"ts_parameter_term_uid": "C126063", "parameter_value": blank_value},
+        )
+        assert_response_status_code(response, 400)
+    assert _ncohort_rows(api_client) == derived_rows
+
+    response = api_client.post(
+        f"/studies/{study_uid}/study-other-attributes",
+        json={"ts_parameter_term_uid": "C126063", "parameter_value": "4"},
+    )
+    assert_response_status_code(response, 201)
+    rows = _ncohort_rows(api_client)
+    assert len(rows) == 1
+    assert rows[0]["TSVAL"] == "4"
+    assert rows[0]["TSVALNF"] == ""
+
+    response = api_client.patch(
+        f"/studies/{study_uid}/study-other-attributes/C126063",
+        json={"parameter_value": ""},
+    )
+    assert_response_status_code(response, 400)
+    assert _ncohort_rows(api_client) == rows
+
+    response = api_client.patch(
+        f"/studies/{study_uid}/study-other-attributes/C126063",
+        json={"null_flavor_term_uid": "NullFlavor_NA"},
+    )
+    assert_response_status_code(response, 200)
+    rows = _ncohort_rows(api_client)
+    assert len(rows) == 1
+    assert rows[0]["TSVAL"] in (None, "")
+    assert rows[0]["TSVALNF"] == "NA"
+
+    response = api_client.delete(f"/studies/{study_uid}/study-other-attributes/C126063")
+    assert_response_status_code(response, 204)
+    assert _ncohort_rows(api_client) == derived_rows

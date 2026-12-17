@@ -24,7 +24,9 @@
           v-if="action.condition === undefined || action.condition(item)"
           :key="index"
           :disabled="
-            action.accessRole && !accessGuard.checkPermission(action.accessRole)
+            (action.accessRole &&
+              !accessGuard.checkPermission(action.accessRole)) ||
+            (action.disabled !== undefined && action.disabled(item))
           "
           @click="action.click(item, source)"
         >

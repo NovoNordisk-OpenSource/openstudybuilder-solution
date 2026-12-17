@@ -33,7 +33,8 @@
         v-model="currentStep"
         bg-color="white"
         alt-labels
-        :items="stepTitles"
+        :items="stepItems"
+        item-props
         :non-linear="editable"
         :editable="editable"
         hide-actions
@@ -232,6 +233,13 @@ const confirm = ref()
 const stepTitles = computed(() => {
   return props.steps.map((step) => step.title)
 })
+// Previous steps stay clickable, like the Previous button (no validation going back)
+const stepItems = computed(() =>
+  props.steps.map((step, index) => ({
+    title: step.title,
+    editable: props.editable || index + 1 < currentStep.value,
+  }))
+)
 
 watch(currentStep, (value) => {
   emit('change', value)

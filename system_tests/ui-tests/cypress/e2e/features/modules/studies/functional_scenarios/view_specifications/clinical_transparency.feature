@@ -1,4 +1,4 @@
-@REQ_ID:2824916
+@REQ_ID:novo-osb-urs-view-study-definition-for-disclosure
 Feature: Studies - View Specification - Clinical Transparency
 
     Background: User must be logged in

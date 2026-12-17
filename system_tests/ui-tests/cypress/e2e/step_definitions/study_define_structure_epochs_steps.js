@@ -15,6 +15,14 @@ When('User intercepts epochs data', () => cy.intercept(`**/study-epochs**`).as('
 
 When('User waits for epochs data', () => cy.wait('@epochsRequests'))
 
+Then('User clicks copy icon for epoch with name {string}', (value) => {
+    cy.contains('[data-cy="source-epochs-table"] table tbody tr', value).find('[data-cy="Copy item"]').click()
+})
+
+Then('Selected epoch {string} is visible in the form table', (value) => {
+    cy.contains('[data-cy="selected-epochs-table"] table tbody tr', value).should('be.visible')
+})
+
 When('Study Epoch is found', () => cy.searchAndCheckPresence(epochDescription, true))
 
 When('The study epoch with subtype {string} is found', (subtype) => cy.searchAndCheckPresence(subtype, true))

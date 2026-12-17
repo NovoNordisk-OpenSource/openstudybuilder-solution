@@ -51,7 +51,6 @@ jobs:
     outputs:
       import_standards: ${{ steps.filter.outputs.import_standards }}
       frontend: ${{ steps.filter.outputs.frontend }}
-      db: ${{ steps.filter.outputs.db }}
       documentation_portal: ${{ steps.filter.outputs.documentation_portal }}
       export: ${{ steps.filter.outputs.export }}
       import_sponsor_data: ${{ steps.filter.outputs.import_sponsor_data }}
@@ -60,12 +59,17 @@ jobs:
       api: ${{ steps.filter.outputs.api }}
       verifications: ${{ steps.filter.outputs.verifications }}
       db_schema_migration: ${{ steps.filter.outputs.db_schema_migration }}
+      adr: ${{ steps.filter.outputs.adr }}
       shared_tools: ${{ steps.filter.outputs.shared_tools }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
-          # Need enough history to reach the PR base commit.
+          # Need enough history to reach the PR base commit. Blobless: all
+          # commits and trees, but file contents only for the checked-out
+          # tree, which cut the clone from ~240s to ~15s. The diff below
+          # compares trees only, so it never fetches the missing blobs.
           fetch-depth: 0
+          filter: blob:none
 
       - id: filter
         env:
@@ -83,7 +87,10 @@ jobs:
           # forked, so a PR that is merely behind `main` would spuriously
           # trigger every project whose files moved on `main` in the meantime.
           # base.sha is the tip of the base branch, NOT the merge base.
-          CHANGED=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          # --no-renames lists both sides of a move, so moving a file out of
+          # a project still counts as a change to it. Rename detection would
+          # also download blob contents the blobless checkout left out.
+          CHANGED=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")
           echo "Changed files:"
           # shellcheck disable=SC2001  # sed for indentation is fine here
           echo "$CHANGED" | sed 's/^/  /'
@@ -92,9 +99,13 @@ jobs:
           # Match a project if any changed file is under its directory,
           # OR the shared _tools/ script changed (affects SBOM in every
           # project), OR the project's own workflow file changed.
+          # No `grep -q` and no `echo`: under `pipefail`, -q exits on the first
+          # match, so a large $CHANGED makes the writer die with SIGPIPE (141)
+          # and a real match reads as "no match". printf is also safe for
+          # names with backslashes or a leading dash.
           match() {
             local re="$1"
-            echo "$CHANGED" | grep -qE "$re"
+            printf '%s\n' "$CHANGED" | grep -E -e "$re" >/dev/null
           }
 
           if match '^_tools/'; then
@@ -113,21 +124,21 @@ jobs:
 
           # The demo build (smoke tests) reads api/openapi.json to generate
           # mock responses, so a spec change must re-run the frontend job.
+          sbom_sources_changed=$(printf '%s\n' "$CHANGED" | node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { sbomSources } from "./frontend/scripts/sbomAssets.mjs";
+            const changed = new Set(readFileSync(0, "utf8").split(/\r?\n/));
+            console.log(Object.values(sbomSources).some(source => changed.has(source)));
+          ')
           if match '^frontend/' \
             || match '^api/openapi\.json$' \
+            || match '^compose\.yaml$' \
             || match '^\.github/workflows/frontend-(build|dependency-review)\.' \
+            || [ "$sbom_sources_changed" = "true" ] \
             || [ "$shared_tools" = "true" ]; then
             frontend=true
           else
             frontend=false
-          fi
-
-          if match '^db/' \
-            || match '^\.github/workflows/db-build\.' \
-            || [ "$shared_tools" = "true" ]; then
-            db=true
-          else
-            db=false
           fi
 
           if match '^documentation_portal/' \
@@ -138,7 +149,10 @@ jobs:
             documentation_portal=false
           fi
 
+          # export depends on the shared ../osb_auth package (path dependency,
+          # and a named build context in its docker build).
           if match '^export/' \
+            || match '^osb_auth/' \
             || match '^\.github/workflows/export-build\.' \
             || [ "$shared_tools" = "true" ]; then
             export_=true
@@ -146,8 +160,13 @@ jobs:
             export_=false
           fi
 
+          # The CSV checker's rules point at the API code that enforces them
+          # (import_sponsor_data/importers/csv_checks/rules.py), and a test checks
+          # that those pointers still match, so CT API changes run it too.
           if match '^import_sponsor_data/' \
             || match '^\.github/workflows/import-sponsor-data-build\.' \
+            || match '^api/clinical_mdr_api/(.+/)?controlled_terminologies/' \
+            || match '^api/clinical_mdr_api/tests/integration/api/old/test_ct_term_name_negative\.py$' \
             || [ "$shared_tools" = "true" ]; then
             import_sponsor_data=true
           else
@@ -185,8 +204,10 @@ jobs:
           # verifications lints against clinical_mdr_api resolved from the
           # in-tree ../api (pyproject.toml pytest pythonpath / pyright extraPaths),
           # so an api/ change can affect its ruff/test result — trigger it too.
+          # It also depends on the shared ../osb_auth package.
           if match '^verifications/' \
             || match '^api/' \
+            || match '^osb_auth/' \
             || match '^\.github/workflows/verifications-build\.'; then
             verifications=true
           else
@@ -196,15 +217,30 @@ jobs:
           # db_schema_migration's compose stack builds the in-tree api image
           # (compose.yaml context: ../api) and its tests drive that API, so
           # an api/ change can affect this build — trigger it too. Uses the
-          # shared SBOM script, so _tools/ changes trigger it as well.
+          # shared SBOM script, so _tools/ changes trigger it as well. Its API
+          # auth comes from the shared ../osb_auth package, whose tests it runs.
+          # The data corrections framework and its public consumer are linted
+          # and tested by the same workflow, against the same Neo4j stack.
           if match '^db_schema_migration/' \
+            || match '^db_change_framework/' \
+            || match '^db_data_corrections/' \
             || match '^api/' \
+            || match '^osb_auth/' \
             || match '^\.github/workflows/db-schema-migration-build\.' \
             || match '^\.github/actions/free-runner-disk-space/' \
             || [ "$shared_tools" = "true" ]; then
             db_schema_migration=true
           else
             db_schema_migration=false
+          fi
+
+          # The ADR check is defined inline in this file, so this file is
+          # its "own workflow file" and a change to it re-runs the check.
+          if match '^docs/adr/' \
+            || match '^\.github/workflows/pr-required-checks\.'; then
+            adr=true
+          else
+            adr=false
           fi
 
           # NB: a change to this coordinator file (pr-required-checks.yml)
@@ -219,7 +255,6 @@ jobs:
             echo "shared_tools=$shared_tools"
             echo "import_standards=$import_standards"
             echo "frontend=$frontend"
-            echo "db=$db"
             echo "documentation_portal=$documentation_portal"
             echo "export=$export_"
             echo "import_sponsor_data=$import_sponsor_data"
@@ -228,13 +263,13 @@ jobs:
             echo "api=$api"
             echo "verifications=$verifications"
             echo "db_schema_migration=$db_schema_migration"
+            echo "adr=$adr"
           } >> "$GITHUB_OUTPUT"
 
           echo "Dispatch decisions:"
           echo "  shared_tools:         $shared_tools"
           echo "  import_standards:     $import_standards"
           echo "  frontend:             $frontend"
-          echo "  db:                   $db"
           echo "  documentation_portal: $documentation_portal"
           echo "  export:               $export_"
           echo "  import_sponsor_data:  $import_sponsor_data"
@@ -243,6 +278,34 @@ jobs:
           echo "  api:                  $api"
           echo "  verifications:        $verifications"
           echo "  db_schema_migration:  $db_schema_migration"
+          echo "  adr:                  $adr"
+
+          if [[ "$api" == true && "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git diff --name-only -z --no-renames --diff-filter=ACMT \
+              "$BASE_SHA...$HEAD_SHA" -- ':(glob)api/**/*.py' > "$RUNNER_TEMP/api-pr-paths"
+          fi
+
+      - name: Save changed API Python paths for coverage
+        if: github.event_name == 'pull_request' && steps.filter.outputs.api == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: api-pr-paths
+          path: ${{ runner.temp }}/api-pr-paths
+          if-no-files-found: error
+          overwrite: true
+
+  # Generated files (SBOMs, OpenAPI specs, lockfile, formatting) for every
+  # component, regenerated in ONE job that pushes a single commit to the PR
+  # branch. Deliberately not path-filtered: drift can come from anywhere.
+  # Not for merge_group runs, where there is no PR branch to push to.
+  generated_files:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/generated-files.yml
+    secrets:
+      GHE_APP_OSB_REPOS_WRITE_CLIENT_ID: ${{ secrets.GHE_APP_OSB_REPOS_WRITE_CLIENT_ID }}
+      GHE_APP_OSB_REPOS_WRITE_PRIVATE_KEY: ${{ secrets.GHE_APP_OSB_REPOS_WRITE_PRIVATE_KEY }}
+    permissions:
+      contents: read
 
   import_standards:
     needs: changes
@@ -255,13 +318,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     uses: ./.github/workflows/frontend-build.yml
-    permissions:
-      contents: read
-
-  db:
-    needs: changes
-    if: needs.changes.outputs.db == 'true'
-    uses: ./.github/workflows/db-build.yml
     permissions:
       contents: read
 
@@ -349,6 +405,59 @@ jobs:
       scan_scope: changed_files
       betterleaks_config_toml: ${{ vars.BETTERLEAKS_CONFIG_TOML }}
 
+  # ADR numbering and index. Two PRs that each take the next free number
+  # both pass on their own; the collision only exists once both are on
+  # the base. Required checks are strict (branch must be up to date) and
+  # this also runs in the merge queue, so the second PR to land sees the
+  # first one's record and fails here. Path-filtering on docs/adr/ loses
+  # nothing: any PR that can break the rules (new, renamed or deleted
+  # record, index edit) touches that directory.
+  adr_index:
+    needs: changes
+    if: needs.changes.outputs.adr == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Check ADR file names, numbers and index
+        working-directory: docs/adr
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          failed=0
+          error() {
+            echo "::error file=docs/adr/$1::$2"
+            failed=1
+          }
+
+          records=()
+          for f in *.md; do
+            case "$f" in README.md | template.md) continue ;; esac
+            if [[ ! "$f" =~ ^[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*\.md$ ]]; then
+              error "$f" "ADR file name must be NNNN-short-title.md (lowercase, hyphen-separated)."
+              continue
+            fi
+            records+=("$f")
+          done
+
+          for n in $(printf '%s\n' "${records[@]}" | cut -c1-4 | sort | uniq -d); do
+            error README.md "ADR number $n is used more than once: $(printf '%s ' "$n"-*.md)"
+          done
+
+          for f in "${records[@]}"; do
+            grep -qF "]($f)" README.md || error "$f" "$f is not listed in the README.md index."
+          done
+
+          while read -r f; do
+            [ -f "$f" ] || error README.md "README.md index links to $f, which does not exist."
+          done < <(grep -oE '\]\([0-9]{4}-[^)]*\)' README.md | sed -E 's/^\]\((.*)\)$/\1/')
+
+          if [ "$failed" -ne 0 ]; then
+            echo "See docs/adr/README.md for the naming and index rules."
+            exit 1
+          fi
+          echo "ADR records OK: ${#records[@]} records, unique numbers, index complete."
+
   # Single aggregated required-status-check context. Branch protection
   # requires ONLY this one. Runs even when upstream jobs skip.
   #
@@ -361,9 +470,9 @@ jobs:
     if: always()
     needs:
       - changes
+      - generated_files
       - import_standards
       - frontend
-      - db
       - documentation_portal
       - export
       - import_sponsor_data
@@ -373,6 +482,7 @@ jobs:
       - verifications
       - db_schema_migration
       - secret_scan
+      - adr_index
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs succeeded or skipped

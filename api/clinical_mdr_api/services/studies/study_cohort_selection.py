@@ -1,3 +1,4 @@
+import dataclasses
 from datetime import datetime
 from typing import Any
 
@@ -7,7 +8,11 @@ from neomodel import db
 from clinical_mdr_api.domain_repositories.study_selections.study_cohort_repository import (
     SelectionHistoryCohort,
 )
+from clinical_mdr_api.domains.study_selections.study_design_population import (
+    StudyDesignPopulationType,
+)
 from clinical_mdr_api.domains.study_selections.study_selection_cohort import (
+    StudyCohortType,
     StudySelectionCohortAR,
     StudySelectionCohortVO,
 )
@@ -365,6 +370,78 @@ class StudyCohortSelectionService(StudySelectionMixin):
             terms_at_specific_datetime=terms_at_specific_datetime,
         )
 
+    def _with_data_response_value_name(
+        self, selection: StudySelectionCohortVO
+    ) -> StudySelectionCohortVO:
+        if not selection.data_response_value_uid or selection.data_response_value_name:
+            return selection
+        term = self._repos.ct_term_name_repository.find_by_uid(
+            selection.data_response_value_uid
+        )
+        return dataclasses.replace(
+            selection,
+            data_response_value_name=term.ct_term_vo.name if term else None,
+        )
+
+    def _validate_design_population_link(
+        self, selection: StudySelectionCohortVO, check_outdated: bool = True
+    ) -> StudySelectionCohortVO:
+        """Validates the link and returns the selection with the Data Response Value codelist set."""
+        if not selection.design_population_uid:
+            exceptions.ValidationException.raise_if(
+                selection.data_response_value_uid,
+                msg="A Data Response Value requires a Design Population.",
+            )
+            return selection
+        exceptions.ValidationException.raise_if(
+            selection.cohort_type != StudyCohortType.STUDY_BRANCHING,
+            msg="Only a Study Branching Cohort can be linked to a Study Design Population.",
+        )
+        population = self._repos.study_design_population_repository.find_by_uid(
+            study_uid=str(selection.study_uid),
+            population_uid=selection.design_population_uid,
+        )
+        exceptions.NotFoundException.raise_if(
+            population is None,
+            "Study Design Population",
+            selection.design_population_uid,
+        )
+        exceptions.ValidationException.raise_if(
+            population.population_type != StudyDesignPopulationType.STUDY_BRANCHING,
+            msg="Only a Study Branching Design Population can be linked to Study Cohorts.",
+        )
+        exceptions.ValidationException.raise_if(
+            check_outdated and population.activity_instance_updated,
+            msg="A newer version of the Activity Instance of the Study Design "
+            "Population is available. Update the Study Design Population to it "
+            "before editing its Study Cohorts.",
+        )
+        selection = dataclasses.replace(
+            selection,
+            design_population_name=population.name,
+            design_population_updated=population.activity_instance_updated,
+        )
+        if not selection.data_response_value_uid:
+            return selection
+        codelist_uid_by_term_uid = {
+            term["term_uid"]: term["codelist_uid"]
+            for term in self._repos.study_activity_instance_repository.find_data_response_values_by_activity_instance(
+                population.activity_instance_uid
+            )
+        }
+        exceptions.ValidationException.raise_if(
+            selection.data_response_value_uid not in codelist_uid_by_term_uid,
+            msg=f"Term with UID '{selection.data_response_value_uid}' is not a "
+            "valid Data Response Value for the Design Population: it must be a "
+            "term of the activity items of its Study Activity Instance.",
+        )
+        return dataclasses.replace(
+            selection,
+            data_response_value_codelist_uid=codelist_uid_by_term_uid[
+                selection.data_response_value_uid
+            ],
+        )
+
     @ensure_transaction(db)
     def make_selection(
         self,
@@ -383,18 +460,23 @@ class StudyCohortSelectionService(StudySelectionMixin):
                 short_name=selection_create_input.short_name or "",
                 code=selection_create_input.code,
                 description=selection_create_input.description,
+                cohort_type=selection_create_input.cohort_type,
                 number_of_subjects=selection_create_input.number_of_subjects,
                 branch_arm_root_uids=selection_create_input.branch_arm_uids,
                 arm_root_uids=selection_create_input.arm_uids,
+                design_population_uid=selection_create_input.design_population_uid,
+                data_response_value_uid=selection_create_input.data_response_value_uid,
                 generate_uid_callback=repos.study_cohort_repository.generate_uid,
             )
-            # Load aggregate
+            # Load aggregate; this takes the study write lock, which has to be
+            # held before the population is read for validation
             selection_aggregate: StudySelectionCohortAR = (
                 repos.study_cohort_repository.find_by_study(
                     study_uid=study_uid, for_update=True
                 )
             )
             assert selection_aggregate is not None
+            new_selection = self._validate_design_population_link(new_selection)
 
             # add VO to aggregate
             selection_aggregate.add_cohort_selection(
@@ -422,7 +504,7 @@ class StudyCohortSelectionService(StudySelectionMixin):
             # add the Cohort and return
             return StudySelectionCohort.from_study_selection_cohort_ar_and_order(
                 study_uid=study_uid,
-                selection=new_selection,
+                selection=self._with_data_response_value_name(new_selection),
                 order=order,
                 find_arm_root_by_uid=self._get_specific_arm_selection,
                 find_branch_arm_root_cohort_by_uid=self._get_specific_branch_arm_selection,
@@ -443,9 +525,12 @@ class StudyCohortSelectionService(StudySelectionMixin):
             short_name=current_study_cohort.short_name,
             code=current_study_cohort.code,
             description=current_study_cohort.description,
+            cohort_type=current_study_cohort.cohort_type,
             number_of_subjects=current_study_cohort.number_of_subjects,
             branch_arm_uids=current_study_cohort.branch_arm_root_uids,
             arm_uids=current_study_cohort.arm_root_uids,
+            design_population_uid=current_study_cohort.design_population_uid,
+            data_response_value_uid=current_study_cohort.data_response_value_uid,
         )
 
         # fill the missing from the inputs
@@ -460,9 +545,13 @@ class StudyCohortSelectionService(StudySelectionMixin):
             short_name=request_study_cohort.short_name or "",
             code=request_study_cohort.code,
             description=request_study_cohort.description,
+            cohort_type=request_study_cohort.cohort_type
+            or current_study_cohort.cohort_type,
             number_of_subjects=request_study_cohort.number_of_subjects,
             branch_arm_root_uids=request_study_cohort.branch_arm_uids,
             arm_root_uids=request_study_cohort.arm_uids,
+            design_population_uid=request_study_cohort.design_population_uid,
+            data_response_value_uid=request_study_cohort.data_response_value_uid,
             study_selection_uid=current_study_cohort.study_selection_uid,
             author_id=self.author,
         )
@@ -474,6 +563,7 @@ class StudyCohortSelectionService(StudySelectionMixin):
         study_selection_uid: str,
         selection_update_input: StudySelectionCohortEditInput,
         validate: bool = True,
+        allow_outdated_population: bool = False,
     ) -> StudySelectionCohort:
         repos = self._repos
         try:
@@ -497,8 +587,15 @@ class StudyCohortSelectionService(StudySelectionMixin):
                 current_study_cohort=current_vo,
             )
 
+            # Only a real change must be blocked by an outdated population
+            updated_selection = self._validate_design_population_link(
+                updated_selection, check_outdated=False
+            )
             selection_vo: StudySelectionCohortVO
             if updated_selection != current_vo:
+                self._validate_design_population_link(
+                    updated_selection, check_outdated=not allow_outdated_population
+                )
                 # let the aggregate update the value object
                 selection_aggregate.update_selection(
                     updated_study_cohort_selection=updated_selection,
@@ -527,7 +624,7 @@ class StudyCohortSelectionService(StudySelectionMixin):
             # add the cohort and return
             return StudySelectionCohort.from_study_selection_cohort_ar_and_order(
                 study_uid=study_uid,
-                selection=selection_vo,
+                selection=self._with_data_response_value_name(selection_vo),
                 order=order,
                 find_arm_root_by_uid=self._get_specific_arm_selection,
                 find_branch_arm_root_cohort_by_uid=self._get_specific_branch_arm_selection,

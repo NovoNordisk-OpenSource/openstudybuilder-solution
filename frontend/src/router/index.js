@@ -102,6 +102,7 @@ const routes = [
           resetBreadcrumbs: false,
           authRequired: true,
           featureFlag: 'standards_import',
+          requiredPermission: roles.LIBRARY_IMPORT,
         },
         children: [
           {

@@ -15,6 +15,7 @@ import pytest
 
 from common.exceptions import NotFoundException, ValidationException
 from standards_import.models.imports import ImportRequest
+from standards_import.models.jobs import JobKind
 from standards_import.repositories import job_repository, staging_db
 from standards_import.services import (
     analysis_service,
@@ -122,6 +123,40 @@ class TestAssessmentJob:
         assert release_status(FIRST) in ("ANALYZED", "BLOCKED")
         finished = job_service.get_job(job.uid)
         assert finished.status.value == "SUCCEEDED"
+
+    def test_an_analysis_with_nothing_open_goes_on_to_the_assessment(self, release):
+        upload_simple_release(release)
+        job = analysis_service.start_analysis(date.fromisoformat(FIRST))
+
+        sponsor_impact_service.run_analysis_then_assessment(
+            job.uid, date.fromisoformat(FIRST), job.author_id
+        )
+
+        assert release_status(FIRST) == "ANALYZED"
+        [assessment] = job_service.list_jobs(
+            date.fromisoformat(FIRST), JobKind.SPONSOR_IMPACT
+        )
+        assert assessment.status.value == "SUCCEEDED"
+        assert assessment.author_id == job.author_id
+
+    def test_a_failed_analysis_does_not_go_on_to_the_assessment(
+        self, release, monkeypatch
+    ):
+        upload_simple_release(release)
+        job = analysis_service.start_analysis(date.fromisoformat(FIRST))
+
+        def explode(*_args, **_kwargs):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(analysis_service, "perform_analysis", explode)
+        sponsor_impact_service.run_analysis_then_assessment(
+            job.uid, date.fromisoformat(FIRST), job.author_id
+        )
+
+        assert release_status(FIRST) == "FILES_STAGED"
+        assert not job_service.list_jobs(
+            date.fromisoformat(FIRST), JobKind.SPONSOR_IMPACT
+        )
 
     def test_a_failed_assessment_reverts_to_what_it_was_before_not_a_fixed_status(
         self, release, monkeypatch

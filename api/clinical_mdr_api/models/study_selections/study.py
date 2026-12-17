@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Self, overload
 
-from pydantic import ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from clinical_mdr_api.descriptions.general import CHANGES_FIELD_DESC
 from clinical_mdr_api.domain_repositories.controlled_terminologies import (
@@ -148,6 +148,12 @@ class StudySoaSplit(StudySoaSplitInput):
     study_uid: Annotated[str, Field(description="Uid of study")]
 
 
+def _blank_parameter_value_to_none(value: Any) -> Any:
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
 class StudyOtherAttributeInput(PostInputModel):
     """Input payload for create/update of a Study Other Attribute selection.
 
@@ -182,6 +188,10 @@ class StudyOtherAttributeInput(PostInputModel):
         ),
     ] = None
 
+    _blank_parameter_value = field_validator("parameter_value", mode="before")(
+        _blank_parameter_value_to_none
+    )
+
     @model_validator(mode="after")
     def check_xor(self) -> Self:
         if self.parameter_value is not None and self.null_flavor_term_uid is not None:
@@ -209,6 +219,10 @@ class StudyOtherAttributePatchInput(PatchInputModel):
         ),
     ] = None
     null_flavor_term_uid: Annotated[str | None, Field()] = None
+
+    _blank_parameter_value = field_validator("parameter_value", mode="before")(
+        _blank_parameter_value_to_none
+    )
 
     @model_validator(mode="after")
     def check_xor(self) -> Self:
@@ -2322,6 +2336,21 @@ class StudyStructureStatistics(BaseModel):
     arm_count: Annotated[int, Field(description="Number of connected arms")]
     branch_count: Annotated[int, Field(description="Number of connected branches")]
     cohort_count: Annotated[int, Field(description="Number of connected cohorts")]
+    design_population_count: Annotated[
+        int, Field(description="Number of connected design populations")
+    ]
+    subgroup_factor_count: Annotated[
+        int, Field(description="Number of connected subgroup factors")
+    ]
+    subgroup_level_count: Annotated[
+        int, Field(description="Number of connected subgroup levels")
+    ]
+    stratification_factor_count: Annotated[
+        int, Field(description="Number of connected stratification factors")
+    ]
+    stratification_level_count: Annotated[
+        int, Field(description="Number of connected stratification levels")
+    ]
     element_count: Annotated[int, Field(description="Number of connected elements")]
     epoch_count: Annotated[int, Field(description="Number of connected epochs")]
     epoch_footnote_count: Annotated[
@@ -2417,6 +2446,11 @@ class StudyCloneInput(StudyCreateInput):
     copy_study_arm: Annotated[bool, Field()] = False
     copy_study_branch_arm: Annotated[bool, Field()] = False
     copy_study_cohort: Annotated[bool, Field()] = False
+    copy_study_design_population: Annotated[bool, Field()] = False
+    copy_study_subgroup_factor: Annotated[bool, Field()] = False
+    copy_study_subgroup_level: Annotated[bool, Field()] = False
+    copy_study_stratification_factor: Annotated[bool, Field()] = False
+    copy_study_stratification_level: Annotated[bool, Field()] = False
     copy_study_element: Annotated[bool, Field()] = False
     copy_study_visit: Annotated[bool, Field()] = False
     copy_study_visits_study_footnote: Annotated[bool, Field()] = False

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Path, Query, status
 
 from common.auth import rbac
 from common.auth.dependencies import security
+from common.models.iso_dates import ISO_8601_DATE
 from standards_import.common import ERROR_RESPONSES, NOT_FOUND_RESPONSES
 from standards_import.models.jobs import Job, JobKind
 from standards_import.services import job_service
@@ -25,6 +26,7 @@ router = APIRouter(prefix="/jobs", tags=["Jobs"])
 def get_jobs(
     effective_date: Annotated[
         date | None,
+        ISO_8601_DATE,
         Query(description="Only jobs for this release. DISCOVERY jobs never match"),
     ] = None,
     kind: Annotated[JobKind | None, Query(description="Only jobs of this kind")] = None,

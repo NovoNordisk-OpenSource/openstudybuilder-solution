@@ -1,4 +1,4 @@
-@REQ_ID:1370753 @REQ_ID:1741028
+@REQ_ID:novo-osb-urs-preservation-traceability-gxp-process @REQ_ID:novo-osb-urs-status-versioning-study-definition
 Feature: Versioning of studies
 
 Rule: As a database user,

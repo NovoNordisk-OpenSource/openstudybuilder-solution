@@ -119,6 +119,8 @@ import arms from '@/api/arms'
 import codelists from '@/api/controlledTerminology/terms'
 import SimpleFormDialog from '@/components/tools/SimpleFormDialog.vue'
 import _isEqual from 'lodash/isEqual'
+import _pick from 'lodash/pick'
+import formUtils from '@/utils/forms'
 import { useStudiesGeneralStore } from '@/stores/studies-general'
 import { useFormStore } from '@/stores/form'
 import { useI18n } from 'vue-i18n'
@@ -217,8 +219,28 @@ async function submit() {
     create()
   }
 }
+// The form starts from the arm as the API returned it, which carries read-only
+// fields (arm_type, order, dates, ...) that the input schemas do not declare
+const EDIT_FIELDS = [
+  'arm_uid',
+  'arm_type_uid',
+  'name',
+  'label',
+  'short_name',
+  'randomization_group',
+  'code',
+  'description',
+  'merge_branch_for_this_arm_for_sdtm_adam',
+]
+
+function payload() {
+  return {
+    ..._pick(form.value, EDIT_FIELDS),
+    number_of_subjects: formUtils.toNumberOrNull(form.value.number_of_subjects),
+  }
+}
 function create() {
-  arms.create(selectedStudy.value.uid, form.value).then(
+  arms.create(selectedStudy.value.uid, payload()).then(
     () => {
       notificationHub.add({
         msg: t('StudyArmsForm.arm_created'),
@@ -231,7 +253,7 @@ function create() {
   )
 }
 function edit() {
-  arms.edit(selectedStudy.value.uid, form.value, props.editedArm.arm_uid).then(
+  arms.edit(selectedStudy.value.uid, payload(), props.editedArm.arm_uid).then(
     () => {
       notificationHub.add({
         msg: t('StudyArmsForm.arm_updated'),

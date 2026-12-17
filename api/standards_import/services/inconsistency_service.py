@@ -8,6 +8,7 @@ from common.auth.user import user
 from common.exceptions import NotFoundException, ValidationException
 from standards_import.models.inconsistencies import (
     INFORMATIONAL_TYPES,
+    SPONSOR_IMPACT_TYPES,
     TIER_DEPENDENT_TYPES,
     CandidateValue,
     CataloguePriorityEntry,
@@ -102,7 +103,7 @@ def resolve(uid: str, resolution: ResolutionInput) -> Inconsistency:
 
     with staging_session() as session:
         record = require_finding(session, uid)
-        guard_release_not_imported(session, record["effective_date"])
+        guard_release_not_imported(session, record["effective_date"], record["type"])
 
         status, decision = resolution_service.decide(
             record,
@@ -128,6 +129,7 @@ def resolve(uid: str, resolution: ResolutionInput) -> Inconsistency:
         )
         if rule is not None:
             resolution_service.validate_rule(rule)
+            require_note_for_rule(resolution)
 
         updated = require_updated(
             inconsistency_repository.record_decision(
@@ -145,12 +147,24 @@ def resolve(uid: str, resolution: ResolutionInput) -> Inconsistency:
     return to_model(updated)
 
 
+def require_note_for_rule(resolution: ResolutionInput) -> None:
+    """A rule outlives the decision it came from and is applied to findings nobody looked
+    at, so what it is for has to be written down when it is made. The note is what the
+    rule is described by afterwards."""
+
+    ValidationException.raise_if(
+        not (resolution.note or "").strip(),
+        msg="A note is required when a resolution is saved as a rule: it describes the "
+        "rule to whoever finds it later.",
+    )
+
+
 def unresolve(uid: str) -> Inconsistency:
     """Takes back a decision, putting the item back in the queue."""
 
     with staging_session() as session:
         record = require_finding(session, uid)
-        guard_release_not_imported(session, record["effective_date"])
+        guard_release_not_imported(session, record["effective_date"], record["type"])
         updated = require_updated(
             inconsistency_repository.clear_decision(
                 session,
@@ -203,11 +217,18 @@ def update_rule(uid: str, update: ResolutionRuleUpdate) -> ResolutionRule:
         if record is None:
             raise NotFoundException(msg=f"No resolution rule with uid '{uid}'.")
 
+        changes = update.model_dump(exclude_unset=True)
+        # What a rule is for is written down when it is made, so an edit cannot erase it.
+        ValidationException.raise_if(
+            "note" in changes and not (changes["note"] or "").strip(),
+            msg="A rule needs a note saying what it is for.",
+        )
         rule = dict(record)
-        for field, value in update.model_dump(exclude_unset=True).items():
+        for field, value in changes.items():
             rule[field] = (
                 value.value if isinstance(value, ResolutionStrategy) else value
             )
+        rule["updated_by"] = user().id()
         resolution_service.validate_rule(rule)
 
         updated = rules_repository.upsert_rule(session, rule)
@@ -438,8 +459,18 @@ def guard_sponsor_term_is_free(
     )
 
 
-def guard_release_not_imported(session, effective_date: str) -> None:
-    """Refuses to change a decision once its release has reached MDR."""
+def guard_release_not_imported(
+    session, effective_date: str, inconsistency_type: str | None = None
+) -> None:
+    """Refuses to change a decision once its release has reached MDR, or mid-run.
+
+    An assessment does not hold up a decision about an analysis item: the assessment
+    reads what was staged at the last analysis, and a decision made since is not applied
+    until the next one — it counts as pending, which blocks the import and makes the
+    chained assessment run again. A decision about a sponsor impact finding is refused,
+    because the run is upserting and pruning exactly those. `inconsistency_type` is left
+    out where the caller cannot say, which keeps the stricter answer.
+    """
 
     release = staging_repository.find_effective_date(session, effective_date)
     if release is None:
@@ -452,9 +483,16 @@ def guard_release_not_imported(session, effective_date: str) -> None:
         "already in the MDR database.",
     )
     ValidationException.raise_if(
-        status in (EffectiveDateStatus.ANALYZING, EffectiveDateStatus.ASSESSING),
+        status == EffectiveDateStatus.ANALYZING,
         msg=f"Effective date '{effective_date}' has status '{status}'. Another step "
         "is already running against it; wait for that job to finish and try again.",
+    )
+    ValidationException.raise_if(
+        status == EffectiveDateStatus.ASSESSING
+        and (inconsistency_type is None or inconsistency_type in SPONSOR_IMPACT_TYPES),
+        msg=f"Effective date '{effective_date}' has status '{status}'. Its sponsor "
+        "impact findings are being rebuilt; wait for that job to finish and try again. "
+        "Decisions about CDISC conflicts can be taken while it runs.",
     )
 
 
@@ -472,7 +510,14 @@ def refresh_open_count(session, effective_date: str) -> None:
         # Not analysed yet: leave the release alone, analysis will set both.
         return
 
-    status = EffectiveDateStatus.BLOCKED if open_count else EffectiveDateStatus.ANALYZED
+    if release["status"] == EffectiveDateStatus.ASSESSING.value:
+        # A job is running and `ASSESSING` is what refuses a second one. Only the count
+        # moves; the assessment writes the status itself when it finishes.
+        status = EffectiveDateStatus.ASSESSING
+    else:
+        status = (
+            EffectiveDateStatus.BLOCKED if open_count else EffectiveDateStatus.ANALYZED
+        )
     staging_repository.set_open_inconsistency_count(
         session, effective_date, status.value, open_count
     )
@@ -556,6 +601,8 @@ def rule_to_model(record: dict[str, Any]) -> ResolutionRule:
         author_id=record["author_id"],
         created_at=to_native(record["created_at"]),
         note=record.get("note"),
+        updated_by=record.get("updated_by"),
+        updated_at=to_native(record.get("updated_at")),
     )
 
 

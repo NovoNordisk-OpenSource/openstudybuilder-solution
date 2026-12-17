@@ -3,7 +3,7 @@
   "info": {
     "title": "OpenStudyBuilder Standards Import API",
     "description": "\n## Purpose\n\nIngests CDISC controlled terminology packages into the OpenStudyBuilder MDR database.\n\nA CDISC quarterly release is a set of catalogue files sharing one effective date.\nFiles are uploaded one at a time, but grouping and inconsistency detection run across\nall catalogues of the same effective date \u2014 so the effective date, not the file, is\nthe unit of work.\n\nUploaded files land in a staging database where they are grouped by concept id and\nchecked for inconsistencies between catalogues. Nothing reaches the MDR database until\nthe effective date has been analysed and any open review items resolved.\n\n## NOTICE\n\nThis license information is applicable to the swagger documentation of the clinical-mdr-api, that is the openapi.json.\n\n## License Terms (MIT)\n\nCopyright (C) 2025 Novo Nordisk A/S, Danish company registration no. 24256790\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n\n## Licenses and Acknowledgements for Incorporated Software\n\nThis component contains software licensed under different licenses when compiled, please refer to the third-party-licenses.md file for further information and full license texts.\n\n## Authentication\n\nSupports OAuth2 [Authorization Code Flow](https://datatracker.ietf.org/doc/html/rfc6749#section-4.1),\nat paths described in the OpenID Connect Discovery metadata document (whose URL is defined by the `OAUTH_METADATA_URL` environment variable).\n\nMicrosoft Identity Platform documentation can be read\n([here](https://docs.microsoft.com/en-us/azure/active-directory/develop/v2-oauth2-auth-code-flow)).\n",
-    "version": "0.0.40"
+    "version": "0.0.61"
   },
   "paths": {
     "/system/healthcheck": {
@@ -48,6 +48,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "responses": {
@@ -124,6 +127,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -199,6 +205,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -274,6 +283,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -356,6 +368,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -460,6 +475,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -582,7 +600,7 @@
           "Package discovery"
         ],
         "summary": "Find out which CDISC releases have been published since the last one known",
-        "description": "Reads the CDISC Library's package list and reports the releases staging\nhas not heard of yet, so a new quarterly release does not have to be noticed by hand.\nReturns immediately with a job to follow; `GET /jobs/{uid}` reports what it found in\n`stats` once it finishes \u2014 `new_release_count`, `skipped_count`, `auto_staged_count`.\n\nA release is one effective date, the same thing shown first in the releases table \u2014 not\na catalogue. New means newer, strictly: a published package counts only if its effective\ndate is later than the newest one staging holds *at all*, whether that one was uploaded\nor reported by an earlier call here. A release at or before that date is not reported,\nbecause loading it would mean rewriting history, which is the bootstrap import's job\nrather than this app's.\n\nFor most catalogues, no content is fetched \u2014 what the job finds is a list of releases\nworth uploading, each with the path CDISC publishes it under; uploading the package files\nis still a separate, deliberate step. **SDTM CT is the exception**: its content is fetched\nfrom CDISC and staged the same way a manual upload would be. If the fetch or the staging\nfails, the release is still reported \u2014 every other catalogue and release found in the\nsame run is unaffected. Calling this twice in a row therefore reports the releases once\nand then nothing \u2014 it records what it found, and that is the only thing it writes.\n\nPublished entries whose name does not end with an effective date cannot be placed under a\ncatalogue and are counted rather than failing the run.\n\nNeeds `STANDARDS_IMPORT_CDISC_API_BASE_URL` to be configured; without it the call is\nrefused immediately rather than starting a job that could only fail, which would be\nindistinguishable from CDISC having published nothing new. Refused as well while another\ndiscovery run is already in progress \u2014 there is one at a time, not one per release.\n\nThe caller supplies their own CDISC Library API key in the request body. It is held in\nmemory for the duration of the run and nowhere else: not in configuration, not on the\njob, not in the response.",
+        "description": "Reads the CDISC Library's package list and reports the releases staging\nhas not heard of yet, so a new quarterly release does not have to be noticed by hand.\nReturns immediately with a job to follow; `GET /jobs/{uid}` reports what it found in\n`stats` once it finishes \u2014 `new_release_count`, `skipped_count`, `auto_staged_count`.\n\nA release is one effective date, the same thing shown first in the releases table \u2014 not\na catalogue. New means newer, strictly: a published package counts only if its effective\ndate is later than the newest one staging holds *at all*, whether that one was uploaded\nor reported by an earlier call here. A release at or before that date is not reported,\nbecause loading it would mean rewriting history, which is the bootstrap import's job\nrather than this app's.\n\nFor most catalogues, no content is fetched \u2014 what the job finds is a list of releases\nworth uploading, each with the path CDISC publishes it under; uploading the package files\nis still a separate, deliberate step. **SDTM CT is the exception**: its content is fetched\nfrom CDISC and staged the same way a manual upload would be. If the fetch or the staging\nfails, the release is still reported \u2014 every other catalogue and release found in the\nsame run is unaffected. Calling this twice in a row therefore reports the releases once\nand then nothing \u2014 it records what it found, and that is the only thing it writes.\n\nPublished entries whose name does not end with an effective date cannot be placed under a\ncatalogue and are counted rather than failing the run.\n\nReads from the CDISC Library at `STANDARDS_IMPORT_CDISC_API_BASE_URL`, which defaults to\n`https://library.cdisc.org/api`. If it has been set to empty, the call is refused\nimmediately rather than starting a job that could only fail, which would be\nindistinguishable from CDISC having published nothing new. Refused as well while another\ndiscovery run is already in progress \u2014 there is one at a time, not one per release.\n\nThe caller supplies their own CDISC Library API key in the request body. It is held in\nmemory for the duration of the run and nowhere else: not in configuration, not on the\njob, not in the response.",
         "operationId": "discover_releases_packages_discover_post",
         "requestBody": {
           "content": {
@@ -639,6 +657,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       }
@@ -654,6 +675,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -755,6 +779,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -841,6 +868,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -954,6 +984,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1095,6 +1128,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       }
@@ -1109,6 +1145,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1185,11 +1224,14 @@
           "Effective dates"
         ],
         "summary": "Group and check one CDISC release",
-        "description": "Groups the staged catalogue files of this effective date by concept id\nand raises a review item wherever the catalogues disagree. Returns immediately with a\njob to follow; the release's status is `ANALYZING` until it finishes, then `ANALYZED`\nor `BLOCKED`. `GET /effective-dates/{effective_date}/analysis` reads the outcome once\nit has \u2014 or `GET /jobs/{uid}` to follow the job itself.\n\nCall this once every file of the release has been uploaded \u2014 a release analysed while\nfiles are still missing will be grouped against an incomplete set of catalogues.\n\nRe-running is safe and is how you re-check after resolving review items: earlier findings\nfor this effective date are discarded and derived again from the staged files. Refused\nwhile an import, another analysis, or a sponsor impact assessment of the same release is\nalready running.\n\nNothing is written to the MDR database here.",
+        "description": "Groups the staged catalogue files of this effective date by concept id\nand raises a review item wherever the catalogues disagree. Returns immediately with a\njob to follow; the release's status is `ANALYZING` until it finishes, then `ANALYZED`\nor `BLOCKED`. `GET /effective-dates/{effective_date}/analysis` reads the outcome once\nit has \u2014 or `GET /jobs/{uid}` to follow the job itself.\n\nWhatever the analysis leaves open, it goes straight on to the sponsor impact assessment,\nas a second job started on its own: the release is then `ASSESSING` until that one\nfinishes too. Concepts with an open item are left out of that run and reported as\nskipped. An analysis that fails stops there.\n\nCall this once every file of the release has been uploaded \u2014 a release analysed while\nfiles are still missing will be grouped against an incomplete set of catalogues.\n\nRe-running is safe and is how you re-check after resolving review items: earlier findings\nfor this effective date are discarded and derived again from the staged files. Refused\nwhile an import, another analysis, or a sponsor impact assessment of the same release is\nalready running.\n\nNothing is written to the MDR database here.",
         "operationId": "analyse_effective_date_effective_dates__effective_date__analysis_post",
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1269,6 +1311,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1345,11 +1390,14 @@
           "Sponsor impact"
         ],
         "summary": "Work out what this release would collide with in the MDR database",
-        "description": "Compares the release against the codelists and terms the sponsor has\ndefined, and raises a review item for each collision. Writes nothing to the MDR database.\nReturns immediately with a job to follow; the release's status is `ASSESSING` until it\nfinishes. `GET /effective-dates/{effective_date}/sponsor-impact` reads the outcome once\nit has \u2014 or `GET /jobs/{uid}` to follow the job itself.\n\nThree things are reported: a term this release adds to a codelist that a sponsor-defined\nterm in the same codelist already covers, a codelist it introduces that a sponsor codelist\nalready covers, and a term whose sponsor name is no longer what the naming rules would\nproduce now that CDISC has changed it.\n\nThe findings join the same review queue as CDISC inconsistencies and are settled through\n`POST /inconsistencies/{uid}/resolution`. Most are settled automatically by the shipped\nrules; an **exact** collision on a term is not, because that is the one that breaks a\nuniqueness rule the main API enforces, and somebody has to say what to do about it \u2014 even\nif what they say is to keep both.\n\nRun this after the preview and before the import. It needs an analysed release with\nnothing else open, because what a term collides with depends on the name the review items\nsettled for it. Re-running is safe: decisions already made are kept and reattached, and\nare discarded only if the values they were made about have changed. Refused while an\nimport, an analysis, or another assessment of the same release is already running.",
+        "description": "Compares the release against the codelists and terms the sponsor has\ndefined, and raises a review item for each collision. Writes nothing to the MDR database.\nReturns immediately with a job to follow; the release's status is `ASSESSING` until it\nfinishes. `GET /effective-dates/{effective_date}/sponsor-impact` reads the outcome once\nit has \u2014 or `GET /jobs/{uid}` to follow the job itself.\n\nThree things are reported: a term this release adds to a codelist that a sponsor-defined\nterm in the same codelist already covers, a codelist it introduces that a sponsor codelist\nalready covers, and a term whose sponsor name is no longer what the naming rules would\nproduce now that CDISC has changed it.\n\nThe findings join the same review queue as CDISC inconsistencies and are settled through\n`POST /inconsistencies/{uid}/resolution`. Most are settled automatically by the shipped\nrules; an **exact** collision on a term is not, because that is the one that breaks a\nuniqueness rule the main API enforces, and somebody has to say what to do about it \u2014 even\nif what they say is to keep both.\n\nEvery analysis starts this by itself, so calling it is only needed to run it again. It\nworks on an analysed release whether or not it is `BLOCKED`: what a term collides with\ndepends on the name the review items settled, so a concept with an item still open, or\ndecided but not yet applied by a re-analysis, is left out and listed as skipped in the\nresult. The import refuses a release whose last assessment skipped anything. Re-running is safe: decisions already made are kept and reattached, and\nare discarded only if the values they were made about have changed. Refused while an\nimport, an analysis, or another assessment of the same release is already running.",
         "operationId": "assess_sponsor_impact_effective_dates__effective_date__sponsor_impact_post",
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1441,6 +1489,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1522,6 +1573,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1603,6 +1657,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1694,6 +1751,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1812,6 +1872,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1887,11 +1950,14 @@
           "Review items"
         ],
         "summary": "Settle one review item",
-        "description": "Records how this disagreement should be settled, and what value that\nproduces. The value is applied to the grouped concept by the next analysis run.\n\nSet `save_as_rule` to also store the choice as a standing rule, so the same\ndisagreement is settled automatically next quarter instead of coming back. `rule_scope`\ndecides how widely that rule reaches \u2014 from this one concept and property at this one\nrelease, up to every finding of this kind.\n\nRe-analysis keeps the decision, unless the competing values themselves have changed:\na decision made about different values is discarded rather than silently reapplied.",
+        "description": "Records how this disagreement should be settled, and what value that\nproduces. The value is applied to the grouped concept by the next analysis run.\n\nSet `save_as_rule` to also store the choice as a standing rule, so the same\ndisagreement is settled automatically next quarter instead of coming back. `rule_scope`\ndecides how widely that rule reaches \u2014 from this one concept and property at this one\nrelease, up to every finding of this kind. A rule outlives the decision, so a `note`\nsaying what it is for is required with it.\n\nRe-analysis keeps the decision, unless the competing values themselves have changed:\na decision made about different values is discarded rather than silently reapplied.",
         "operationId": "resolve_inconsistency_inconsistencies__uid__resolution_post",
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -1980,6 +2046,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -2055,7 +2124,7 @@
           "Review items"
         ],
         "summary": "Which strategies settle which kind of review item",
-        "description": "The menu behind `POST /inconsistencies/{uid}/resolution`: for every kind\nof review item, the strategies that can settle it, and for every strategy what it needs\nto be given and whether a decision using it may be saved as a rule.\n\nThis is the same table the resolution endpoint enforces, so a client that offers exactly\nwhat is listed here will never be refused on the kind of finding alone. It is the first\ngate, not the last: a listed strategy can still refuse a particular finding \u2014 one value\nto accept where there are two, a catalogue that supplied nothing \u2014 and says why.\n\nEach kind's list has the usual choice first. That is the only opinion it carries.\n\n`raised_by` says which step raises each kind: `ANALYSIS`\n(`POST /effective-dates/{date}/analysis`) or `SPONSOR_IMPACT`\n(`POST /effective-dates/{date}/sponsor-impact`). Every `ANALYSIS` kind has to be settled,\nand the release re-analysed, before sponsor impact can even be assessed \u2014 this is a fixed\nproperty of the kind, not something that varies finding to finding, so it is safe to use\nfor splitting a queue into two lists before any of it is fetched.",
+        "description": "The menu behind `POST /inconsistencies/{uid}/resolution`: for every kind\nof review item, the strategies that can settle it, and for every strategy what it needs\nto be given and whether a decision using it may be saved as a rule.\n\nThis is the same table the resolution endpoint enforces, so a client that offers exactly\nwhat is listed here will never be refused on the kind of finding alone. It is the first\ngate, not the last: a listed strategy can still refuse a particular finding \u2014 one value\nto accept where there are two, a catalogue that supplied nothing \u2014 and says why.\n\nEach kind's list has the usual choice first. That is the only opinion it carries.\n\n`raised_by` says which step raises each kind: `ANALYSIS`\n(`POST /effective-dates/{date}/analysis`) or `SPONSOR_IMPACT`\n(`POST /effective-dates/{date}/sponsor-impact`). A concept with an `ANALYSIS` item\nopen, or decided but not yet re-analysed, is left out of the sponsor impact assessment\nuntil it is \u2014 this is a fixed\nproperty of the kind, not something that varies finding to finding, so it is safe to use\nfor splitting a queue into two lists before any of it is fetched.",
         "operationId": "get_resolution_strategies_resolution_strategies_get",
         "responses": {
           "200": {
@@ -2092,6 +2161,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       }
@@ -2143,6 +2215,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       },
@@ -2208,8 +2283,128 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
+      }
+    },
+    "/resolution-rules/overview": {
+      "get": {
+        "tags": [
+          "Resolution rules"
+        ],
+        "summary": "Resolution rules, described for a list",
+        "description": "The rules of `GET /resolution-rules`, each with what it means in words\n(`applies_to`, `condition`, `action`), who made and last changed it, how often it has\nsettled a finding, and which parts of it can be edited (`editable_fields`).\n\nListed by priority, lowest number first, and in the order analysis tries them among\nrules of one priority. Filtered by finding type, strategy, scope, state or a text found\nanywhere in the description. `types`, `strategies` and `scopes` list what there is to filter on, with\nhow many rules carry each, over all rules rather than the filtered ones.",
+        "operationId": "get_resolution_rule_overview_resolution_rules_overview_get",
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "inconsistency_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only rules for this kind of finding",
+              "title": "Inconsistency Type",
+              "$ref": "#/components/schemas/InconsistencyType"
+            },
+            "description": "Only rules for this kind of finding"
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only rules doing this",
+              "title": "Strategy",
+              "$ref": "#/components/schemas/ResolutionStrategy"
+            },
+            "description": "Only rules doing this"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only rules of this scope",
+              "title": "Scope",
+              "$ref": "#/components/schemas/RuleScope"
+            },
+            "description": "Only rules of this scope"
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only enabled, only disabled, or only never-used rules",
+              "title": "State",
+              "$ref": "#/components/schemas/RuleState"
+            },
+            "description": "Only enabled, only disabled, or only never-used rules"
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only rules whose description, note or author contains this text, case-insensitively",
+              "title": "Search",
+              "type": "string"
+            },
+            "description": "Only rules whose description, note or author contains this text, case-insensitively"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolutionRuleOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/resolution-rules/{uid}": {
@@ -2222,6 +2417,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -2300,6 +2498,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -2388,6 +2589,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -2497,6 +2701,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       },
@@ -2566,6 +2773,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       }
@@ -2637,6 +2847,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       }
@@ -2708,6 +2921,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       }
@@ -2755,6 +2971,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       },
@@ -2820,6 +3039,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       }
@@ -2834,6 +3056,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -2920,6 +3145,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -3036,6 +3264,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ]
       }
@@ -3051,6 +3282,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -3132,6 +3366,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -3194,11 +3431,14 @@
             "in": "query",
             "required": false,
             "schema": {
-              "description": "Only codelists in this review state",
+              "description": "Only codelists in one of these review states; repeat the parameter for several",
               "title": "Review Status",
-              "$ref": "#/components/schemas/ReviewStatus"
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ReviewStatus"
+              }
             },
-            "description": "Only codelists in this review state"
+            "description": "Only codelists in one of these review states; repeat the parameter for several"
           },
           {
             "name": "search",
@@ -3210,6 +3450,39 @@
               "type": "string"
             },
             "description": "Only codelists whose id, submission value or name contains this text, case-insensitively"
+          },
+          {
+            "name": "catalogue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only codelists this catalogue ships, for example `SDTM CT`",
+              "title": "Catalogue",
+              "type": "string"
+            },
+            "description": "Only codelists this catalogue ships, for example `SDTM CT`"
+          },
+          {
+            "name": "term_membership",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only codelists with this kind of term change: terms added to them, terms of theirs whose attributes change, or terms taken out",
+              "title": "Term Membership",
+              "$ref": "#/components/schemas/TermMembershipFilter"
+            },
+            "description": "Only codelists with this kind of term change: terms added to them, terms of theirs whose attributes change, or terms taken out"
+          },
+          {
+            "name": "has_sponsor_terms",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only codelists that hold at least one sponsor-defined term in MDR (`true`), or none (`false`). Retired terms do not count",
+              "title": "Has Sponsor Terms",
+              "type": "boolean"
+            },
+            "description": "Only codelists that hold at least one sponsor-defined term in MDR (`true`), or none (`false`). Retired terms do not count"
           },
           {
             "name": "page_number",
@@ -3303,6 +3576,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -3404,6 +3680,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -3457,22 +3736,58 @@
             "in": "query",
             "required": false,
             "schema": {
-              "description": "Only terms in this review state",
+              "description": "Only terms in one of these review states; repeat the parameter for several",
               "title": "Review Status",
-              "$ref": "#/components/schemas/ReviewStatus"
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ReviewStatus"
+              }
             },
-            "description": "Only terms in this review state"
+            "description": "Only terms in one of these review states; repeat the parameter for several"
           },
           {
             "name": "search",
             "in": "query",
             "required": false,
             "schema": {
-              "description": "Only terms whose concept id or preferred term contains this text, case-insensitively",
+              "description": "Only terms whose concept id, preferred term or submission value in any codelist contains this text, case-insensitively",
               "title": "Search",
               "type": "string"
             },
-            "description": "Only terms whose concept id or preferred term contains this text, case-insensitively"
+            "description": "Only terms whose concept id, preferred term or submission value in any codelist contains this text, case-insensitively"
+          },
+          {
+            "name": "catalogue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only terms in a codelist this catalogue ships, for example `SDTM CT` \u2014 including a codelist this release takes the term out of",
+              "title": "Catalogue",
+              "type": "string"
+            },
+            "description": "Only terms in a codelist this catalogue ships, for example `SDTM CT` \u2014 including a codelist this release takes the term out of"
+          },
+          {
+            "name": "membership_change",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only terms this release adds to a codelist (`ADDED`) or takes out of one (`ENDED`)",
+              "title": "Membership Change",
+              "$ref": "#/components/schemas/MembershipChange"
+            },
+            "description": "Only terms this release adds to a codelist (`ADDED`) or takes out of one (`ENDED`)"
+          },
+          {
+            "name": "attributes_changed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Only terms whose own attributes change (true), or only those listed for their codelist memberships alone (false). A new or dropped term is neither",
+              "title": "Attributes Changed",
+              "type": "boolean"
+            },
+            "description": "Only terms whose own attributes change (true), or only those listed for their codelist memberships alone (false). A new or dropped term is neither"
           },
           {
             "name": "page_number",
@@ -3566,6 +3881,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -3658,6 +3976,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -3748,6 +4069,9 @@
         "security": [
           {
             "OAuth2AuthorizationCodeBearer": []
+          },
+          {
+            "BearerJwtAuth": []
           }
         ],
         "parameters": [
@@ -3977,6 +4301,15 @@
         "title": "AttributeValue",
         "description": "One property of a codelist, as it stands once this release lands."
       },
+      "CTPackageImpact": {
+        "type": "string",
+        "enum": [
+          "NO_SPONSOR_PACKAGE",
+          "SPONSOR_PACKAGE"
+        ],
+        "title": "CTPackageImpact",
+        "description": "Whether this release reaches a study, given its sponsor CT package."
+      },
       "CandidateValue": {
         "properties": {
           "value": {
@@ -4036,6 +4369,33 @@
         "title": "CandidateValue",
         "description": "One of the competing values, and where it came from.\n\n`catalogues` is the provenance for values CDISC shipped. `source` is for the ones it\ndid not: a finding about what a release lands on in MDR holds a value from the\ndatabase, or from the naming rules, or from a language model, and a reviewer has to\nbe able to tell which is which without counting positions."
       },
+      "CatalogueFindingCounts": {
+        "properties": {
+          "catalogue": {
+            "type": "string",
+            "title": "Catalogue",
+            "description": "Catalogue name, for example `SDTM CT`"
+          },
+          "open": {
+            "type": "integer",
+            "title": "Open",
+            "description": "Still to be decided. Blocks import while above zero.",
+            "default": 0
+          },
+          "informational": {
+            "type": "integer",
+            "title": "Informational",
+            "description": "Not blocking import, still to be acknowledged",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "catalogue"
+        ],
+        "title": "CatalogueFindingCounts",
+        "description": "Review items touching one catalogue's codelists."
+      },
       "CataloguePriorityEntry": {
         "properties": {
           "catalogue_name": {
@@ -4087,6 +4447,43 @@
         ],
         "title": "CataloguePriorityInput",
         "description": "The default pecking order, in full."
+      },
+      "CatalogueReviewStats": {
+        "properties": {
+          "in_scope": {
+            "type": "integer",
+            "title": "In Scope",
+            "description": "Codelists worth a look: changed, or carrying a finding"
+          },
+          "reviewed": {
+            "type": "integer",
+            "title": "Reviewed",
+            "default": 0
+          },
+          "stale": {
+            "type": "integer",
+            "title": "Stale",
+            "description": "Reviewed, then reopened by a later analysis; see `REVIEWED_STALE`",
+            "default": 0
+          },
+          "not_reviewed": {
+            "type": "integer",
+            "title": "Not Reviewed",
+            "default": 0
+          },
+          "catalogue": {
+            "type": "string",
+            "title": "Catalogue",
+            "description": "Catalogue name, for example `SDTM CT`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "in_scope",
+          "catalogue"
+        ],
+        "title": "CatalogueReviewStats",
+        "description": "The walkthrough's progress over the codelists one catalogue ships."
       },
       "ChangeCounts": {
         "properties": {
@@ -4269,6 +4666,15 @@
           "change_status": {
             "$ref": "#/components/schemas/ChangeStatus"
           },
+          "catalogues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Catalogues",
+            "description": "The catalogues of this release that ship the codelist, for example `['SDTM CT']`. A concept's history is that of one of them",
+            "default": []
+          },
           "changes": {
             "items": {
               "$ref": "#/components/schemas/AttributeChange"
@@ -4318,6 +4724,15 @@
             "type": "integer",
             "title": "Term Count",
             "description": "Terms currently in the codelist, whether listed or not"
+          },
+          "sponsor_terms": {
+            "items": {
+              "$ref": "#/components/schemas/SponsorTerm"
+            },
+            "type": "array",
+            "title": "Sponsor Terms",
+            "description": "The terms the sponsor defined themselves that MDR holds in this codelist today, whatever this release does. Retired terms are left out",
+            "default": []
           },
           "review": {
             "$ref": "#/components/schemas/CodelistReview"
@@ -4441,6 +4856,21 @@
           "change_status": {
             "$ref": "#/components/schemas/ChangeStatus"
           },
+          "impacted": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Impacted",
+            "description": "The attributes of the codelist itself this release changes, by field name. Empty for a NEW codelist, which brings all of them, and for an UNCHANGED one",
+            "default": []
+          },
+          "has_changelog": {
+            "type": "boolean",
+            "title": "Has Changelog",
+            "description": "Whether CDISC's changelog has an entry about this codelist itself, as opposed to one of its terms",
+            "default": false
+          },
           "term_changes": {
             "$ref": "#/components/schemas/ChangeCounts",
             "description": "This codelist's own terms, not the release's"
@@ -4450,7 +4880,32 @@
             "description": "Terms joining or leaving this codelist specifically"
           },
           "findings": {
-            "$ref": "#/components/schemas/FindingStatusCounts"
+            "$ref": "#/components/schemas/FindingStatusCounts",
+            "description": "Every finding on the codelist and on its terms, together"
+          },
+          "codelist_findings": {
+            "$ref": "#/components/schemas/FindingStatusCounts",
+            "description": "The part of `findings` that is about the codelist itself",
+            "default": {
+              "open": 0,
+              "auto_resolved": 0,
+              "resolved": 0,
+              "ignored": 0,
+              "informational": 0,
+              "acknowledged": 0
+            }
+          },
+          "term_findings": {
+            "$ref": "#/components/schemas/FindingStatusCounts",
+            "description": "The part of `findings` that is about its terms",
+            "default": {
+              "open": 0,
+              "auto_resolved": 0,
+              "resolved": 0,
+              "ignored": 0,
+              "informational": 0,
+              "acknowledged": 0
+            }
           },
           "review": {
             "$ref": "#/components/schemas/CodelistReview"
@@ -4734,6 +5189,47 @@
         "title": "DiscoverReleasesInput",
         "description": "What the caller supplies to ask CDISC what it has published."
       },
+      "DownstreamUsage": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "References across every study and the library",
+            "default": 0
+          },
+          "studies": {
+            "items": {
+              "$ref": "#/components/schemas/StudyUsage"
+            },
+            "type": "array",
+            "title": "Studies",
+            "default": []
+          },
+          "library": {
+            "items": {
+              "$ref": "#/components/schemas/UsageItem"
+            },
+            "type": "array",
+            "title": "Library",
+            "default": []
+          },
+          "library_count": {
+            "type": "integer",
+            "title": "Library Count",
+            "description": "References from the library, listed or not",
+            "default": 0
+          },
+          "library_not_shown": {
+            "type": "integer",
+            "title": "Library Not Shown",
+            "description": "How many more there are than `library` lists",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "DownstreamUsage",
+        "description": "What in the MDR database refers to a term today, grouped for a decision.\n\nStudies come first and most severe first; the library is last. A library object that\na study selects - an activity instance chosen through a study activity instance -\nis listed in both places, because the two are different decisions."
+      },
       "EffectiveDateStatus": {
         "type": "string",
         "enum": [
@@ -4791,6 +5287,12 @@
             "title": "Assessed At",
             "description": "When sponsor impact was last assessed. An `analyzed_at` newer than this means the assessment no longer describes the release"
           },
+          "assessment_skipped_count": {
+            "type": "integer",
+            "title": "Assessment Skipped Count",
+            "description": "Concepts the last sponsor impact assessment left out because their staged values were still provisional. Above zero means it was partial; settle what is open and re-analyse, which assesses again",
+            "default": 0
+          },
           "imported_at": {
             "anyOf": [
               {
@@ -4819,6 +5321,33 @@
             "title": "Changelog Catalogues",
             "description": "Catalogues a terminology-changes spreadsheet has been uploaded for. Counted by catalogue rather than by file, because that is what a re-upload replaces. Purely informational \u2014 zero blocks nothing.",
             "default": 0
+          },
+          "pairing_catalogue_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pairing Catalogue Names",
+            "description": "Catalogues a paired-codelist workbook has been uploaded for, read from the titles of the sheets in it. A workbook whose sheet titles do not name a catalogue is counted in `pairing_files` but not listed here.",
+            "default": []
+          },
+          "changelog_catalogue_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changelog Catalogue Names",
+            "description": "The catalogues counted in `changelog_catalogues`, by name.",
+            "default": []
+          },
+          "catalogue_findings": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogueFindingCounts"
+            },
+            "type": "array",
+            "title": "Catalogue Findings",
+            "description": "Open and informational review items per catalogue. A finding that spans several catalogues counts under each, so these do not add up to `open_inconsistency_count`. Only filled in on `GET /effective-dates/{effective_date}`.",
+            "default": []
           }
         },
         "type": "object",
@@ -5178,7 +5707,7 @@
               }
             ],
             "title": "Usage Count",
-            "description": "How many things in the MDR database refer to the term this finding is about; null on every other kind. On SPONSOR_TERM_DUPLICATE it counts references to the sponsor term the CDISC term collides with \u2014 zero means checked and free, above zero means it cannot be retired or taken out of the codelist until that usage is migrated through the main API. On CDISC_TERM_SUBMISSION_VALUE_CHANGED and CDISC_TERM_REMOVED_FROM_CODELIST it counts references to the CDISC term (`related_concept_id`) through the codelist the change is in, and is always above zero \u2014 those kinds are raised only when the term is actually referred to"
+            "description": "How many things in the MDR database refer to the term this finding is about; null on every other kind. On SPONSOR_TERM_DUPLICATE it counts references to the sponsor term the CDISC term collides with \u2014 zero means checked and free, above zero means it cannot be retired or taken out of the codelist until that usage is migrated through the main API. On CDISC_TERM_SUBMISSION_VALUE_CHANGED and CDISC_TERM_REMOVED_FROM_CODELIST it is the `total` of the term's downstream usage (`related_concept_id`): everything in studies and the library that refers to the term, however it is reached. Those kinds are raised only when something refers to the term through the codelist the change is in, so it is always above zero"
           },
           "status": {
             "$ref": "#/components/schemas/InconsistencyStatus"
@@ -5777,6 +6306,15 @@
           },
           "review": {
             "$ref": "#/components/schemas/ReleaseReviewStats"
+          },
+          "catalogue_review": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogueReviewStats"
+            },
+            "type": "array",
+            "title": "Catalogue Review",
+            "description": "`review` per catalogue. A codelist several catalogues ship counts under each, so these do not add up to `review`.",
+            "default": []
           }
         },
         "type": "object",
@@ -5813,6 +6351,12 @@
             ],
             "title": "Assessed At",
             "description": "Null if sponsor impact has never been assessed"
+          },
+          "pending_decisions": {
+            "type": "integer",
+            "title": "Pending Decisions",
+            "description": "Decisions about CDISC conflicts made since the last analysis. They are not in the staged values until the release is analysed again, and block the import until then.",
+            "default": 0
           }
         },
         "type": "object",
@@ -6000,7 +6544,8 @@
                 "type": "null"
               }
             ],
-            "title": "Note"
+            "title": "Note",
+            "description": "Why the item was settled this way. Required with `save_as_rule`, where it becomes the description of the rule"
           },
           "save_as_rule": {
             "type": "boolean",
@@ -6269,12 +6814,37 @@
           },
           "author_id": {
             "type": "string",
-            "title": "Author Id"
+            "title": "Author Id",
+            "description": "Who created the rule"
           },
           "created_at": {
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By",
+            "description": "Who last changed the rule; null if it never was"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           },
           "note": {
             "anyOf": [
@@ -6301,6 +6871,270 @@
       },
       "ResolutionRuleInput": {
         "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/RuleScope"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/ResolutionStrategy"
+          },
+          "entity_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntityType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "concept_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Id"
+          },
+          "property": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property"
+          },
+          "effective_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Date"
+          },
+          "inconsistency_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InconsistencyType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "match_tier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchTier"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Matches only findings whose colliding values agree this closely"
+          },
+          "related_concept_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Concept Id"
+          },
+          "in_codelist_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Codelist Id"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pattern",
+            "description": "Regular expression, for REGEX_REPLACE"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/RewriteStep"
+            },
+            "type": "array",
+            "title": "Steps",
+            "description": "The ordered substitutions a REWRITE applies",
+            "default": []
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When",
+            "description": "Regular expression the value must match for this rule to apply. Lets a narrow conditional rule sit in front of a broader one for the same codelist, which is how `Administration via \u2026` is treated differently from the rest of its codelist."
+          },
+          "title_case": {
+            "type": "boolean",
+            "title": "Title Case",
+            "description": "Title-case the result, for values taken from a submission value",
+            "default": false
+          },
+          "priority": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Priority",
+            "description": "Order among equally scoped rules; lower is tried first",
+            "default": 100
+          },
+          "catalogue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalogue"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "strategy"
+        ],
+        "title": "ResolutionRuleInput",
+        "description": "A new standing decision."
+      },
+      "ResolutionRuleOverview": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResolutionRuleSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "Rules matching the filters"
+          },
+          "all_total": {
+            "type": "integer",
+            "title": "All Total",
+            "description": "Rules there are, filtered or not"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/RuleFacet"
+            },
+            "type": "array",
+            "title": "Types",
+            "description": "Kinds of finding rules settle, with counts",
+            "default": []
+          },
+          "strategies": {
+            "items": {
+              "$ref": "#/components/schemas/RuleFacet"
+            },
+            "type": "array",
+            "title": "Strategies",
+            "default": []
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/RuleFacet"
+            },
+            "type": "array",
+            "title": "Scopes",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "all_total"
+        ],
+        "title": "ResolutionRuleOverview",
+        "description": "Rules for a list view: the page asked for, and what there is to filter on."
+      },
+      "ResolutionRuleSummary": {
+        "properties": {
+          "uid": {
+            "type": "string",
+            "title": "Uid"
+          },
           "scope": {
             "$ref": "#/components/schemas/RuleScope"
           },
@@ -6349,7 +7183,8 @@
                 "type": "null"
               }
             ],
-            "title": "Effective Date"
+            "title": "Effective Date",
+            "description": "Limits the rule to one release; unset means every release"
           },
           "inconsistency_type": {
             "anyOf": [
@@ -6370,7 +7205,7 @@
                 "type": "null"
               }
             ],
-            "description": "Matches only findings whose colliding values agree this closely"
+            "description": "Matches only findings whose colliding values agree this closely. This is how a rule can wave through near-matches while leaving exact ones for a person, since only those break a uniqueness rule"
           },
           "related_concept_id": {
             "anyOf": [
@@ -6381,7 +7216,8 @@
                 "type": "null"
               }
             ],
-            "title": "Related Concept Id"
+            "title": "Related Concept Id",
+            "description": "Matches only the finding about this term. Needed where the term is not the concept: a submission value belongs to the membership, so those findings carry the codelist as `concept_id` and the term here"
           },
           "in_codelist_id": {
             "anyOf": [
@@ -6392,7 +7228,8 @@
                 "type": "null"
               }
             ],
-            "title": "In Codelist Id"
+            "title": "In Codelist Id",
+            "description": "Matches a term that belongs to this codelist. Unlike the other discriminators this is a membership test, which is how a rule reaches every term of a codelist without naming them"
           },
           "value": {
             "anyOf": [
@@ -6472,6 +7309,40 @@
             "title": "Enabled",
             "default": true
           },
+          "author_id": {
+            "type": "string",
+            "title": "Author Id",
+            "description": "Who created the rule"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By",
+            "description": "Who last changed the rule; null if it never was"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
           "note": {
             "anyOf": [
               {
@@ -6482,15 +7353,100 @@
               }
             ],
             "title": "Note"
+          },
+          "type_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type Label",
+            "description": "The kind of finding it settles; null for a rule of any kind"
+          },
+          "strategy_label": {
+            "type": "string",
+            "title": "Strategy Label"
+          },
+          "scope_label": {
+            "type": "string",
+            "title": "Scope Label"
+          },
+          "applies_to": {
+            "type": "string",
+            "title": "Applies To",
+            "description": "Which findings it settles, in words: the kind, the concept, codelist or release it is limited to, with names where they are known"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition",
+            "description": "What the value has to look like for it to apply, if anything"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action",
+            "description": "What it does, in a few words"
+          },
+          "action_details": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Action Details",
+            "description": "The parameters of that, one line each: the value, the pattern, each rewrite step",
+            "default": []
+          },
+          "applied_count": {
+            "type": "integer",
+            "title": "Applied Count",
+            "description": "Findings it has settled, across every release",
+            "default": 0
+          },
+          "last_applied_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Applied At"
+          },
+          "editable_fields": {
+            "items": {
+              "$ref": "#/components/schemas/RuleField"
+            },
+            "type": "array",
+            "title": "Editable Fields",
+            "description": "What can be changed on this rule, given its strategy",
+            "default": []
           }
         },
         "type": "object",
         "required": [
+          "uid",
           "scope",
-          "strategy"
+          "strategy",
+          "author_id",
+          "created_at",
+          "strategy_label",
+          "scope_label",
+          "applies_to",
+          "action"
         ],
-        "title": "ResolutionRuleInput",
-        "description": "A new standing decision."
+        "title": "ResolutionRuleSummary",
+        "description": "A rule as a list shows it: what is stored, and what that means in words."
       },
       "ResolutionRuleUpdate": {
         "properties": {
@@ -6507,13 +7463,16 @@
           "value": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 2000
               },
               {
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 2000
                 },
-                "type": "array"
+                "type": "array",
+                "maxItems": 100
               },
               {
                 "type": "null"
@@ -6647,14 +7606,15 @@
           "SPONSOR_IMPACT"
         ],
         "title": "ReviewPass",
-        "description": "Which step raises a kind of review item.\n\nA finding's kind is fixed at the moment it exists, so this is really a property of\n`InconsistencyType` rather than of any one finding \u2014 every `SPONSOR_NAME` is\n`ANALYSIS`, every `SPONSOR_NAME_DIVERGED` is `SPONSOR_IMPACT`, with no exceptions.\n`ANALYSIS` types must be settled, and the release re-analysed, before\n`POST /effective-dates/{date}/sponsor-impact` can run at all \u2014 see\n`guard_assessable` and \"What it compares\" in the README."
+        "description": "Which step raises a kind of review item.\n\nA finding's kind is fixed at the moment it exists, so this is really a property of\n`InconsistencyType` rather than of any one finding \u2014 every `SPONSOR_NAME` is\n`ANALYSIS`, every `SPONSOR_NAME_DIVERGED` is `SPONSOR_IMPACT`, with no exceptions.\nA concept with an `ANALYSIS` finding open, or decided but not yet applied by a\nre-analysis, is left out of `POST /effective-dates/{date}/sponsor-impact` rather than\nholding it up \u2014 see `AssessmentScope` and \"Partial assessment\" in the README."
       },
       "ReviewStatus": {
         "type": "string",
         "enum": [
           "NOT_REVIEWED",
           "REVIEWED",
-          "REVIEWED_STALE"
+          "REVIEWED_STALE",
+          "NOTHING_TO_REVIEW"
         ],
         "title": "ReviewStatus",
         "description": "Where a codelist stands in the review walkthrough. Never blocks import."
@@ -6663,11 +7623,14 @@
         "properties": {
           "pattern": {
             "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
             "title": "Pattern",
             "description": "Regular expression to replace"
           },
           "replacement": {
             "type": "string",
+            "maxLength": 2000,
             "title": "Replacement",
             "description": "What to put in its place",
             "default": ""
@@ -6680,6 +7643,46 @@
         "title": "RewriteStep",
         "description": "One substitution in a `REWRITE`, applied in the order listed."
       },
+      "RuleFacet": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "label",
+          "count"
+        ],
+        "title": "RuleFacet",
+        "description": "One value a list of rules can be filtered on, with how many rules carry it."
+      },
+      "RuleField": {
+        "type": "string",
+        "enum": [
+          "value",
+          "pattern",
+          "steps",
+          "when",
+          "title_case",
+          "catalogue",
+          "priority",
+          "note",
+          "enabled"
+        ],
+        "title": "RuleField",
+        "description": "A part of a rule that can be changed after it is made \u2014 what `PATCH` accepts and\nwhat a rule's `editable_fields` lists. Which of them make sense depends on the\nrule's strategy; what it matches on is not among them, as that composes its uid."
+      },
       "RuleScope": {
         "type": "string",
         "enum": [
@@ -6690,6 +7693,35 @@
         ],
         "title": "RuleScope",
         "description": "How widely a rule applies. Narrower scopes win when several rules match."
+      },
+      "RuleState": {
+        "type": "string",
+        "enum": [
+          "ENABLED",
+          "DISABLED",
+          "NEVER_APPLIED"
+        ],
+        "title": "RuleState",
+        "description": "What a list of rules can be narrowed to."
+      },
+      "SkippedMembership": {
+        "properties": {
+          "codelist_id": {
+            "type": "string",
+            "title": "Codelist Id"
+          },
+          "term_id": {
+            "type": "string",
+            "title": "Term Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codelist_id",
+          "term_id"
+        ],
+        "title": "SkippedMembership",
+        "description": "One term in one codelist that an assessment left out."
       },
       "SponsorImpactSummary": {
         "properties": {
@@ -6730,6 +7762,39 @@
             "description": "Collisions by how closely the values agree. Only `EXACT` breaks a uniqueness rule the main API enforces, and only those are left open by the shipped rules",
             "default": {}
           },
+          "skipped_codelists": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped Codelists",
+            "description": "Codelists left out because a CDISC review item about them is still open, or decided but not yet applied by a re-analysis. Nothing was compared for them, which is not the same as nothing colliding",
+            "default": []
+          },
+          "skipped_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped Terms",
+            "description": "Terms left out for the same reason, in every codelist",
+            "default": []
+          },
+          "skipped_memberships": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedMembership"
+            },
+            "type": "array",
+            "title": "Skipped Memberships",
+            "description": "Single terms in single codelists left out for the same reason",
+            "default": []
+          },
+          "skipped_count": {
+            "type": "integer",
+            "title": "Skipped Count",
+            "description": "Codelists, terms and memberships left out. Above zero means this assessment is partial and the import will not accept the release",
+            "default": 0
+          },
           "checked_codelists": {
             "type": "integer",
             "title": "Checked Codelists",
@@ -6769,6 +7834,78 @@
         ],
         "title": "SponsorImpactSummary",
         "description": "What this release would mean for the sponsor-defined content already in MDR."
+      },
+      "SponsorTerm": {
+        "properties": {
+          "concept_id": {
+            "type": "string",
+            "title": "Concept Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "submission_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Value",
+            "description": "The term's submission value in this codelist"
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition"
+          },
+          "last_changed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Changed By",
+            "description": "Who last changed the term, name or attributes: the user's name where known"
+          },
+          "last_changed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Changed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "concept_id"
+        ],
+        "title": "SponsorTerm",
+        "description": "A term the sponsor defined themselves that sits in a codelist in MDR."
       },
       "StagedChangelogFile": {
         "properties": {
@@ -6970,6 +8107,125 @@
         "title": "StrategyDescription",
         "description": "One way of settling a review item, and what it has to be given."
       },
+      "StudyUsage": {
+        "properties": {
+          "study_uid": {
+            "type": "string",
+            "title": "Study Uid"
+          },
+          "study_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Id",
+            "description": "The study's id as people read it, e.g. `ABC-123`"
+          },
+          "acronym": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acronym"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status",
+            "description": "The study's own status: `DRAFT` or `LOCKED`"
+          },
+          "live": {
+            "type": "boolean",
+            "title": "Live",
+            "description": "Whether the working (draft) version of the study refers to the term, as opposed to only locked or released versions"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/UsageSeverity"
+          },
+          "ct_impact": {
+            "$ref": "#/components/schemas/CTPackageImpact"
+          },
+          "ct_package": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageCTPackage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The CT package the study is pinned to for the catalogue the change is in. Null when it has none"
+          },
+          "reference_count": {
+            "type": "integer",
+            "title": "Reference Count"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UsageItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "items_not_shown": {
+            "type": "integer",
+            "title": "Items Not Shown",
+            "description": "How many more there are than `items` lists",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "study_uid",
+          "live",
+          "severity",
+          "ct_impact",
+          "reference_count",
+          "items"
+        ],
+        "title": "StudyUsage",
+        "description": "Everything in one study that refers to a term, with how much it matters."
+      },
+      "StudyVersionRef": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "The study status: `DRAFT`, `RELEASED` or `LOCKED`"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "StudyVersionRef",
+        "description": "One version of a study, as a status and the version number a lock or release has."
+      },
       "TermChangeStatus": {
         "type": "string",
         "enum": [
@@ -7044,6 +8300,19 @@
             ],
             "description": "Set when this release opens or closes this membership"
           },
+          "previously_removed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previously Removed On",
+            "description": "Set on an `ADDED` membership of a term MDR already holds, when an earlier release took it out of this codelist: the day it did. A term is never deleted, so this release is putting it back"
+          },
           "findings": {
             "items": {
               "$ref": "#/components/schemas/Inconsistency"
@@ -7095,6 +8364,15 @@
             ],
             "description": "Of the term's own attributes. Null for a term the release no longer ships at all: it is shown only because its memberships close"
           },
+          "catalogues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Catalogues",
+            "description": "The catalogues of this release that ship a codelist holding the term. A concept's history is that of one of them",
+            "default": []
+          },
           "changes": {
             "items": {
               "$ref": "#/components/schemas/AttributeChange"
@@ -7132,13 +8410,15 @@
             "default": []
           },
           "usage": {
-            "items": {
-              "$ref": "#/components/schemas/TermUsage"
-            },
-            "type": "array",
-            "title": "Usage",
-            "description": "What in the MDR database refers to the term today, read at request time, by kind - the same check the sponsor impact assessment counts for `usage_count`. Empty for a term MDR does not hold yet, or one nothing refers to",
-            "default": []
+            "$ref": "#/components/schemas/DownstreamUsage",
+            "description": "What in the MDR database refers to the term today, read at request time and grouped by where it is: each study, most severe first, then the library. The same check the sponsor impact assessment counts for `usage_count`, shown in full. Empty for a term MDR does not hold yet, or one nothing refers to",
+            "default": {
+              "total": 0,
+              "studies": [],
+              "library": [],
+              "library_count": 0,
+              "library_not_shown": 0
+            }
           },
           "changelog": {
             "items": {
@@ -7161,6 +8441,16 @@
         ],
         "title": "TermDetail",
         "description": "What one release changes on one term, in every codelist holding it."
+      },
+      "TermMembershipFilter": {
+        "type": "string",
+        "enum": [
+          "ADDED",
+          "CHANGED",
+          "REMOVED"
+        ],
+        "title": "TermMembershipFilter",
+        "description": "Which of a codelist's term changes `GET .../codelists` narrows to \u2014 the three\ncounts its review row reports."
       },
       "TermPage": {
         "properties": {
@@ -7244,6 +8534,29 @@
             "description": "Old value beside new, for each impacted property that has one. Nothing for `membership` or `submission_value`, which are per codelist",
             "default": []
           },
+          "has_changelog": {
+            "type": "boolean",
+            "title": "Has Changelog",
+            "description": "Whether CDISC's changelog has an entry about this term",
+            "default": false
+          },
+          "submission_values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Submission Values",
+            "description": "The term's submission value in each codelist of this release holding it, and in each it leaves. It has one per codelist, which is what a reviewer knows it by, so `search` matches them",
+            "default": []
+          },
+          "memberships": {
+            "$ref": "#/components/schemas/MembershipChanges",
+            "description": "Codelists this release adds the term to or removes it from. Those it stays in are `codelist_count` less `added`. A membership whose submission value merely changes is neither",
+            "default": {
+              "added": 0,
+              "ended": 0
+            }
+          },
           "codelist_count": {
             "type": "integer",
             "title": "Codelist Count",
@@ -7268,40 +8581,189 @@
         "title": "TermSummary",
         "description": "One term's change, membership, finding and review state, for the list view."
       },
-      "TermUsage": {
+      "UsageCTPackage": {
         "properties": {
-          "through": {
+          "uid": {
             "type": "string",
-            "title": "Through",
-            "description": "How the reference reaches the term: `selected in context` (through a `CTTermContext` - activity items, unit definitions, ODM items, study selections, template categories) or `used by name` (a syntax instance built on the term's name)"
+            "title": "Uid"
           },
-          "relationship": {
+          "name": {
             "type": "string",
-            "title": "Relationship",
-            "description": "The relationship the referring node holds"
+            "title": "Name"
           },
-          "consumer_labels": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Consumer Labels",
-            "description": "Labels of the referring nodes"
+          "cdisc_package": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cdisc Package",
+            "description": "The name of the CDISC CT package the sponsor package extends"
           },
-          "count": {
-            "type": "integer",
-            "title": "Count"
+          "catalogue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalogue"
           }
         },
         "type": "object",
         "required": [
-          "through",
-          "relationship",
-          "consumer_labels",
-          "count"
+          "uid",
+          "name"
         ],
-        "title": "TermUsage",
-        "description": "One kind of thing in the MDR database that refers to a term, and how many."
+        "title": "UsageCTPackage",
+        "description": "The sponsor CT package a study is pinned to, for the catalogue the change is in."
+      },
+      "UsageItem": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "What sort of thing it is, e.g. `Study objective`"
+          },
+          "uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uid",
+            "description": "The thing's own identifier where it has one: a library object's uid, or the selection's uid within its study"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "What a person would call it. For a study selection that is usually the library object it selects, e.g. the objective's text"
+          },
+          "used_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used As",
+            "description": "The role the term plays there, e.g. `Dose frequency` - what the relationship says, put into words"
+          },
+          "context": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Context",
+            "description": "What it belongs to, where its name alone would not place it: a dosing is meaningless without the compound it doses, e.g. `Study compound: Metformin`",
+            "default": []
+          },
+          "codelist_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Codelist Ids",
+            "description": "The codelists the term was picked through. Empty where the reference does not record one, which is counted as affected: calling it harmless would be a guess",
+            "default": []
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status",
+            "description": "Library objects: the status of the live version"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version",
+            "description": "Library objects: the live version"
+          },
+          "study_versions": {
+            "items": {
+              "$ref": "#/components/schemas/StudyVersionRef"
+            },
+            "type": "array",
+            "title": "Study Versions",
+            "description": "Study selections: which versions of the study hold it. A selection shared by the working version and a lock appears under both",
+            "default": []
+          },
+          "last_changed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Changed By",
+            "description": "Who last changed it: the user's name where known"
+          },
+          "last_changed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Changed At"
+          },
+          "references": {
+            "type": "integer",
+            "title": "References",
+            "description": "How many references there are from this one thing - an activity instance can carry the term on several items",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "UsageItem",
+        "description": "One thing downstream that refers to a term, described for the person who has to\ndecide what to do about it - not for somebody debugging the graph."
+      },
+      "UsageSeverity": {
+        "type": "string",
+        "enum": [
+          "LIVE_STUDY",
+          "LIVE_STUDY_OLDER_CT_PACKAGE",
+          "FROZEN_STUDY"
+        ],
+        "title": "UsageSeverity",
+        "description": "How urgently a group of downstream references needs somebody's attention.\n\nListed from most to least severe, which is also the order they are served in."
       },
       "ValidationDetail": {
         "properties": {

@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Any, Self, overload
 
 import neo4j.time
-from pydantic import Field, field_validator
+from pydantic import Field, StrictInt, field_validator
 
 from clinical_mdr_api.domains.controlled_terminologies.ct_codelist_term import (
     CTSimpleCodelistTermAR,
@@ -27,6 +27,10 @@ from clinical_mdr_api.models.controlled_terminologies.ct_term_name import (
     CTTermNameTSParameterInput,
 )
 from clinical_mdr_api.models.libraries.library import Library
+from clinical_mdr_api.models.table_schema import (
+    FilterKind,
+    table_field,
+)
 from clinical_mdr_api.models.utils import BaseModel, PostInputModel
 from common.config import settings
 
@@ -127,7 +131,7 @@ class CTTerm(BaseModel):
 class CTTermCodelistInput(BaseModel):
     codelist_uid: Annotated[str, Field()]
     submission_value: Annotated[str, Field()]
-    order: Annotated[int | None, Field()] = None
+    order: Annotated[StrictInt | None, Field()] = None
     ordinal: Annotated[float | None, Field()] = None
 
 
@@ -171,7 +175,9 @@ class CTTermNameAndAttributes(BaseModel):
     )
     codelists: list[CTTermCodelist] = Field(default_factory=list)
 
-    library_name: Annotated[str, Field()]
+    library_name: Annotated[
+        str, Field(json_schema_extra=table_field(filter=FilterKind.FACET))
+    ]
 
     name: Annotated[CTTermName, Field()]
 
@@ -255,9 +261,24 @@ class CTTermNameAndAttributes(BaseModel):
         return term_name_and_attributes
 
 
+class CTTermListItem(CTTermNameAndAttributes):
+    """An item of the terms listing, which can also be searched."""
+
+    score: Annotated[
+        float | None,
+        Field(
+            description="Relevance of the term to the search string, only returned by the ranked search modes "
+            "(`fulltext`, `semantic`) which order the terms by decreasing score. "
+            "Cosine similarity between 0 and 1 for `semantic`; "
+            "for `fulltext` a score without upper bound, only comparable within one response.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+
 class CTTermNewCodelist(BaseModel):
     codelist_uid: Annotated[str, Field()]
-    order: Annotated[int, Field(ge=0, le=settings.max_int_neo4j)]
+    order: Annotated[StrictInt, Field(ge=0, le=settings.max_int_neo4j)]
     submission_value: Annotated[str, Field()]
 
 

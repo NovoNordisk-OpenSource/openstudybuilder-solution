@@ -214,6 +214,7 @@ import YesNoField from '@/components/tools/YesNoField.vue'
 import { useStudiesGeneralStore } from '@/stores/studies-general'
 import { useStudiesManageStore } from '@/stores/studies-manage'
 import studyMetadataForms from '@/utils/studyMetadataForms'
+import formUtils from '@/utils/forms'
 import study from '@/api/study'
 
 export default {
@@ -399,27 +400,21 @@ export default {
     },
     prepareRequestPayload() {
       const data = JSON.parse(JSON.stringify(this.form))
-      if (
-        Object.keys(data.planned_minimum_age_of_subjects).length === 0 ||
-        !data.planned_minimum_age_of_subjects.duration_value
-      ) {
-        data.planned_minimum_age_of_subjects = null
-      }
-      if (
-        Object.keys(data.planned_maximum_age_of_subjects).length === 0 ||
-        !data.planned_maximum_age_of_subjects.duration_value
-      ) {
-        data.planned_maximum_age_of_subjects = null
-      }
-      if (
-        Object.keys(data.stable_disease_minimum_duration).length === 0 ||
-        !data.stable_disease_minimum_duration.duration_value
-      ) {
-        data.stable_disease_minimum_duration = null
-      }
-      if (!data.number_of_expected_subjects) {
-        data.number_of_expected_subjects = null
-      }
+      data.planned_minimum_age_of_subjects =
+        studyMetadataForms.getDurationPayload(
+          data.planned_minimum_age_of_subjects
+        )
+      data.planned_maximum_age_of_subjects =
+        studyMetadataForms.getDurationPayload(
+          data.planned_maximum_age_of_subjects
+        )
+      data.stable_disease_minimum_duration =
+        studyMetadataForms.getDurationPayload(
+          data.stable_disease_minimum_duration
+        )
+      data.number_of_expected_subjects = formUtils.toNumberOrNull(
+        data.number_of_expected_subjects
+      )
       data.sex_of_participants_code = studyMetadataForms.getTermPayload(
         data,
         'sex_of_participants_code'

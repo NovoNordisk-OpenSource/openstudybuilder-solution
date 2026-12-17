@@ -1,4 +1,4 @@
-@REQ_ID:3679901
+@REQ_ID:novo-osb-urs-study-specification-for-protocol-process @REQ_ID:novo-osb-urs-study-activity-soa
 
 Feature: Studies - Define Study - Study Structure and Study Activities - E2E verification
 
@@ -109,6 +109,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define scheduled Screening visit
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitType           | Screening           |
             | contactMode         | On Site Visit       |
@@ -126,6 +127,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define scheduled Randomisation visit
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitType           | Randomisation       |
             | contactMode         | On Site Visit       |
@@ -143,6 +145,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define scheduled Treatment visit
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitType           | Treatment           |
             | contactMode         | On Site Visit       |
@@ -160,6 +163,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define Anchor visit in visit group
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitClass          | Anchor visit in visit group |
             | visitType           | Treatment                   |
@@ -178,6 +182,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define scheduled Treatment visit referenced in timing to Visit 3
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitGroup          | Visit 3       |
             | visitType           | Treatment     |
@@ -195,6 +200,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define scheduled Repeating visit
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitClass          | Repeating visit     |
             | visitType           | Treatment           |
@@ -213,6 +219,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define Manually Defined Visit
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitClass          | Manually defined visit |
             | visitType           | Treatment              |
@@ -234,6 +241,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define scheduled End of Treatment visit
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitType           | End of treatment    |
             | contactMode         | On Site Visit       |
@@ -251,6 +259,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define Early discontinuation
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitType           | Early discontinuation |
             | contactMode         | On Site Visit         |
@@ -273,6 +282,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define Non-visit
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitType           | Non-visit |
             | isTechnicalVisit    | true      |
@@ -286,6 +296,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define Unscheduled visit
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitType           | Unscheduled |
             | isTechnicalVisit    | true        |
@@ -298,6 +309,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
 
     Scenario: [Visit][Create] User must be able to define Unscheduled visit connected to Basic epoch
         And The page 'study_structure/visits' is opened for current study
+        And The visits timeline view is loaded
         When The user defines a visit in the timeline view with following data:
             | visitType           | Unscheduled |
             | contactMode         | Virtual     |
@@ -393,7 +405,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
     Scenario: [Add][Activity][From Studies] User must be able to add from list view two Activities to the study fron another Study
         Given The page 'activities/list' is opened for current study
         When Study activity add button is clicked
-        And Activity from studies is selected
+        And User checks option to select from studies
         And User selects study 'CDISC DEV-9879'
         And Form continue button is clicked
         And The Study Activity with name 'E2E_FirstActivity' is searched for
@@ -484,7 +496,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
         And User assign activity 'E2E_placeholder_2_' to visit 'V4'
         And User assign activity 'E2E_FirstActivity' to visit 'V1'
         And User assign activity 'E2E_FirstActivity' to visit 'V3'
-        And User assign activity 'E2E_FirstActivity' to visit 'VD1'
+        And User assign activity 'E2E_FirstActivity' to visit 'V3D1'
         And User assign activity 'E2E_SecondActivity' to visit 'V4'
         And User assign activity 'E2E_SecondActivity' to visit 'V4PIT'
         And User assign activity 'E2E_SecondActivity' to visit 'V4'
@@ -500,7 +512,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
         And User confirms activity placeholder 'E2E_placeholder_2_' is assigned to visit 'V4'
         And User confirms activity 'E2E_FirstActivity' is assigned to visit 'V1'
         And User confirms activity 'E2E_FirstActivity' is assigned to visit 'V3'
-        And User confirms activity 'E2E_FirstActivity' is assigned to visit 'V3B'
+        And User confirms activity 'E2E_FirstActivity' is assigned to visit 'V3D1'
         And User confirms activity 'E2E_SecondActivity' is assigned to visit 'V4'
         And User confirms activity 'E2E_SecondActivity' is assigned to visit 'V4PIT'
         And User confirms activity 'E2E_SecondActivity' is assigned to visit 'V4'
@@ -558,6 +570,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
         And User is not allowed to edit activity Library field
         And User is not allowed to edit activity 'Albumin' field
         And Modal window 'Save' button is clicked
+        And The dialog window is no longer available
         Given The page 'activities/soa' is opened for current study
         And Detailed SoA table is loaded
         And User expand table
@@ -576,6 +589,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
         And User is not allowed to edit activity Library field
         And User is not allowed to edit activity 'Albumin' field
         And Modal window 'Save' button is clicked
+        And The dialog window is no longer available
         And Detailed SoA table is loaded
         And User expand table
         Then Activity 'Albumin' is visible under subgroup 'Biochemistry', group 'Laboratory Assessments' and soa group 'GENETICS'
@@ -592,6 +606,7 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
         And The activity subgroup is edited to 'Biochemistry'
         And User change placeholder name to 'New_E2E_placeholder_2_'
         And Modal window 'Save' button is clicked
+        And The dialog window is no longer available
         And Detailed SoA table is loaded
         And User expand table
         Then Activity 'New_E2E_placeholder_2_' is visible under subgroup 'Biochemistry', group 'Laboratory Assessments' and soa group 'GENETICS'
@@ -655,7 +670,8 @@ Feature: Studies - Define Study - Study Structure and Study Activities - E2E ver
         And Action is confirmed by clicking continue
         Then The pop up displays 'Study activity removed'
         And The page is reloaded
-        And User searches for 'Alanine Aminotransferase' and confirms no results returned
+        When User search for activity with name 'Alanine Aminotransferase'
+        Then No activities are found
 
     Scenario: [Footnotes][From Scratch][Link] User must be able to define new footnote and link it to two existing visits
         Given The page 'activities/soa' is opened for current study

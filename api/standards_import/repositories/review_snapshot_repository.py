@@ -28,10 +28,17 @@ from standards_import.repositories.staging_db import StagingSession, run_query
 
 log = logging.getLogger(__name__)
 
+SNAPSHOT_VERSION = 3
+"""Which shape of row a snapshot holds. Bumped whenever a row gains a column, so that a
+snapshot stored before it is rebuilt on its next read rather than listing blanks. 2:
+codelist rows carry `impacted`, term rows `memberships_added` and `memberships_ended`.
+3: term rows carry `submission_values`."""
+
 CODELIST_ROW_FIELDS = (
     "name",
     "submission_value",
     "change_status",
+    "impacted",
     "term_new",
     "term_updated",
     "term_unchanged",
@@ -106,6 +113,9 @@ def save_term_rows(
                 tc.change_status = row.change_status,
                 tc.impacted = row.impacted,
                 tc.changes = row.changes,
+                tc.memberships_added = row.memberships_added,
+                tc.memberships_ended = row.memberships_ended,
+                tc.submission_values = row.submission_values,
                 tc.codelist_count = row.codelist_count,
                 tc.covering_codelist_ids = row.covering_codelist_ids
             """,
@@ -155,6 +165,9 @@ def get_term_rows(session: StagingSession, package_date: str) -> list[dict[str, 
                tc.change_status AS change_status,
                COALESCE(tc.impacted, []) AS impacted,
                tc.changes AS changes,
+               COALESCE(tc.memberships_added, 0) AS memberships_added,
+               COALESCE(tc.memberships_ended, 0) AS memberships_ended,
+               COALESCE(tc.submission_values, []) AS submission_values,
                COALESCE(tc.codelist_count, 0) AS codelist_count,
                COALESCE(tc.covering_codelist_ids, []) AS covering_codelist_ids
         """,
@@ -181,7 +194,8 @@ def get_snapshot_stamp(
         MATCH (import:EffectiveDateImport {effective_date: $package_date})
         RETURN import.review_snapshot_at AS snapshot_at,
                import.review_snapshot_mdr_head AS mdr_head,
-               import.review_snapshot_summary IS NOT NULL AS has_summary
+               import.review_snapshot_summary IS NOT NULL AS has_summary,
+               import.review_snapshot_version AS version
         """,
         parameters={"package_date": package_date},
     )
@@ -216,12 +230,14 @@ def set_snapshot_stamp(
         MATCH (import:EffectiveDateImport {effective_date: $package_date})
         SET import.review_snapshot_at = datetime(),
             import.review_snapshot_mdr_head = $mdr_head,
-            import.review_snapshot_summary = $summary
+            import.review_snapshot_summary = $summary,
+            import.review_snapshot_version = $version
         """,
         parameters={
             "package_date": package_date,
             "mdr_head": mdr_head,
             "summary": json.dumps(summary),
+            "version": SNAPSHOT_VERSION,
         },
     )
 
@@ -233,7 +249,8 @@ def clear_snapshot_stamp(session: StagingSession, package_date: str) -> None:
         MATCH (import:EffectiveDateImport {effective_date: $package_date})
         SET import.review_snapshot_at = NULL,
             import.review_snapshot_mdr_head = NULL,
-            import.review_snapshot_summary = NULL
+            import.review_snapshot_summary = NULL,
+            import.review_snapshot_version = NULL
         """,
         parameters={"package_date": package_date},
     )

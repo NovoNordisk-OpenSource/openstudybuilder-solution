@@ -12,25 +12,30 @@ main app) is expressed as an explicit parameter with the app's current default b
 so each app receives exactly the same observable behaviour as before the refactor.
 """
 
+import functools
 import logging
+import re
 from typing import Any
 
 from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import (
+    http_exception_handler as fastapi_http_exception_handler,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware import Middleware
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
-from fastapi.routing import APIRoute
 from opencensus.ext.azure.trace_exporter import AzureExporter
 from opencensus.trace.print_exporter import PrintExporter
 from opencensus.trace.samplers import AlwaysOnSampler
 from pydantic import ValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Match, compile_path
 from starlette_context.middleware import RawContextMiddleware
 
-from common.auth.dependencies import security
 from common.config import settings
 from common.exceptions import MDRApiBaseException
 from common.logger import log_exception
@@ -203,21 +208,18 @@ def build_openapi_func(
                 "api:///API.call": "Make calls to the API"
             }
 
-            # Stamp BearerJwtAuth onto routes protected by the security dependency
-            api_routes = [route for route in app.routes if isinstance(route, APIRoute)]
-            for route in api_routes:
-                if not any(dep for dep in route.dependencies if dep == security):
-                    continue
-                path = getattr(route, "path")
-                methods = [method.lower() for method in getattr(route, "methods")]
-                for method in methods:
-                    endpoint_security: list[Any] = openapi_schema["paths"][path][
-                        method
-                    ].get("security", [])
-                    endpoint_security.append({"BearerJwtAuth": []})
-                    openapi_schema["paths"][path][method][
-                        "security"
-                    ] = endpoint_security
+            # Stamp BearerJwtAuth onto every operation protected by the security
+            # dependency. Read from the schema, since FastAPI no longer exposes
+            # included routers' routes as APIRoute objects in app.routes.
+            for path_item in openapi_schema["paths"].values():
+                for operation in path_item.values():
+                    endpoint_security: list[Any] = operation.get("security", [])
+                    if any(
+                        "OAuth2AuthorizationCodeBearer" in requirement
+                        for requirement in endpoint_security
+                    ):
+                        endpoint_security.append({"BearerJwtAuth": []})
+                        operation["security"] = endpoint_security
 
         # Response cleanup: always add 400, optionally drop 422
         for path_item in openapi_schema["paths"].values():
@@ -243,6 +245,56 @@ def build_openapi_func(
         return app.openapi_schema
 
     return custom_openapi
+
+
+_HTTP_METHODS = ("DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT")
+
+
+def allowed_methods(request: Request) -> set[str]:
+    """The methods the OpenAPI schema documents for the request's path.
+
+    Starlette answers a method mismatch from the first route whose path matches, and
+    FastAPI registers one route per decorator, so its own 405 ``Allow`` header lists
+    only that one route's methods (a path with a GET and a POST route advertised just
+    one of them).
+
+    The schema is the source because ``Allow`` must agree with it. Of the schema
+    paths whose template matches, the one with the fewest parameters is used, as
+    OpenAPI matches concrete paths before templated ones. Every route that matches
+    cannot be used, since ``/studies/{study_uid}`` also matches ``/studies/headers``
+    and would add methods the schema does not document for the literal path.
+
+    A path missing from the schema falls back to every method some route serves,
+    tried through ``BaseRoute.matches`` so included routers are covered.
+    """
+    path = request.scope["path"]
+    root_path = request.scope.get("root_path", "")
+    if root_path and path.startswith(root_path):
+        path = path[len(root_path) :] or "/"
+
+    matching = [
+        (template.count("{"), operations)
+        for template, operations in request.app.openapi().get("paths", {}).items()
+        if _template_regex(template).match(path)
+    ]
+    if matching:
+        # min() keeps the first of equals, so ties go to registration order.
+        _, operations = min(matching, key=lambda item: item[0])
+        return {method.upper() for method in operations} & set(_HTTP_METHODS)
+
+    return {
+        method
+        for method in _HTTP_METHODS
+        if any(
+            route.matches({**request.scope, "method": method})[0] == Match.FULL
+            for route in request.app.router.routes
+        )
+    }
+
+
+@functools.cache
+def _template_regex(template: str) -> re.Pattern[str]:
+    return compile_path(template)[0]
 
 
 def register_exception_handlers(
@@ -282,6 +334,25 @@ def register_exception_handlers(
                 content=jsonable_encoder(ErrorResponse(request, exception)),
                 headers=exception.headers,
             )
+
+    @app.exception_handler(status.HTTP_405_METHOD_NOT_ALLOWED)
+    async def method_not_allowed_handler(
+        request: Request, exception: StarletteHTTPException
+    ):
+        """Returns 405 with an ``Allow`` header listing every method of the path.
+
+        The body is whatever the app returns for other HTTP exceptions; only the
+        header is corrected (see ``allowed_methods``).
+        """
+        headers = dict(exception.headers or {})
+        if methods := allowed_methods(request):
+            headers["Allow"] = ", ".join(sorted(methods))
+        exception = StarletteHTTPException(
+            exception.status_code, exception.detail, headers
+        )
+        if http_exception_class is not None:
+            return await http_exception_handler(request, exception)
+        return await fastapi_http_exception_handler(request, exception)
 
     @app.exception_handler(MDRApiBaseException)
     async def mdr_api_exception_handler(

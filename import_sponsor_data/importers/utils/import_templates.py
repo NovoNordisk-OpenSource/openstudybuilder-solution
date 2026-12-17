@@ -287,6 +287,7 @@ study_cohort = {
     "code": "string",
     "description": "string",
     "colour_code": "string",
+    "cohort_type": "GENERAL",
     "number_of_subjects": 0,
     "branch_arm_uids": ["string"],
     "arm_uids": ["string"],

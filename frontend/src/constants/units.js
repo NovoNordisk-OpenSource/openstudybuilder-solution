@@ -8,8 +8,14 @@ const TIME_UNIT_SUBSET_STUDY_PREFERRED_TIME_UNIT = 'Study Preferred Time Unit'
 // domains/study_selections/study_epoch.py. Closed set, will not grow.
 const LAG_TIME_UNIT_NAMES = Object.freeze(['days', 'weeks'])
 
+// Time units offered when picking one in the visits table and the duplicate
+// form, same as the study visit form. Frontend only; existing visits may still
+// carry the singular day, week or year.
+const VISIT_TIME_UNIT_NAMES = Object.freeze(['days', 'weeks', 'years'])
+
 export default {
   TIME_UNIT_SUBSET_STUDY_TIME,
   TIME_UNIT_SUBSET_STUDY_PREFERRED_TIME_UNIT,
   LAG_TIME_UNIT_NAMES,
+  VISIT_TIME_UNIT_NAMES,
 }

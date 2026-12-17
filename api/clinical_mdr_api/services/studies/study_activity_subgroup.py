@@ -139,18 +139,22 @@ class StudyActivitySubGroupService(
     ):
         pass
 
+    def _patch_changes_nothing(
+        self,
+        request_object: StudyActivitySubGroupEditInput,
+        current_object: StudySelectionActivitySubGroupVO,
+    ) -> bool:
+        # Already shown or hidden, as one of several merged into one Protocol SoA row may be
+        return (
+            request_object.show_activity_subgroup_in_protocol_flowchart
+            == current_object.show_activity_subgroup_in_protocol_flowchart
+        )
+
     def _patch_prepare_new_value_object(
         self,
         request_object: StudyActivitySubGroupEditInput,
         current_object: StudySelectionActivitySubGroupVO,
     ) -> StudySelectionActivitySubGroupVO:
-        BusinessLogicException.raise_if(
-            request_object.show_activity_subgroup_in_protocol_flowchart
-            == current_object.show_activity_subgroup_in_protocol_flowchart,
-            msg=f"The StudyActivitySubGroup is already set to be "
-            f"{'visible' if request_object.show_activity_subgroup_in_protocol_flowchart else 'not visible'}' in the protocol flowchart",
-        )
-
         return StudySelectionActivitySubGroupVO.from_input_values(
             study_uid=current_object.study_uid,
             activity_subgroup_uid=current_object.activity_subgroup_uid,

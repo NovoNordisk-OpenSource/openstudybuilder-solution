@@ -6,6 +6,7 @@ const LIBRARY_ARCHIVED = 'Archived'
 const LIBRARY_SNOMED = 'SNOMED'
 const LIBRARY_MED_RT = 'MED-RT'
 const LIBRARY_UNII = 'UNII'
+const LIBRARY_MEDDRA = 'MedDRA'
 
 // Libraries returned as editable by the API but which must not be offered as a
 // target library in pickers, nor listed as a CT library in the sidebar.
@@ -13,6 +14,7 @@ const EXCLUDED_LIBRARIES = new Set([
   LIBRARY_SNOMED,
   LIBRARY_MED_RT,
   LIBRARY_UNII,
+  LIBRARY_MEDDRA,
   LIBRARY_UCUM,
   LIBRARY_USER_DEFINED,
   LIBRARY_REQUESTED,
@@ -28,5 +30,6 @@ export default {
   LIBRARY_SNOMED,
   LIBRARY_MED_RT,
   LIBRARY_UNII,
+  LIBRARY_MEDDRA,
   EXCLUDED_LIBRARIES,
 }

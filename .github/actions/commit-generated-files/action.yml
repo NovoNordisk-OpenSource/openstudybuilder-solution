@@ -1,0 +1,96 @@
+# Commits regenerated files (SBOMs, openapi.json, lockfiles) straight onto the
+# pull request's own branch, so contributors don't have to download CI
+# artifacts and apply them by hand.
+#
+# The commit is created on top of the PR's real head commit (not the merge
+# commit that `pull_request` checks out by default) and pushed as a normal,
+# non-forced fast-forward. If the branch moved in the meantime the push is
+# rejected, which is fine: the new push has its own CI run.
+#
+# The step still FAILS after pushing: the run under test used outdated files,
+# and the push starts a fresh run on the corrected commit.
+#
+# Authenticates as a GitHub App (Contents: read & write, installed on this
+# repo), so the push triggers CI like any other and no personal token is
+# involved. The key is only used here, in the final step, so earlier steps
+# running PR code never see it; the checkout should use
+# `persist-credentials: false`. Fork PRs, non-pull_request runs, or a missing
+# app config only get the error message.
+name: Commit generated files
+description: Push regenerated files to the pull request branch, then fail the job so the new run validates them.
+inputs:
+  paths:
+    description: Space-separated files or directories to commit, relative to the repository root.
+    required: true
+  client-id:
+    description: GitHub App client ID (empty disables the push).
+    required: false
+    default: ''
+  private-key:
+    description: GitHub App private key (empty disables the push).
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Create GitHub App token
+      id: app-token
+      if: inputs.client-id != '' && inputs.private-key != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      with:
+        client-id: ${{ inputs.client-id }}
+        private-key: ${{ inputs.private-key }}
+
+    - name: Push regenerated files
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        SERVER_URL: ${{ github.server_url }}
+        BASE_REPO: ${{ github.repository }}
+        HEAD_REF: ${{ github.head_ref }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        set -euo pipefail
+
+        # shellcheck disable=SC2086 # PATHS is intentionally word-split
+        if [[ -z "$(git status --porcelain -- $PATHS)" ]]; then
+          echo "Nothing to commit in: $PATHS"
+          exit 0
+        fi
+
+        # shellcheck disable=SC2086
+        git --no-pager diff --stat -- $PATHS || true
+        echo "::error::Generated files are out of date: $PATHS"
+
+        if [[ -z "$GH_TOKEN" ]]; then
+          echo "::error::Not pushed: needs a same-repo pull_request and the GHE_APP_OSB_REPOS_WRITE_CLIENT_ID / GHE_APP_OSB_REPOS_WRITE_PRIVATE_KEY secrets. Regenerate locally, or see: $RUN_URL"
+          exit 1
+        fi
+
+        remote="https://x-access-token:${GH_TOKEN}@${SERVER_URL#https://}/${BASE_REPO}.git"
+        tmp="$(mktemp)"
+
+        # Keep the regenerated files, then move onto the PR head commit.
+        # shellcheck disable=SC2086
+        tar cf "$tmp" -- $PATHS
+        git fetch --depth=1 "$remote" "$HEAD_SHA"
+        git checkout --force --detach FETCH_HEAD
+        tar xf "$tmp"
+
+        # shellcheck disable=SC2086
+        if [[ -z "$(git status --porcelain -- $PATHS)" ]]; then
+          echo "::error::The PR head already contains these files; this run was started from a stale commit. A newer run will validate it."
+          exit 1
+        fi
+
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        # shellcheck disable=SC2086
+        git add -- $PATHS
+        git commit -m "Regenerate generated files"
+        git push "$remote" "HEAD:refs/heads/${HEAD_REF}"
+
+        echo "::error::Pushed regenerated files to ${HEAD_REF}. This run used the outdated files and fails; the new push starts a fresh run."
+        exit 1

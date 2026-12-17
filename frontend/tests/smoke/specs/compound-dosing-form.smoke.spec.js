@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../helpers/test.js'
 import { setupConsoleSpy } from '../helpers/consoleSpy.js'
 import { seedDemoAuth } from '../helpers/seedAuth.js'
 
@@ -11,14 +11,8 @@ import { seedDemoAuth } from '../helpers/seedAuth.js'
 //     frequencies and the rest of the frequency codelist, via Vuetify subheader
 //     pseudo-items
 //
-// No save is attempted, so this adds zero state mutation.
-//
-// Neither test cancels out at the end, deliberately: cancelling this form after
-// a study element has been selected trips a pre-existing TypeError ("Cannot set
-// properties of null (setting 'order')") from the disabled
-// `v-model="form.study_element.order"` field writing back while close() resets
-// `form` to {}. That predates the grouped dropdown, and asserting a clean
-// console through it would fail for reasons unrelated to what these tests cover.
+// No save is attempted, so this adds zero state mutation. Saving is covered in
+// form-save-studies.smoke.spec.js.
 
 const DOSINGS_PATH =
   '/studies/Study_000001/study_interventions/study_compound_dosings'

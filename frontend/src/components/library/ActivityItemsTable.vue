@@ -35,11 +35,13 @@
             <template #[`item.name`]="{ item }">
               <div class="d-block">
                 <span v-if="item.ct_terms && item.ct_terms.length > 0">
-                  {{
-                    [...new Set(item.ct_terms.map((term) => term.name))].join(
-                      ', '
-                    )
-                  }}
+                  <template
+                    v-for="(term, idx) in uniqueTermsByName(item.ct_terms)"
+                    :key="idx"
+                  >
+                    <template v-if="idx > 0">, </template>
+                    {{ term.name }}<SdtmigVersionChip :term="term" />
+                  </template>
                 </span>
                 <span v-else-if="item.ct_codelist" class="font-italic">
                   {{
@@ -83,15 +85,16 @@
                   "
                 >
                   <div v-for="(term, idx) in item.ct_terms" :key="idx">
-                    &bull; {{ term.submission_value }}
+                    &bull; {{ term.submission_value
+                    }}<SdtmigVersionChip :term="term" />
                   </div>
                 </template>
                 <span v-else-if="item.ct_terms && item.ct_terms.length > 0">
-                  {{
-                    item.ct_terms
-                      .map((term) => term.submission_value)
-                      .join(', ')
-                  }}
+                  <template v-for="(term, idx) in item.ct_terms" :key="idx">
+                    <template v-if="idx > 0">, </template>
+                    {{ term.submission_value
+                    }}<SdtmigVersionChip :term="term" />
+                  </template>
                 </span>
                 <span v-else-if="item.ct_codelist" class="font-italic">
                   {{
@@ -121,6 +124,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import activitiesApi from '@/api/activities'
 import NNTable from '@/components/tools/NNTable.vue'
+import SdtmigVersionChip from '@/components/library/SdtmigVersionChip.vue'
 
 const route = useRoute()
 const { t } = useI18n()
@@ -253,6 +257,18 @@ async function fetchActivityItems(activityInstanceId, version) {
   } finally {
     loading.value = false
   }
+}
+
+// One entry per term name (as before), except that mappings of the same term
+// for different SDTMIG version ranges are kept apart so each gets its badge
+function uniqueTermsByName(ctTerms) {
+  const seen = new Set()
+  return ctTerms.filter((term) => {
+    const key = `${term.name}|${term.from_sdtmig_version || ''}|${term.to_sdtmig_version || ''}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }
 
 // Helper function to check if an item matches the search term

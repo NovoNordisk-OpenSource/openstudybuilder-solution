@@ -58,7 +58,7 @@ export const useStudiesCompoundsStore = defineStore('studiesCompounds', {
       return respData
     },
     addStudyCompound({ studyUid, data }) {
-      study.selectStudyCompound(studyUid, data).then((resp) => {
+      return study.selectStudyCompound(studyUid, data).then((resp) => {
         this.studyCompounds.push(resp.data)
       })
     },

@@ -9,7 +9,7 @@
               :label="$t('ActivityInstanceForm.activity_item_class')"
               :items="[props.testNameAic]"
               bg-color="white"
-              item-title="label"
+              :item-title="getActivityItemClassTitle"
               item-value="uid"
               disabled
               class="w-50"
@@ -36,7 +36,7 @@
               :label="$t('ActivityInstanceForm.activity_item_class')"
               :items="[props.testCodeAic]"
               bg-color="white"
-              item-title="label"
+              :item-title="getActivityItemClassTitle"
               item-value="uid"
               disabled
               class="w-50"
@@ -65,6 +65,7 @@
             class="ml-4"
             icon="mdi-text-box-search-outline"
             size="small"
+            :disabled="props.disabled || !nameCodelist"
             @click="openTermsSelectionForm()"
           >
           </v-btn>
@@ -87,6 +88,7 @@
 import { computed, inject, ref } from 'vue'
 import SelectActivityItemTermField from './SelectActivityItemTermField.vue'
 import TermsSelectionForm from '@/components/library/TermsSelectionForm.vue'
+import { getActivityItemClassTitle } from '@/utils/activityItemClasses'
 
 const nameTermField = ref(null)
 const codeTermField = ref(null)

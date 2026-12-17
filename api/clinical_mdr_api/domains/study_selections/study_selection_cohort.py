@@ -1,11 +1,17 @@
 import datetime
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, Self
 
-from clinical_mdr_api.services.user_info import UserInfoService
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.utils import normalize_string
 from common import exceptions
+
+
+class StudyCohortType(StrEnum):
+    GENERAL = "GENERAL"
+    STUDY_BRANCHING = "STUDY_BRANCHING"
 
 
 @dataclass(frozen=True)
@@ -30,6 +36,13 @@ class StudySelectionCohortVO:
     change_type: str | None
     author_username: str | None = None
     accepted_version: bool = False
+    cohort_type: StudyCohortType = StudyCohortType.GENERAL
+    design_population_uid: str | None = None
+    design_population_name: str | None = field(default=None, compare=False)
+    design_population_updated: bool = field(default=False, compare=False)
+    data_response_value_uid: str | None = None
+    data_response_value_name: str | None = field(default=None, compare=False)
+    data_response_value_codelist_uid: str | None = field(default=None, compare=False)
 
     @classmethod
     def from_input_values(
@@ -49,6 +62,13 @@ class StudySelectionCohortVO:
         status: str | None = None,
         change_type: str | None = None,
         accepted_version: bool = False,
+        cohort_type: StudyCohortType = StudyCohortType.GENERAL,
+        design_population_uid: str | None = None,
+        design_population_name: str | None = None,
+        design_population_updated: bool = False,
+        data_response_value_uid: str | None = None,
+        data_response_value_name: str | None = None,
+        data_response_value_codelist_uid: str | None = None,
         generate_uid_callback: Callable[[], str] = lambda: "",
     ):
         """
@@ -93,6 +113,13 @@ class StudySelectionCohortVO:
             status=status,
             change_type=change_type,
             accepted_version=accepted_version,
+            cohort_type=cohort_type,
+            design_population_uid=design_population_uid,
+            design_population_name=design_population_name,
+            design_population_updated=design_population_updated,
+            data_response_value_uid=data_response_value_uid,
+            data_response_value_name=data_response_value_name,
+            data_response_value_codelist_uid=data_response_value_codelist_uid,
         )
 
     def validate(

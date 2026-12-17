@@ -311,8 +311,8 @@
                       <v-select
                         v-else-if="item.semantic_data_type === 'CT Term'"
                         v-model="item.parameter_value"
-                        item-title="sponsor_preferred_name"
-                        item-value="term_uid"
+                        item-title="name.sponsor_preferred_name"
+                        item-value="name.sponsor_preferred_name"
                         :items="getCtTermOptions(item)"
                         :disabled="!!item.null_flavor_term_uid"
                         clearable

@@ -9,6 +9,7 @@
   "devDependencies": {
     "@jamescoyle/vue-icon": "^0.1.2",
     "@mdi/js": "^7.4.47",
+    "better-npm-audit": "^4.2.1",
     "viewerjs": "^1.11.8",
     "vitepress": "^2.0.0-alpha.17",
     "vitepress-mermaid-renderer": "^1.2.3",

@@ -1,4 +1,4 @@
-@REQ_ID:1074260
+@REQ_ID:novo-osb-urs-study-data-specification
 Feature: Studies - Define Study - Study Data Specifications - Study Activity Instances - Edition
 
     As a system user,

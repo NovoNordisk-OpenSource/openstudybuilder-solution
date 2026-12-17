@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Self
 
 from clinical_mdr_api.domain_repositories.models.study_selections import StudyArm
-from clinical_mdr_api.services.user_info import UserInfoService
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.utils import normalize_string
 from common import exceptions
 
@@ -195,9 +195,23 @@ class StudySelectionArmAR:
             msg=f"There is no selection between the Study Arm with UID '{study_selection_uid}' and the study"
         )
 
-    def _add_selection(self, study_arm_selection) -> None:
-        new_selections = (*self._study_arms_selection, study_arm_selection)
-        self._study_arms_selection = new_selections
+    def _add_selection(
+        self, study_arm_selection: StudySelectionArmVO, order: int | None = None
+    ) -> None:
+        # Robustness principle, as in set_new_order_for_selection: an order past
+        # the end appends, and an order below 1 puts the selection first.
+        if order is None or order > len(self._study_arms_selection):
+            self._study_arms_selection = (
+                *self._study_arms_selection,
+                study_arm_selection,
+            )
+            return
+        position = max(order, 1) - 1
+        self._study_arms_selection = (
+            *self._study_arms_selection[:position],
+            study_arm_selection,
+            *self._study_arms_selection[position:],
+        )
 
     def add_arm_selection(
         self,
@@ -207,12 +221,16 @@ class StudySelectionArmAR:
         arm_exists_callback_by: Callable[
             [str, str, StudySelectionArmVO], StudyArm | None
         ] = lambda x, y, z: None,
+        order: int | None = None,
     ) -> None:
         """
         Adding a new study arm to the study_arm_selection
         :param study_arm_selection:
         :param ct_term_exists_callback:
         :param arm_exists_callback_by:
+        :param order: 1-based position the new arm should end up at. Arms at and
+            after that position move down by one. None, or a value past the end,
+            appends the arm.
         :return:
         """
         if validate:
@@ -220,7 +238,7 @@ class StudySelectionArmAR:
                 ct_term_exists_callback=ct_term_exists_callback,
                 arm_exists_callback_by=arm_exists_callback_by,
             )
-        self._add_selection(study_arm_selection)
+        self._add_selection(study_arm_selection, order=order)
 
     @classmethod
     def from_repository_values(

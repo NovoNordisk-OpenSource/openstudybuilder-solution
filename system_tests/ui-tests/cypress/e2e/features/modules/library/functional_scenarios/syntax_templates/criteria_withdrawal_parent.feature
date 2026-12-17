@@ -1,4 +1,4 @@
-@REQ_ID:1070684
+@REQ_ID:novo-osb-urs-syntax-templates
 Feature: Library - Syntax Templates - Criteria - Withdrawal - Parent
 
   As a user, I want to manage every Withdrawal Criteria template under the Syntax template Library

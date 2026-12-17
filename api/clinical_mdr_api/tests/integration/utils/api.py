@@ -1,5 +1,6 @@
 import copy
 import json
+import logging
 import os
 import re
 import time
@@ -17,9 +18,15 @@ from clinical_mdr_api.tests.integration.utils.utils import TestUtils
 from clinical_mdr_api.tests.utils.checks import assert_response_status_code
 from common.database import configure_database
 
+log = logging.getLogger(__name__)
+
+# Databases created by inject_and_clear_db() in this process, dropped at the end of the pytest session
+_created_dbs: set[str] = set()
+
 
 def inject_and_clear_db(db_name):
     os.environ["NEO4J_DATABASE"] = db_name
+    _created_dbs.add(db_name)
 
     from common.config import settings
 
@@ -86,6 +93,17 @@ def drop_db(db_name):
     db.set_connection(driver=driver)
 
     db.cypher_query("DROP DATABASE $db IF EXISTS", {"db": db_name})
+    _created_dbs.discard(db_name)
+
+
+def drop_created_dbs():
+    """Drop every database created by inject_and_clear_db() that has not been dropped yet."""
+    for db_name in sorted(_created_dbs):
+        try:
+            log.debug("drop database: %s", db_name)
+            drop_db(db_name)
+        except Exception:  # pylint: disable=broad-except
+            log.warning("failed to drop test database: %s", db_name, exc_info=True)
 
 
 class APITest(TestCase):

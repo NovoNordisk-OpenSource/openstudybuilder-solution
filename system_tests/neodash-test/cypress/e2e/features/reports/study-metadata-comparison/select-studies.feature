@@ -1,4 +1,5 @@
-@REQ_ID:1741028
+@REQ_ID:novo-osb-urs-status-versioning-study-definition
+@neodash_tests
 Feature: Study Metadata Compare - Select Studies
 
     As a user, I want to compare metadata for two studies or two study versions in a dashboard

@@ -4,6 +4,7 @@ from clinical_mdr_api.domains.controlled_terminologies.ct_catalogue import CTCat
 from clinical_mdr_api.models.controlled_terminologies.ct_catalogue import (
     CTCatalogue,
     CTCatalogueChanges,
+    CTCatalogueCreateInput,
 )
 from clinical_mdr_api.repositories.ct_catalogues import (
     CatalogueComparisonType,
@@ -51,6 +52,39 @@ class CTCatalogueService:
                 self._models_ct_catalogue_from_ct_catalogue_ar(ct_catalogue_ar)
                 for ct_catalogue_ar in all_ct_catalogues
             ]
+        finally:
+            self._close_all_repos()
+
+    def create(self, catalogue_input: CTCatalogueCreateInput) -> CTCatalogue:
+        try:
+            ct_catalogue_ar = CTCatalogueAR.from_input_values(
+                name=catalogue_input.name, library_name=catalogue_input.library_name
+            )
+
+            exceptions.BusinessLogicException.raise_if_not(
+                self._repos.library_repository.library_exists(
+                    ct_catalogue_ar.library_name
+                ),
+                msg=f"Library with Name '{ct_catalogue_ar.library_name}' doesn't exist.",
+            )
+            exceptions.BusinessLogicException.raise_if_not(
+                self._repos.library_repository.find_by_name(
+                    ct_catalogue_ar.library_name
+                ).is_editable,
+                msg=f"Library with Name '{ct_catalogue_ar.library_name}' doesn't allow to add new items.",
+            )
+            exceptions.AlreadyExistsException.raise_if(
+                self._repos.ct_catalogue_repository.catalogue_exists(
+                    ct_catalogue_ar.name
+                ),
+                "CT Catalogue",
+                ct_catalogue_ar.name,
+                "Name",
+            )
+
+            self._repos.ct_catalogue_repository.save(ct_catalogue_ar)
+
+            return self._models_ct_catalogue_from_ct_catalogue_ar(ct_catalogue_ar)
         finally:
             self._close_all_repos()
 

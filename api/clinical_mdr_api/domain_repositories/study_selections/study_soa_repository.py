@@ -7,6 +7,7 @@ from typing import Any
 
 from neomodel import DoesNotExist, db
 
+from clinical_mdr_api.domain_repositories._utils.transactions import ensure_transaction
 from clinical_mdr_api.domain_repositories.models.study import StudyRoot
 from clinical_mdr_api.domain_repositories.models.study_audit_trail import (
     UpdateSoASnapshot,
@@ -23,7 +24,6 @@ from clinical_mdr_api.models.study_selections.study_selection import (
     SoACellReference,
     SoAFootnoteReference,
 )
-from clinical_mdr_api.services._utils import ensure_transaction
 from common import queries
 from common.auth.user import user
 from common.config import settings

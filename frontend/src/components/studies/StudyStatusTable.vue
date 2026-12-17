@@ -13,6 +13,15 @@
     @filter="fetchItems"
   >
     <template #beforeTable="">
+      <v-alert
+        v-if="studiesGeneralStore.selectedStudy.study_parent_part"
+        color="nnLightBlue200"
+        icon="mdi-information-outline"
+        class="order-first flex-0-1 text-wrap text-body-large text-nnTrueBlue"
+        data-cy="sub-study-status-actions-info"
+      >
+        {{ $t('Study.sub_study_status_actions_info') }}
+      </v-alert>
       <v-btn
         v-if="
           selectedStudyStatus === 'DRAFT' &&

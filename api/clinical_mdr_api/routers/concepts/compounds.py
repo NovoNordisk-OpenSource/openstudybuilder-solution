@@ -394,6 +394,7 @@ Possible errors:
             "model": ErrorResponse,
             "description": "Not Found - The compound with the specified 'compound_uid' wasn't found.",
         },
+        409: _generic_descriptions.ERROR_409,
     },
 )
 def edit(

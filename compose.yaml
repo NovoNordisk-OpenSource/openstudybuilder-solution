@@ -43,7 +43,6 @@ services:
       NEO4J_server_bolt_advertised__address: "localhost:5002"
       NEO4J_server_http_advertised__address: "localhost:5001"
       NEO4J_AUTH: "neo4j/${NEO4J_MDR_AUTH_PASSWORD:?Set NEO4J_MDR_AUTH_PASSWORD in .env or environment}"
-      
 
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${NEO4J_BOLT_PORT:-5002}:7687"
@@ -88,7 +87,7 @@ services:
       NEO4J_MAX_PACKAGE_FILE_BYTES: 67108864
       NEO4J_STAGING_BATCH_SIZE: 1000
       NEO4J_JOB_STALE_AFTER_SECONDS: 144000
-      NEO4J_STANDARDS_IMPORT_CDISC_API_BASE_URL: "https://library.cdisc.org/api"
+      STANDARDS_IMPORT_CDISC_API_BASE_URL: "https://library.cdisc.org/api"
       NEO4J_NEO4J_MDR_ROLE_USER: "neo4j"
       NEO4J_NEO4J_STAGING_ROLE_USER: "neo4j"
       NEO4J_AUTH: "neo4j/${NEO4J_MDR_AUTH_PASSWORD:?Set NEO4J_MDR_AUTH_PASSWORD in .env or environment}"
@@ -153,6 +152,8 @@ services:
         PORT: 5005
       context: ./frontend
       dockerfile: Dockerfile
+      additional_contexts:
+        sbom_sources: .
     image: ${FRONTEND_IMAGE:-}
     depends_on:
       # Nginx reverse-proxy configuration requires downstream services to be ready at startup
@@ -174,6 +175,8 @@ services:
       OAUTH_METADATA_URL: "${OAUTH_METADATA_URL:-}"
       OAUTH_API_APP_ID: "${OAUTH_API_APP_ID:-}"
       OAUTH_UI_APP_ID: "${OAUTH_UI_APP_ID:-}"
+      IDLE_TIMEOUT_ENABLED: "${IDLE_TIMEOUT_ENABLED:-}"
+      IDLE_TIMEOUT_MINUTES: "${IDLE_TIMEOUT_MINUTES:-}"
       APPINSIGHTS_DISABLE: "true"
 
   # Documentation portal image for production (see docs service for local development)

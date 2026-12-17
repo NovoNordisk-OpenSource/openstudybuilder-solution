@@ -1,4 +1,4 @@
-@REQ_ID:1074258 @manual_test
+@REQ_ID:novo-osb-urs-study-purpose @manual_test
 Feature: Studies - Define Study - Study Purpose - Study Objectives
 
     Background: User is logged in and study has been selected

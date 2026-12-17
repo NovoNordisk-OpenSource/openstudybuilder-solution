@@ -1,3 +1,4 @@
+@REQ_ID:novo-osb-nfr-full-api-exposure
 Feature: All API endpoints can be called successfully
 
   @impact:api

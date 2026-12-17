@@ -45,12 +45,12 @@ def http_chat_provider(prompt: str) -> str:
     different set of candidates from the same inputs — a finding that came and went on its
     own would be worse than no finding at all.
 
-    Imported here rather than at module scope: `httpx` is only needed by the one path that
+    Imported here rather than at module scope: `httpx2` is only needed by the one path that
     actually talks to a gateway, and an installation with the check switched off should
     not pay for it.
     """
 
-    import httpx  # pylint: disable=import-outside-toplevel
+    import httpx2  # pylint: disable=import-outside-toplevel
 
     ValidationException.raise_if_not(
         settings.semantic_gateway_url and settings.semantic_model,
@@ -62,7 +62,7 @@ def http_chat_provider(prompt: str) -> str:
     if settings.semantic_api_key:
         headers["Authorization"] = f"Bearer {settings.semantic_api_key}"
 
-    with httpx.Client(
+    with httpx2.Client(
         base_url=settings.semantic_gateway_url,
         headers=headers,
         timeout=settings.semantic_timeout_seconds,

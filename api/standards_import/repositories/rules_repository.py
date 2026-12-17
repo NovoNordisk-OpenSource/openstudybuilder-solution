@@ -28,7 +28,8 @@ RULE_RETURN = """
     rule.step_patterns AS step_patterns, rule.step_replacements AS step_replacements,
     rule.when_value AS when_value, rule.title_case AS title_case, rule.priority AS priority,
     rule.catalogue AS catalogue, rule.enabled AS enabled,
-    rule.author_id AS author_id, rule.created_at AS created_at, rule.note AS note
+    rule.author_id AS author_id, rule.created_at AS created_at, rule.note AS note,
+    rule.updated_by AS updated_by, rule.updated_at AS updated_at
 """
 
 # The order the bootstrap script hardcodes. SDTM is the most authoritative source of a
@@ -589,6 +590,67 @@ def get_rules(
     return [with_steps(record) for record in records]
 
 
+def get_rule_usage(session: StagingSession) -> dict[str, dict[str, Any]]:
+    """How many findings each rule has settled, and when it last did, over every release.
+
+    One pass over the decisions rather than one count per rule. A rule that never settled
+    anything is absent.
+    """
+
+    records = run_query(
+        session,
+        """
+        MATCH (:Inconsistency)-[:RESOLVED_BY]->(decision:ResolutionDecision)
+              -[:APPLIES_RULE]->(rule:ResolutionRule)
+        RETURN rule.uid AS uid, count(*) AS applied, max(decision.decided_at) AS last_applied
+        """,
+    )
+    return {
+        record["uid"]: {
+            "applied": record["applied"],
+            "last_applied": record["last_applied"],
+        }
+        for record in records
+    }
+
+
+def get_concept_names(
+    session: StagingSession, concept_ids: list[str]
+) -> dict[str, dict[str, str | None]]:
+    """What the staged release calls these codelists and terms, to name them in words.
+
+    A codelist gives its name and its submission value, a term its preferred term. A
+    concept no staged release holds is absent, and the caller falls back to its code.
+    """
+
+    if not concept_ids:
+        return {}
+    names: dict[str, dict[str, str | None]] = {}
+    for label, name_property, value_property in (
+        ("GroupedCodelist", "name", "submissionValue"),
+        ("GroupedTerm", "preferredTerm", None),
+    ):
+        records = run_query(
+            session,
+            f"""
+            MATCH (concept:{label})-[:HAS_GROUPED_PROPERTIES]->(props)
+            WHERE concept.conceptId IN $ids
+            RETURN DISTINCT concept.conceptId AS id, props.{name_property} AS name,
+                   {f"props.{value_property}" if value_property else "null"} AS submission_value
+            """,
+            parameters={"ids": concept_ids},
+        )
+        for record in records:
+            names.setdefault(
+                record["id"],
+                {
+                    "name": record["name"],
+                    "submission_value": record["submission_value"],
+                },
+            )
+    return names
+
+
 def find_rule(session: StagingSession, uid: str) -> dict[str, Any] | None:
     records = run_query(
         session,
@@ -634,7 +696,10 @@ def upsert_rule(session: StagingSession, rule: dict[str, Any]) -> dict[str, Any]
             rule.catalogue = $rule.catalogue,
             rule.enabled = $rule.enabled,
             rule.author_id = $rule.author_id,
-            rule.note = $rule.note
+            rule.note = $rule.note,
+            // Only an edit says who made it; creating or re-saving a rule starts afresh.
+            rule.updated_by = $rule.updated_by,
+            rule.updated_at = CASE WHEN $rule.updated_by IS NULL THEN null ELSE datetime() END
         RETURN {RULE_RETURN}
         """,
         parameters={"rule": normalise(rule)},

@@ -8,8 +8,30 @@
 ## Special Considerations
 
 - **Versioning**: Domain objects use versioning (see `clinical_mdr_api/domains/versioned_object_aggregate.py`)
-- **Concurrency**: Repository layer handles optimistic locking (see tests in `clinical_mdr_api/tests/integration/repositories/concurrency/`)
+- **Concurrency**: Repository layer takes **pessimistic** write locks when an aggregate is loaded for update (see "Concurrency" below)
 - **Pagination**: Default page size is 10, max is 1000 (configurable via env vars)
+
+## Concurrency
+
+Concurrent updates are serialised with **pessimistic, transaction-scoped write locks**, not optimistic locking. There is no version stamp and no stale-data check on save.
+
+- **How the lock is taken:** loading an aggregate with `for_update=True` performs a dummy write on its root node (`REMOVE n.__WRITE_LOCK__`, or `n.__WRITE_LOCK__ = None; n.save()`). Any write makes Neo4j take an exclusive lock on the node, held until the transaction commits or rolls back. See `LibraryItemRepositoryImplBase._lock_object` / `lock_objects` (`domain_repositories/library_item_repository.py`) and `acquire_write_lock_study_value` (`domain_repositories/_utils/helpers.py`), which locks the `StudyRoot`.
+- **The lock comes before the read.** A second writer blocks on the lock, and once it gets it, reads the state the first writer committed. The domain rules then run against that fresh state. That is why the concurrency tests expect, for example, an edit to fail *after* a concurrent approval, rather than a conflict error.
+- **It only works inside a transaction.** Outside one, the lock is released as soon as the dummy write auto-commits. `StudyDefinitionRepositoryImpl._ensure_transaction()` raises if no neomodel transaction is active. The library item repositories do not check this, so the calling service must provide the transaction.
+- **Never serve a `for_update=True` load from a cache.** The repositories' class-level TTL caches are bypassed for `for_update=True` so that `_lock_object()` always runs. See `tests/integration/repositories/concurrency/test_for_update_cache_bypass.py` for the regression this prevents.
+- **Some study services lock explicitly** by calling `acquire_write_lock_study_value(study_uid)` themselves (e.g. `services/studies/study_visit.py`, `study_epoch.py`, `study_activity_selection.py`). Do the same when a write path does not go through a `find_by_*(for_update=True)` call.
+- **The tests' naming is misleading.** The helper `tests/integration/repositories/concurrency/tools/optimistic_locking_validator.py` (`OptimisticLockingValidator`) actually asserts *blocking*: transaction B must not finish while transaction A holds the lock, and must finish once A commits. Only the abstract `StudyDefinitionRepository` docstrings still describe optimistic concurrency as an option; no implementation uses it.
+
+## Minimum Neo4j Version
+
+The minimum supported Neo4j version is set by the most recent "Bump neo4j minimum version" ADR in `docs/adr/` (monorepo root; see its `README.md` index). It is a project decision, not something to raise as a side effect of a feature.
+
+**Whenever you introduce something that needs a higher Neo4j version than that minimum, write a new ADR in the same change.** This covers, for example, new Cypher syntax or clauses (such as `CYPHER 25` features like `SEARCH`), new procedures or index types, and new index options or `db_schema.py` constructs. Check the Neo4j documentation for the version that introduced the feature rather than assuming.
+
+- Start from `docs/adr/template.md`, take the next number, and add the record to the index in `docs/adr/README.md`.
+- State the feature that forces the bump, the new minimum version, and the consequences for deployments (what breaks on the older versions).
+- Do not edit an accepted ADR to change its version. Supersede it with a new one.
+- Mention the bump in the PR description, as it affects everyone who deploys OSB.
 
 ## Versioning Graph Model
 

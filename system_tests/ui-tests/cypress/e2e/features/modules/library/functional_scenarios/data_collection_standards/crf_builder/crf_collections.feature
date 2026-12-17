@@ -1,4 +1,4 @@
-@REQ_ID:1070683
+@REQ_ID:novo-osb-urs-data-collection-standards
 Feature: Library - Data Collection Standards - CRF Builder - CRF Collections
 
     As a user, I want to build and manage every CRFs Collection in the library for data collection standards

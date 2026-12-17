@@ -64,7 +64,7 @@ Given("The Activity Instance {string} edition page is displayed", (value) => {
     cy.contains('.dialog-title', `Edit activity instance ${value}`).should('be.visible')
 })
 
-Given("Add activity item class button is clicked", () => cy.get('.v-window-item button').filter(':visible').contains('Add Activity Item Class').eq(0).click())
+Given("Add activity item class button is clicked", () => cy.get('.v-window-item').filter(':visible').contains('button', 'Add Activity Item Class').eq(0).click())
 
 When("First activity is selected from the activity list", () => cy.get('.v-overlay-container table tbody tr [type="checkbox"]').eq(0).check())
 
@@ -182,7 +182,7 @@ When("The already used instance name is saved", () => cy.getCellValue(0, 'Activi
 
 When("The already used topic code is saved", () => cy.getCellValue(0, 'Topic code').then(text => existingTopicCode = text))
 
-When("Selected Activity name is saved", () => cy.getCellValueInPopUp(0, 'Activity').then(text => selectedActivityName = text))
+When("Selected Activity name is saved", () => cy.getCellValue(0, 'Activity', true).then(text => selectedActivityName = text))
 
 When("Selected Code Submission value is saved", () => {
     cy.contains('.d-flex .v-input', 'Test Code').next().find('.v-select__selection').invoke('text').then(val => codeSubmissionValue = val)

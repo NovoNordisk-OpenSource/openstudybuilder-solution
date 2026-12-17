@@ -46,6 +46,7 @@ INDEXES = [
     ("DictionaryTermValue", "name"),
     ("MEDRTTermValue", "name"),
     ("UCUMTermValue", "name"),
+    ("MeddraTermValue", "name"),
     ("UNIITermValue", "name"),
     ("UnitDefinitionValue", "name"),
     ("ConceptValue", "name"),
@@ -112,6 +113,7 @@ INDEXES = [
     ("TextValue", "name"),
     ("WeekInStudyValue", "name"),
     ("StudyStandardVersion", "uid"),
+    ("StudyDictionarySelection", "uid"),
     ("StudyVisitGroup", "uid"),
     ("StudyDesignClass", "uid"),
     ("ActivityInstructionValue", "name"),
@@ -120,6 +122,10 @@ INDEXES = [
     ("OdmVendorElementValue", "name"),
     ("StudySourceVariable", "uid"),
     ("StudyDesignPopulation", "uid"),
+    ("StudySubgroupFactor", "uid"),
+    ("StudySubgroupLevel", "uid"),
+    ("StudyStratificationFactor", "uid"),
+    ("StudyStratificationLevel", "uid"),
     ("DataSupplierValue", "name"),
     ("MetaStudyField", "osb_field_name"),
 ]
@@ -137,17 +143,63 @@ TEXT_INDEXES = [
     ("Notification", "title"),
 ]
 
-# array of fulltext indexes to create [labels, properties, index_name]
+# array of fulltext indexes to create [labels, properties, index_name, analyzer]
+# The analyzer splits the text into the words that are indexed. None is the default of Neo4j (standard).
+# `classic` removes the possessive ('s) and leaves out stop words (of, the, ...), without stemming:
+# "Alzheimer's Disease" is indexed as alzheimer, disease, so that "Alzheimer" and "Alzeimer" (typo) find it.
+# Changing the analyzer of an existing index requires to drop and recreate it, `IF NOT EXISTS` does not update it.
 FULLTEXT_INDEXES = [
+    # Full-text search of the codelists: the sponsor preferred name (CTCodelistNameValue.name),
+    # the submission value and the NCI preferred name (CTCodelistAttributesValue)
     (
         ["CTCodelistAttributesValue", "CTCodelistNameValue"],
-        ["name", "submission_value"],
+        ["name", "submission_value", "preferred_term"],
         "codelist_fulltext_index",
+        "classic",
+    ),
+    # Full-text search of the terms: the sponsor preferred name (CTTermNameValue.name), the concept id,
+    # NCI preferred name, synonyms and definition (CTTermAttributesValue), and the submission value of the term
+    # in a codelist (CTCodelistTerm).
+    (
+        ["CTTermNameValue", "CTTermAttributesValue", "CTCodelistTerm"],
+        [
+            "name",
+            "concept_id",
+            "preferred_term",
+            "synonyms",
+            "definition",
+            "submission_value",
+        ],
+        "term_fulltext_index",
+        "classic",
+    ),
+    # Full-text search of the activities and the activity instances, on their name
+    (["ActivityValue"], ["name"], "activity_fulltext_index", "classic"),
+    (
+        ["ActivityInstanceValue"],
+        ["name"],
+        "activity_instance_fulltext_index",
+        "classic",
+    ),
+]
+
+# array of vector indexes to create [label, property, index_name, dimensions, similarity_function]
+# NeuML/pubmedbert-base-embeddings-matryoshka, truncated to 256 dimensions
+# (must match embedding_dimensions in api/common/config.py)
+VECTOR_INDEXES = [
+    (
+        "CTCodelistNameValue",
+        "embedding",
+        "codelist_name_embedding_index",
+        256,
+        "cosine",
     ),
     (
-        ["CTTermAttributesValue", "CTTermNameValue"],
-        ["name", "submission_value"],
-        "term_fulltext_index",
+        "CTTermNameValue",
+        "embedding",
+        "term_name_embedding_index",
+        256,
+        "cosine",
     ),
 ]
 
@@ -174,6 +226,7 @@ CONSTRAINTS = [
     ("SnomedTermRoot", "uid", CONSTRAINT_TYPE_NODE_KEY),
     ("MEDRTTermRoot", "uid", CONSTRAINT_TYPE_NODE_KEY),
     ("UCUMTermRoot", "uid", CONSTRAINT_TYPE_NODE_KEY),
+    ("MeddraTermRoot", "uid", CONSTRAINT_TYPE_NODE_KEY),
     ("UNIITermRoot", "uid", CONSTRAINT_TYPE_NODE_KEY),
     ("CTConfigRoot", "uid", CONSTRAINT_TYPE_NODE_KEY),
     ("ConceptRoot", "uid", CONSTRAINT_TYPE_NODE_KEY),
@@ -319,11 +372,30 @@ def build_create_node_text_index_query(data):
 
 
 def build_create_node_fulltext_index_query(data):
-    labels, props, index_name = data
+    labels, props, index_name, analyzer = data
+    options = (
+        f"OPTIONS {{indexConfig: {{`fulltext.analyzer`: '{analyzer}'}}}}"
+        if analyzer
+        else ""
+    )
     query = f"""
         CREATE FULLTEXT INDEX {index_name} IF NOT EXISTS
         FOR (n:{'|'.join(labels)})
         ON EACH [{', '.join([f'n.{prop}' for prop in props])}]
+        {options}
+    """
+    return query
+
+
+def build_create_node_vector_index_query(data):
+    label, prop, index_name, dimensions, similarity_function = data
+    query = f"""
+        CREATE VECTOR INDEX {index_name} IF NOT EXISTS
+        FOR (n:{label}) ON (n.{prop})
+        OPTIONS {{ indexConfig: {{
+            `vector.dimensions`: {int(dimensions)},
+            `vector.similarity_function`: '{similarity_function}'
+        }} }}
     """
     return query
 
@@ -401,6 +473,10 @@ def build_mdr_schema_queries():
 
     for idx in FULLTEXT_INDEXES:
         query = build_create_node_fulltext_index_query(idx)
+        queries.append(query)
+
+    for idx in VECTOR_INDEXES:
+        query = build_create_node_vector_index_query(idx)
         queries.append(query)
 
     for idx in REL_INDEXES:

@@ -5,6 +5,12 @@ from typing import Annotated
 
 from pydantic import Field, model_validator
 
+from clinical_mdr_api.domains.study_selections.study_design_population import (
+    StudyDesignPopulationType,
+)
+from clinical_mdr_api.models.generic_models import (
+    SimpleNameModel,
+)
 from clinical_mdr_api.models.utils import BaseModel, PatchInputModel, PostInputModel
 from common.config import settings
 
@@ -35,6 +41,19 @@ class StudyDesignPopulationInput(PostInputModel):
         str | None,
         Field(
             description="Optional notes for the study design population.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    population_type: Annotated[
+        StudyDesignPopulationType,
+        Field(description="The type of the study design population."),
+    ] = StudyDesignPopulationType.GENERAL
+    activity_instance_uid: Annotated[
+        str | None,
+        Field(
+            description="UID of the (Final) activity instance (data collection "
+            "activity instance) linked to this population. Must be of class "
+            "CategoricFindings.",
             json_schema_extra={"nullable": True},
         ),
     ] = None
@@ -77,6 +96,41 @@ class StudyDesignPopulationPatchInput(PatchInputModel):
             json_schema_extra={"nullable": True},
         ),
     ] = None
+    population_type: Annotated[
+        StudyDesignPopulationType | None,
+        Field(
+            description="The type of the study design population.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    activity_instance_uid: Annotated[
+        str | None,
+        Field(
+            description="UID of the (Final) activity instance (data collection "
+            "activity instance) linked to this population. Must be of class "
+            "CategoricFindings. Omit to keep the existing link, pass null to "
+            "remove it.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+
+
+class StudyDesignPopulationCriteria(BaseModel):
+    study_criteria_uid: Annotated[str, Field(description="UID of the study criteria.")]
+    order: Annotated[
+        int | None,
+        Field(
+            description="Order of the criteria within its criteria type.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    name_plain: Annotated[
+        str | None,
+        Field(
+            description="Plain text of the criteria (or of its template).",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
 
 
 class StudyDesignPopulation(BaseModel):
@@ -111,6 +165,39 @@ class StudyDesignPopulation(BaseModel):
             json_schema_extra={"nullable": True},
         ),
     ] = None
+    population_type: Annotated[
+        StudyDesignPopulationType,
+        Field(description="The type of the study design population."),
+    ] = StudyDesignPopulationType.GENERAL
+    study_cohorts: list[SimpleNameModel] = Field(
+        default_factory=list,
+        description="UID and name of the study cohorts linked to this population.",
+    )
+    inclusion_criteria: list[StudyDesignPopulationCriteria] = Field(
+        default_factory=list,
+        description="Inclusion criteria linked to this population. Only "
+        "populated when listing or reading populations.",
+    )
+    exclusion_criteria: list[StudyDesignPopulationCriteria] = Field(
+        default_factory=list,
+        description="Exclusion criteria linked to this population. Only "
+        "populated when listing or reading populations.",
+    )
+    activity_instance: Annotated[
+        SimpleNameModel | None,
+        Field(
+            description="The (Final) activity instance (data collection activity "
+            "instance) linked to this population.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None
+    is_activity_instance_updated: Annotated[
+        bool,
+        Field(
+            description="True when a newer Final version of the linked activity "
+            "instance exists than the one this population is pinned to."
+        ),
+    ] = False
     order: Annotated[
         int | None,
         Field(
@@ -180,3 +267,15 @@ class StudySelectionDesignPopulationNewOrder(BaseModel):
             lt=settings.max_int_neo4j,
         ),
     ]
+
+
+class StudyCohortDataResponseValueConflict(BaseModel):
+    cohort_uid: Annotated[str, Field(description="UID of the study cohort.")]
+    cohort_name: Annotated[str, Field(description="Name of the study cohort.")]
+    data_response_value_name: Annotated[
+        str | None,
+        Field(
+            description="Name of the Data Response Value codelist term that would be cleared.",
+            json_schema_extra={"nullable": True},
+        ),
+    ] = None

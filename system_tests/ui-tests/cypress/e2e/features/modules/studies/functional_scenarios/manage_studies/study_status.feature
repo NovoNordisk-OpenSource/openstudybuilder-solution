@@ -1,4 +1,4 @@
-@REQ_ID:1741028
+@REQ_ID:novo-osb-urs-status-versioning-study-definition
 Feature: Studies - Manage Study - Study Status
 
     Background: User must be logged in
@@ -36,31 +36,12 @@ Feature: Studies - Manage Study - Study Status
 
     @pending_implementation
     Scenario: User must not be able to Lock a Study when study number is not defined
-        Given A study in draft status without study number is selected
-        Given The page 'study_status/study_status' is opened for current study
-        And User clicks lock study button
-        And The user provides release description
-        And Form save button is clicked
-        And The form is no longer available
-        Then The pop up displays 'Cannot lock study without study_number nor study_title'
-        And The form is not closed
 
     @pending_implementation
     Scenario: User must not be able to Lock a Study when study title is not defined
-        Given A study in draft status without title is selected
-        Given The page 'study_status/study_status' is opened for current study
-        And User clicks lock study button
-        And The user provides release description
-        And Form save button is clicked
-        And The form is no longer available
-        Then The pop up displays 'Cannot lock study without study_number nor study_title'
-        And The form is not closed
 
     @pending_implementation
     Scenario: User must not be able to Lock a Study when the study is a subpart study
-        Given A study in draft status defined as a study subpart
-        Given The page 'study_status/study_status' is opened for current study
-        Then The action button to lock the study is disabled
 
     Scenario: [Lock] User must be able to lock study for study specification updates reason
         And User selects study with id 'CDISC DEV-9901'

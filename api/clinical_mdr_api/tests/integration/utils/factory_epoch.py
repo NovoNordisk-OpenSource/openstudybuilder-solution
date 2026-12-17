@@ -15,19 +15,20 @@ from clinical_mdr_api.tests.integration.utils.factory_controlled_terminology imp
 def create_study_epoch_codelists_ret_cat_and_lib(use_test_utils: bool = False):
     _catalogue_name, library_name = get_catalogue_name_library_name(use_test_utils)
     # Catalogue name must be SDTM CT
+    osb_catalogue_name = "OSB CT"
     catalogue_name = "SDTM CT"
     ct_term_service = CTTermService()
     codelist = create_codelist(
         "Epoch Type",
         "CTCodelist_00002",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         submission_value="EPOCHTP",
     )
     type1 = create_ct_term(
         "Epoch Type",
         "EpochType_0001",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         codelists=[
             {
@@ -40,7 +41,7 @@ def create_study_epoch_codelists_ret_cat_and_lib(use_test_utils: bool = False):
     type2 = create_ct_term(
         "Epoch Type1",
         "EpochType_0002",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         codelists=[
             {
@@ -53,7 +54,7 @@ def create_study_epoch_codelists_ret_cat_and_lib(use_test_utils: bool = False):
     type3 = create_ct_term(
         "Epoch Type2",
         "EpochType_0003",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         codelists=[
             {
@@ -66,7 +67,7 @@ def create_study_epoch_codelists_ret_cat_and_lib(use_test_utils: bool = False):
     type4 = create_ct_term(
         "Epoch Type3",
         "EpochType_0004",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         codelists=[
             {
@@ -80,14 +81,14 @@ def create_study_epoch_codelists_ret_cat_and_lib(use_test_utils: bool = False):
     codelist = create_codelist(
         "Epoch Sub Type",
         "CTCodelist_00003",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         submission_value="EPOCHSTP",
     )
     subtype1 = create_ct_term(
         "Epoch Subtype",
         "EpochSubType_0001",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         codelists=[
             {
@@ -105,7 +106,7 @@ def create_study_epoch_codelists_ret_cat_and_lib(use_test_utils: bool = False):
     subtype2 = create_ct_term(
         "Epoch Subtype1",
         "EpochSubType_0002",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         codelists=[
             {
@@ -123,7 +124,7 @@ def create_study_epoch_codelists_ret_cat_and_lib(use_test_utils: bool = False):
     subtype3 = create_ct_term(
         "Epoch Subtype2",
         "EpochSubType_0003",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         codelists=[
             {
@@ -141,7 +142,7 @@ def create_study_epoch_codelists_ret_cat_and_lib(use_test_utils: bool = False):
     subtype4 = create_ct_term(
         "Epoch Subtype3",
         "EpochSubType_0004",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         codelists=[
             {
@@ -159,7 +160,7 @@ def create_study_epoch_codelists_ret_cat_and_lib(use_test_utils: bool = False):
     supplemental_subtype = create_ct_term(
         "Basic",
         "Basic_uid",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         codelists=[
             {
@@ -177,7 +178,7 @@ def create_study_epoch_codelists_ret_cat_and_lib(use_test_utils: bool = False):
     information_subtype = create_ct_term(
         "Information",
         "information_epoch_subtype_uid",
-        catalogue_name,
+        osb_catalogue_name,
         library_name,
         codelists=[
             {

@@ -2,6 +2,7 @@ import abc
 from datetime import datetime
 from typing import Any, Literal, TypeVar, overload
 
+from clinical_mdr_api.domain_repositories._utils.helpers import get_root_or_raise
 from clinical_mdr_api.domain_repositories.controlled_terminologies.ct_codelist_attributes_repository import (
     CTCodelistAttributesRepository,
 )
@@ -331,35 +332,32 @@ class GenericSyntaxRepository[AggregateRootType: LibraryItemAggregateRootBase](
         return ct_term.uid if ct_term else None
 
     def _get_indication(self, uid: str) -> DictionaryTermRoot:
-        # Finds indication in database based on root node uid
-        return DictionaryTermRoot.nodes.get(uid=uid)
+        return get_root_or_raise(DictionaryTermRoot, uid, "Indication")
 
     def _get_category(self, uid: str) -> CTTermRoot:
-        # Finds category in database based on root node uid
-        return CTTermRoot.nodes.get(uid=uid)
+        return get_root_or_raise(CTTermRoot, uid, "Category")
 
     def _get_activity(self, uid: str) -> ActivityRoot:
-        # Finds activity in database based on root node uid
-        return ActivityRoot.nodes.get(uid=uid)
+        return get_root_or_raise(ActivityRoot, uid, "Activity")
 
     def _get_activity_group(self, uid: str) -> ActivityGroupRoot:
-        # Finds activity group in database based on root node uid
-        return ActivityGroupRoot.nodes.get(uid=uid)
+        return get_root_or_raise(ActivityGroupRoot, uid, "Activity Group")
 
     def _get_activity_subgroup(self, uid: str) -> ActivitySubGroupRoot:
-        # Finds activity sub group in database based on root node uid
-        return ActivitySubGroupRoot.nodes.get(uid=uid)
+        return get_root_or_raise(ActivitySubGroupRoot, uid, "Activity Subgroup")
 
     def _get_template_type(self, uid: str) -> CTTermRoot:
-        # Finds template type in database based on root node uid
-        return CTTermRoot.nodes.get(uid=uid)
+        return get_root_or_raise(CTTermRoot, uid, "Template Type")
+
+    # The patch_* methods look every uid up before disconnecting, so an unknown
+    # uid raises NotFoundException and leaves the existing links in place.
 
     @sb_clear_cache(caches=["cache_store_item_by_uid"])
     def patch_indications(self, uid: str, indication_uids: list[str] | None) -> None:
         root = self.root_class.nodes.get(uid=uid)
+        indications = [self._get_indication(i) for i in indication_uids or []]
         root.has_indication.disconnect_all()
-        for indication_uid in indication_uids or []:
-            indication = self._get_indication(indication_uid)
+        for indication in indications:
             root.has_indication.connect(indication)
 
     def _get_mapped_codelist_submission_value(self):
@@ -389,17 +387,17 @@ class GenericSyntaxRepository[AggregateRootType: LibraryItemAggregateRootBase](
         cl_submval = self._get_mapped_codelist_submission_value()
 
         root = self.root_class.nodes.get(uid=uid)
+        categories = [self._get_category(c) for c in category_uids or []]
         root.has_category.disconnect_all()
-        for category_uid in category_uids or []:
-            if category := self._get_category(category_uid):
-                selected_term_node = (
-                    CTCodelistAttributesRepository().get_or_create_selected_term(
-                        category,
-                        codelist_submission_value=cl_submval[0],
-                        catalogue_name=settings.sdtm_ct_catalogue_name,
-                    )
+        for category in categories:
+            selected_term_node = (
+                CTCodelistAttributesRepository().get_or_create_selected_term(
+                    category,
+                    codelist_submission_value=cl_submval[0],
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
-                root.has_category.connect(selected_term_node)
+            )
+            root.has_category.connect(selected_term_node)
 
     @sb_clear_cache(caches=["cache_store_item_by_uid"])
     def patch_subcategories(
@@ -408,24 +406,24 @@ class GenericSyntaxRepository[AggregateRootType: LibraryItemAggregateRootBase](
         cl_submval = self._get_mapped_codelist_submission_value()
 
         root = self.root_class.nodes.get(uid=uid)
+        sub_categories = [self._get_category(s) for s in sub_category_uids or []]
         root.has_subcategory.disconnect_all()
-        for sub_category_uid in sub_category_uids or []:
-            if sub_category := self._get_category(sub_category_uid):
-                selected_term_node = (
-                    CTCodelistAttributesRepository().get_or_create_selected_term(
-                        sub_category,
-                        codelist_submission_value=cl_submval[1],
-                        catalogue_name=settings.sdtm_ct_catalogue_name,
-                    )
+        for sub_category in sub_categories:
+            selected_term_node = (
+                CTCodelistAttributesRepository().get_or_create_selected_term(
+                    sub_category,
+                    codelist_submission_value=cl_submval[1],
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
-                root.has_subcategory.connect(selected_term_node)
+            )
+            root.has_subcategory.connect(selected_term_node)
 
     @sb_clear_cache(caches=["cache_store_item_by_uid"])
     def patch_activities(self, uid: str, activity_uids: list[str] | None) -> None:
         root = self.root_class.nodes.get(uid=uid)
+        activities = [self._get_activity(a) for a in activity_uids or []]
         root.has_activity.disconnect_all()
-        for activity_uid in activity_uids or []:
-            activity = self._get_activity(activity_uid)
+        for activity in activities:
             root.has_activity.connect(activity)
 
     @sb_clear_cache(caches=["cache_store_item_by_uid"])
@@ -433,9 +431,9 @@ class GenericSyntaxRepository[AggregateRootType: LibraryItemAggregateRootBase](
         self, uid: str, activity_group_uids: list[str] | None
     ) -> None:
         root = self.root_class.nodes.get(uid=uid)
+        groups = [self._get_activity_group(g) for g in activity_group_uids or []]
         root.has_activity_group.disconnect_all()
-        for group_uid in activity_group_uids or []:
-            activity_group = self._get_activity_group(group_uid)
+        for activity_group in groups:
             root.has_activity_group.connect(activity_group)
 
     @sb_clear_cache(caches=["cache_store_item_by_uid"])
@@ -443,9 +441,11 @@ class GenericSyntaxRepository[AggregateRootType: LibraryItemAggregateRootBase](
         self, uid: str, activity_subgroup_uids: list[str] | None
     ) -> None:
         root = self.root_class.nodes.get(uid=uid)
+        subgroups = [
+            self._get_activity_subgroup(s) for s in activity_subgroup_uids or []
+        ]
         root.has_activity_subgroup.disconnect_all()
-        for group in activity_subgroup_uids or []:
-            sub_group = self._get_activity_subgroup(group)
+        for sub_group in subgroups:
             root.has_activity_subgroup.connect(sub_group)
 
     def patch_is_confirmatory_testing(

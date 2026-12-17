@@ -96,7 +96,7 @@ def staging_nodes_carry_the_marker_label(request, prepare_report_file):
           AND NOT n:CDISCStaging
         RETURN
             count(n) as noncompliant_entity_cnt,
-            apoc.coll.toSet(apoc.coll.flatten(collect(labels(n)))) as noncompliant_labels,
+            coll.distinct(coll.flatten(collect(labels(n)))) as noncompliant_labels,
             collect(elementId(n)) as noncompliant_node_ids
     """
 
@@ -128,7 +128,7 @@ def cdiscstaging_nodes_carry_a_known_label(request, prepare_report_file):
         WHERE NOT any(label IN labels(n) WHERE label IN {STAGING_LABELS})
         RETURN
             count(n) as noncompliant_entity_cnt,
-            apoc.coll.toSet(apoc.coll.flatten(collect(labels(n)))) as noncompliant_labels,
+            coll.distinct(coll.flatten(collect(labels(n)))) as noncompliant_labels,
             collect(elementId(n)) as noncompliant_node_ids
     """
 

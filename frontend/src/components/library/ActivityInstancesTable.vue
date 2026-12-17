@@ -34,12 +34,8 @@
           >
             <template #item="{ item, internalItem, toggleExpand, isExpanded }">
               <tr :class="{ 'expanded-parent-row': isExpanded(internalItem) }">
-                <template v-for="header in translatedHeaders" :key="header.key">
-                  <td
-                    v-if="isColumnVisible(header.key)"
-                    :width="header.width || 'auto'"
-                    class="data-cell"
-                  >
+                <template v-for="header in visibleHeaders" :key="header.key">
+                  <td :width="header.width || 'auto'" class="data-cell">
                     <template v-if="header.key === 'name'">
                       <div class="d-flex align-center">
                         <v-btn
@@ -111,11 +107,10 @@
                     <template #item="{ item }">
                       <tr class="child-row">
                         <template
-                          v-for="header in translatedHeaders"
+                          v-for="header in visibleHeaders"
                           :key="header.key"
                         >
                           <td
-                            v-if="isColumnVisible(header.key)"
                             :width="header.width || 'auto'"
                             :class="[
                               header.key === 'name' ? 'pl-10' : '',
@@ -563,21 +558,14 @@ function processActivityInstances(instances) {
   })
 }
 
-// Check if a column is visible in the table
-function isColumnVisible(key) {
-  // If no table ref or no selectedColumns, show all columns
-  if (!tableRef.value || !tableRef.value.selectedColumns) return true
-
-  // Check if the column is in the selected columns list
-  return tableRef.value.selectedColumns.some((col) => col.key === key)
-}
+// Cells are drawn here, so they follow the columns NNTable shows, in its order
+const visibleHeaders = computed(
+  () => tableRef.value?.shownColumns ?? translatedHeaders.value
+)
 
 // Count visible columns for the colspan attribute in expanded rows
 function getVisibleColumnsCount() {
-  // If no selectedColumns available, default to showing all columns
-  if (!tableRef.value || !tableRef.value.selectedColumns) return 7 // Default column count
-
-  return tableRef.value.selectedColumns.length
+  return visibleHeaders.value.length
 }
 
 // Handle table options changes (pagination and sorting); allActivities is

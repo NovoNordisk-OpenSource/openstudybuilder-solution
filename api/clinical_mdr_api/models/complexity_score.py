@@ -1,6 +1,6 @@
 from typing import Annotated, Any, Self
 
-from pydantic import Field
+from pydantic import Field, StrictFloat
 
 from clinical_mdr_api.models.utils import BaseModel, PostInputModel
 
@@ -58,9 +58,9 @@ class BurdenInput(PostInputModel):
     burden_id: Annotated[str, Field(min_length=1)]
     name: Annotated[str, Field(min_length=1)]
     description: Annotated[str, Field(min_length=1)]
-    site_burden: Annotated[float, Field()]
-    patient_burden: Annotated[float, Field()]
-    median_cost_usd: Annotated[float | None, Field()] = None
+    site_burden: Annotated[StrictFloat, Field()]
+    patient_burden: Annotated[StrictFloat, Field()]
+    median_cost_usd: Annotated[StrictFloat | None, Field()] = None
 
 
 class BurdenIdInput(PostInputModel):

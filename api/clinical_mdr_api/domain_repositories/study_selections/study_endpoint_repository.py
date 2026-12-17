@@ -522,7 +522,7 @@ class StudySelectionEndpointRepository:
                 CTCodelistAttributesRepository().get_or_create_selected_term(
                     ct_term_root,
                     codelist_submission_value=settings.study_endpoint_level_cl_submval,
-                    catalogue_name=settings.sdtm_ct_catalogue_name,
+                    catalogue_name=settings.osb_ct_catalogue_name,
                 )
             )
             study_endpoint_selection_node.has_endpoint_level.connect(selected_term_node)
@@ -532,7 +532,7 @@ class StudySelectionEndpointRepository:
             selected_term_node = CTCodelistAttributesRepository().get_or_create_selected_term(
                 ct_term_root,
                 codelist_submission_value=settings.study_endpoint_sublevel_cl_submval,
-                catalogue_name=settings.sdtm_ct_catalogue_name,
+                catalogue_name=settings.osb_ct_catalogue_name,
             )
             study_endpoint_selection_node.has_endpoint_sublevel.connect(
                 selected_term_node

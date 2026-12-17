@@ -22,6 +22,19 @@ function getDifferences(form1, form2) {
   return result
 }
 
+/*
+ ** Convert a number field's value for a request body. A v-text-field with
+ ** type="number" emits its text as a string, while the API declares a number,
+ ** so the value is converted when the payload is built. A blank field
+ ** (null, undefined or '') becomes null.
+ */
+function toNumberOrNull(value) {
+  return value === null || value === undefined || value === ''
+    ? null
+    : Number(value)
+}
+
 export default {
   getDifferences,
+  toNumberOrNull,
 }

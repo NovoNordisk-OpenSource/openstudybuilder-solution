@@ -48,9 +48,10 @@ singletons, so each call site gets its own state. Check this list before writing
 | `useAccessGuard()` | `{ userInfo, checkPermission }` | `checkPermission(role)` returns **`true` unconditionally** unless both `OAUTH_ENABLED` and `OAUTH_RBAC_ENABLED` are set — so permission checks are inert in a default local setup. Fails closed on a null `userInfo`. |
 | `useErrorHandler(error)` | — (side effect) | Takes an Axios error, resolves a message from `api.errors.*` / `api.fields.*`, and raises a sticky error toast. **Already called by the repository interceptor** — see the double-toast warning in `patterns.md`. |
 | `useInfiniteScroll(fetchFn, opts)` | `{ items, loading, currentPage, hasMore, searchQuery, loadMore, reset, search }` | `fetchFn(page, searchQuery)`; `opts.pageSize` default 50, `opts.initialPage` default 1. |
+| `useTableSchema(fetchSchema)` | `{ schema }` | Loads once what the API says about a listing's fields (`GET .../table-schema`: searchable, filterable, search types). `schema` is null until loaded and stays null on failure. Pure helpers on the schema are in `@/utils/tableSchema`. `NNTable` takes it as `table-schema`. |
 | `useTabKeys()` | `{ tabKeys, updateTabKey }` | Increments a per-tab counter used as a `:key` to force remount of a tab's contents. |
 | `useShake(duration = 1000)` | `{ isShaking, activateShake }` | Sets a flag for ~1s to drive a shake animation. `activateShake(false)` is a no-op. |
-| `useNumericValues()` | `{ createNumericValue, createNumericValues }` | POSTs numeric-value-with-unit concepts; returns uids. Skips items missing `value` or `unit_definition_uid`. |
+| `useNumericValues()` | `{ createNumericValue, createNumericValues, createNumericValuePayload, hasNumericValue }` | `createNumericValuePayload(item)` validates finite numbers / decimal numeric strings (including scientific notation), rejects blanks and other types, and returns a new payload with a JSON numeric `value`, preserving other fields (including `sdtm_domain_uid`) without mutating the input or posting. `createNumericValue` uses this payload to POST numeric-value-with-unit concepts and returns a uid. `hasNumericValue(value)` checks presence only: absent / blank values are false, zero and malformed non-empty inputs are present (validation belongs to the payload helper). `createNumericValues` preserves zero, skips optional entries with absent / blank values or missing units, and validates all non-empty values before posting (even when a unit is missing). Local validation failures raise a localized sticky `notificationHub` error and throw; API failures are notified by the repository. Keep creation inside the forms' `try/finally` so working state resets on failures. |
 | `useActivities()` | `{ displayActivityGroups, displayActivitySubgroups }` | Builds bullet-joined **HTML strings** from `activity_groupings`, escaped via `@/utils/sanitize`. Intended for `v-html`; keep the escaping if you touch it. |
 | `usePharmaceuticalProducts()` | `{ getIngredientName, displayIngredients, displayDosageForms, displayRoutesOfAdministration }` | Display-formatting helpers for pharmaceutical product records. |
 | `useCrfExportActions()` | `{ exportActions, activeExportAction, openExportAction, closeExportAction }` | Export actions contributed by `src/extensions/*/crf-viewer/exportActions.js`, filtered by feature flag. The action list is collected once at module load; `activeExportAction` (the dialog to mount) is per call site. Used by both CRF viewers. |
@@ -67,13 +68,36 @@ singletons, so each call site gets its own state. Check this list before writing
 
 ## Internationalization (i18n)
 - Plugin: `src/plugins/i18n.js`
-- Locale files: `src/locales/<lang>/` — a **directory** per language, not a single file. Currently only `en/`:
-  - `src/locales/en/app.json` — UI strings. New translation keys go here.
-  - `src/locales/en/api.json` — generated API field labels (see below); do not hand-edit.
-  - `src/locales/en/index.js` — merges and exports the above.
+- Locale files: `src/locales/<lang>/` — a **directory** per language, not a single file. `en/` is the
+  reference; any other language folder is optional, and a key it lacks falls back to English:
+  - `src/locales/<lang>/app.json` — UI strings. New translation keys go into `en/app.json`.
+  - `src/locales/<lang>/api.json` — API field labels; `en/` is generated (see below), do not hand-edit it.
+  - `src/locales/<lang>/index.js` — merges and exports the above.
   - There is no `src/locales/en.json`.
+- **Languages are discovered by folder**: `i18n.js` globs `src/locales/*/index.js` and
+  `src/extensions/*/locales/*/index.js`, so adding a language is adding a folder. It becomes
+  selectable once the API lists it in `SUPPORTED_LANGUAGES` (the `language` preference's `allowed_values`).
+- **The language is fixed for the life of the page.** Stores and many components resolve labels
+  once, at creation (e.g. `menuItems` in `stores/app.js`), so a runtime `locale` change would leave
+  them stale. Instead, the applied preference is cached in `localStorage.language`, read when
+  `i18n` is created, and `appStore.applyPreferences()` reloads the page when the language changes
+  (`applyLanguagePreference` in `i18n.js`). Do not set `i18n.locale` directly.
+- Vuetify's own strings follow the same language; non-English Vuetify locales are a lazy chunk
+  loaded in `plugins/vuetify.js`.
+- Right-to-left languages set `<html dir="rtl">` (from `Intl.Locale` text info, with a static
+  fallback list in `i18n.js`). Vuetify mirrors its components, but physical spacing classes
+  (`ml-*`/`mr-*`/`pl-*`/`pr-*`) and `left`/`right` CSS do not flip: prefer the logical
+  `ms-*`/`me-*`/`ps-*`/`pe-*` classes in new code.
+- Plurals: `"one | other"` (and `"zero | one | other"`) work for every language. Languages with
+  more than three CLDR plural categories (Arabic, Russian, Polish, …) write one form per category
+  in CLDR order, `zero | one | two | few | many | other`, resolved with `Intl.PluralRules`.
+- `node scripts/translateApiFields.mjs <lang>` generates a locale's API field labels from
+  `src/locales/<lang>/_api-field-names.json` (word order, connector and index format are
+  configurable there; see the script header).
 - Use `$t()` function in templates and `t()` in script
 - API field translations can be generated with `node scripts/updateApiFields.js`
+- `npm run i18n:report` reports translation coverage of each locale against `en`
+  (`--list` prints missing/obsolete keys, `--check` exits 1 when keys are missing)
 - Frontend extensions ship their own `locales/en/` rather than adding keys to the core `app.json`
 
 ## Styling

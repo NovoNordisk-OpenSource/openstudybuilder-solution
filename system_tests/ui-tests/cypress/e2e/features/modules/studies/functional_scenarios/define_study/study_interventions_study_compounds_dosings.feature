@@ -1,4 +1,4 @@
-@REQ_ID:1074257
+@REQ_ID:novo-osb-urs-study-intervention
 Feature: Studies - Define Study - Study Interventions - Study Compound Dosings
 
     Background: User is logged in and study has been selected
@@ -109,6 +109,18 @@ Feature: Studies - Define Study - Study Interventions - Study Compound Dosings
         And Form continue button is clicked
         When Form save button is clicked
         Then The pop up displays 'Study compound dosing added'
+        
+    Scenario: [Delete] User must be able to delete a study compound
+        Given The study compound dosing data is cleaned for testing purspose
+        Given [API] Study compound data is fetched
+        And [API] Study compound dosing is created
+        Given The page 'study_interventions/study_compound_dosings' is opened for current study
+        And User searches the compound dosing by the uid
+        When The 'Delete' option is clicked from the three dot menu list
+        And The user intercepts study compound dosing delete request
+        And Action is confirmed by clicking continue
+        Then The study compound dosing is removed
+        And The pop up displays 'Study compound dosing deleted'
 
     Scenario: [Create][Composition] User must be able to create a study compound dosing with a composition value
         Given The page 'study_interventions/study_compound_dosings' is opened for current study
@@ -118,6 +130,8 @@ Feature: Studies - Define Study - Study Interventions - Study Compound Dosings
         And The user select first compund
         And Form continue button is clicked
         And The user enters 'Test composition' in the composition field
+        And The user select first dose value
+        And The user select last dose frequency
         And The user intercepts study compund dosings create request
         When Form save button is clicked
         Then The study compound dosing is present in the compound dosings table
@@ -129,6 +143,7 @@ Feature: Studies - Define Study - Study Interventions - Study Compound Dosings
         And Form continue button is clicked
         And The user select first compund
         And Form continue button is clicked
+        And The user select last dose value
         Then The composition field is empty
         When Form save button is clicked
         Then The pop up displays 'Study compound dosing added'
@@ -141,6 +156,7 @@ Feature: Studies - Define Study - Study Interventions - Study Compound Dosings
         And Form continue button is clicked
         And The user select first compund
         And Form continue button is clicked
+        And The user select first dose value
         And The user selects the study specific free text dose value source
         Then The dose value drop-down is not displayed
         When The user enters '5 mL' as the free text dose value
@@ -148,18 +164,6 @@ Feature: Studies - Define Study - Study Interventions - Study Compound Dosings
         And The user intercepts study compund dosings create request
         When Form save button is clicked
         Then The study compound dosing is present in the compound dosings table
-
-    Scenario: [Delete] User must be able to delete a study compound
-        Given The study compound dosing data is cleaned for testing purspose
-        Given [API] Study compound data is fetched
-        And [API] Study compound dosing is created
-        Given The page 'study_interventions/study_compound_dosings' is opened for current study
-        And User searches the compound dosing by the uid
-        When The 'Delete' option is clicked from the three dot menu list
-        And The user intercepts study compound dosing delete request
-        And Action is confirmed by clicking continue
-        Then The study compound dosing is removed
-        And The pop up displays 'Study compound dosing deleted'
 
     Scenario: [Export][CSV] User must be able to export the data in CSV format
         Given The page 'study_interventions/study_compound_dosings' is opened for current study

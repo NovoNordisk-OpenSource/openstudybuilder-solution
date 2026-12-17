@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 from neomodel import db
@@ -29,19 +30,48 @@ from clinical_mdr_api.domains.controlled_terminologies.ct_codelist_name import (
     CTCodelistNameAR,
     CTCodelistNameVO,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemMetadataVO,
     LibraryItemStatus,
     LibraryVO,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
+from common.config import settings
+from common.embeddings import embed_text
 from common.utils import convert_to_datetime
+
+log = logging.getLogger(__name__)
 
 
 class CTCodelistNameRepository(CTCodelistGenericRepository[CTCodelistNameAR]):
     root_class = CTCodelistNameRoot
     value_class = CTCodelistNameValue
     relationship_from_root = "has_name_root"
+
+    def _save_embedding(self, value: CTCodelistNameValue) -> None:
+        """
+        Computes the embedding of the codelist name and stores it on the value node.
+        A failure here must not prevent the codelist from being saved; missing
+        embeddings can be backfilled later.
+        """
+        if not settings.embedding_enabled or not value.name:
+            return
+        try:
+            db.cypher_query(
+                """
+                MATCH (v:CTCodelistNameValue) WHERE elementId(v) = $element_id
+                CALL db.create.setNodeVectorProperty(v, 'embedding', $embedding)
+                """,
+                {
+                    "element_id": value.element_id,
+                    "embedding": embed_text(value.name),
+                },
+            )
+        except Exception:  # pylint: disable=broad-except
+            log.exception(
+                "Could not compute or save embedding for CTCodelistNameValue '%s'",
+                value.name,
+            )
 
     def codelist_specific_exists_by_name(self, codelist_name: str) -> bool:
         query = """
@@ -155,6 +185,7 @@ class CTCodelistNameRepository(CTCodelistGenericRepository[CTCodelistNameAR]):
             codelist_type=ar.ct_codelist_vo.codelist_type,
         )
         self._db_save_node(new_value)
+        self._save_embedding(new_value)
         return new_value
 
     def _has_data_changed(self, ar: CTCodelistNameAR, value: VersionValue) -> bool:
@@ -189,6 +220,7 @@ class CTCodelistNameRepository(CTCodelistGenericRepository[CTCodelistNameAR]):
         ) = self._db_create_and_link_nodes(
             root, value, self._library_item_metadata_vo_to_datadict(relation_data)
         )
+        self._save_embedding(value)
         ct_codelist_root_node = CTCodelistRoot.nodes.get_or_none(uid=item.uid)
         ct_codelist_root_node.has_name_root.connect(root)
         self._maintain_parameters(item, root, value)

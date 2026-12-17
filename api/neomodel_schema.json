@@ -434,8 +434,14 @@
       "module": "clinical_mdr_api.domain_repositories.models.activities",
       "properties": {
         "abbreviation": "StringProperty",
+        "adam_conv_unit_param": "StringProperty",
+        "adam_conv_unit_param_code": "StringProperty",
+        "adam_param": "StringProperty",
         "adam_param_code": "StringProperty",
+        "conv_unit_topic_code": "StringProperty",
+        "default_number_of_decimals": "IntegerProperty",
         "definition": "StringProperty",
+        "derivation_specification": "StringProperty",
         "external_id": "StringProperty",
         "is_data_sharing": "BooleanProperty",
         "is_default_selected_for_activity": "BooleanProperty",
@@ -467,6 +473,22 @@
           "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
           "relation_type": "CONTAINS_ACTIVITY_ITEM",
           "target_class": "clinical_mdr_api.domain_repositories.models.activities.ActivityItem"
+        },
+        {
+          "attribute": "derivation_in_data_model",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "DERIVATION_IN_DATA_MODEL",
+          "target_class": "clinical_mdr_api.domain_repositories.models.standard_data_model.DataModelCatalogue"
+        },
+        {
+          "attribute": "derived_from",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "DERIVED_FROM",
+          "target_class": "clinical_mdr_api.domain_repositories.models.activities.ActivityInstanceRoot"
         },
         {
           "attribute": "has_latest_value",
@@ -540,7 +562,7 @@
           "attribute": "has_ct_term",
           "cardinality": "ZeroOrMore",
           "direction": "OUTGOING",
-          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.activities.ActivityItemCTTermRel",
           "relation_type": "HAS_CT_TERM",
           "target_class": "clinical_mdr_api.domain_repositories.models.controlled_terminology.CTTermContext"
         },
@@ -3915,6 +3937,100 @@
       "relationships": []
     },
     {
+      "class": "MeddraTermRoot",
+      "label": "MeddraTermRoot",
+      "module": "clinical_mdr_api.domain_repositories.models.dictionary",
+      "properties": {
+        "uid": "StringProperty"
+      },
+      "relationships": [
+        {
+          "attribute": "had_term",
+          "cardinality": "ZeroOrMore",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.controlled_terminology.CodelistTermRelationship",
+          "relation_type": "HAD_TERM",
+          "target_class": "clinical_mdr_api.domain_repositories.models.dictionary.DictionaryCodelistRoot"
+        },
+        {
+          "attribute": "has_latest_value",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "LATEST",
+          "target_class": "clinical_mdr_api.domain_repositories.models.dictionary.MeddraTermValue"
+        },
+        {
+          "attribute": "has_library",
+          "cardinality": "ZeroOrMore",
+          "direction": "INCOMING",
+          "relation_type": "CONTAINS_DICTIONARY_TERM",
+          "target_class": "clinical_mdr_api.domain_repositories.models.generic.Library"
+        },
+        {
+          "attribute": "has_parameters",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.TemplateUsesParameterRelation",
+          "relation_type": "HAS_PARAMETERS",
+          "target_class": "clinical_mdr_api.domain_repositories.models.template_parameter.TemplateParameter"
+        },
+        {
+          "attribute": "has_term",
+          "cardinality": "ZeroOrMore",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.controlled_terminology.CodelistTermRelationship",
+          "relation_type": "HAS_TERM",
+          "target_class": "clinical_mdr_api.domain_repositories.models.dictionary.DictionaryCodelistRoot"
+        },
+        {
+          "attribute": "has_version",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.VersionRelationship",
+          "relation_type": "HAS_VERSION",
+          "target_class": "clinical_mdr_api.domain_repositories.models.dictionary.MeddraTermValue"
+        },
+        {
+          "attribute": "latest_draft",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "LATEST_DRAFT",
+          "target_class": "clinical_mdr_api.domain_repositories.models.dictionary.MeddraTermValue"
+        },
+        {
+          "attribute": "latest_final",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "LATEST_FINAL",
+          "target_class": "clinical_mdr_api.domain_repositories.models.dictionary.MeddraTermValue"
+        },
+        {
+          "attribute": "latest_retired",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "LATEST_RETIRED",
+          "target_class": "clinical_mdr_api.domain_repositories.models.dictionary.MeddraTermValue"
+        }
+      ]
+    },
+    {
+      "class": "MeddraTermValue",
+      "label": "MeddraTermValue",
+      "module": "clinical_mdr_api.domain_repositories.models.dictionary",
+      "properties": {
+        "abbreviation": "StringProperty",
+        "definition": "StringProperty",
+        "dictionary_id": "StringProperty",
+        "name": "StringProperty",
+        "name_sentence_case": "StringProperty"
+      },
+      "relationships": []
+    },
+    {
       "class": "SnomedTermRoot",
       "label": "SnomedTermRoot",
       "module": "clinical_mdr_api.domain_repositories.models.dictionary",
@@ -6127,8 +6243,11 @@
       "label": "GlobalPreferences",
       "module": "clinical_mdr_api.domain_repositories.models.preferences",
       "properties": {
+        "default_search_mode": "StringProperty",
+        "fulltext_search_max_results": "IntegerProperty",
         "language": "StringProperty",
         "rows_per_page": "IntegerProperty",
+        "semantic_search_max_results": "IntegerProperty",
         "sidebar_auto_minimize": "BooleanProperty",
         "sidebar_visible": "BooleanProperty",
         "theme": "StringProperty"
@@ -6140,8 +6259,11 @@
       "label": "UserPreferences",
       "module": "clinical_mdr_api.domain_repositories.models.preferences",
       "properties": {
+        "default_search_mode": "StringProperty",
+        "fulltext_search_max_results": "IntegerProperty",
         "language": "StringProperty",
         "rows_per_page": "IntegerProperty",
+        "semantic_search_max_results": "IntegerProperty",
         "sidebar_auto_minimize": "BooleanProperty",
         "sidebar_visible": "BooleanProperty",
         "theme": "StringProperty"
@@ -7675,6 +7797,14 @@
           "target_class": "clinical_mdr_api.domain_repositories.models.study_selections.StudySelection"
         },
         {
+          "attribute": "has_study_dictionary_selection",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_STUDY_DICTIONARY_SELECTION",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_dictionary_selection.StudyDictionarySelection"
+        },
+        {
           "attribute": "has_study_disease_milestone",
           "cardinality": "ZeroOrMore",
           "direction": "OUTGOING",
@@ -7745,6 +7875,38 @@
           "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
           "relation_type": "HAS_STUDY_STANDARD_VERSION",
           "target_class": "clinical_mdr_api.domain_repositories.models.study_standard_version.StudyStandardVersion"
+        },
+        {
+          "attribute": "has_study_stratification_factor",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_STUDY_STRATIFICATION_FACTOR",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_selections.StudyStratificationFactor"
+        },
+        {
+          "attribute": "has_study_stratification_level",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_STUDY_STRATIFICATION_LEVEL",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_selections.StudyStratificationLevel"
+        },
+        {
+          "attribute": "has_study_subgroup_factor",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_STUDY_SUBGROUP_FACTOR",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_selections.StudySubgroupFactor"
+        },
+        {
+          "attribute": "has_study_subgroup_level",
+          "cardinality": "ZeroOrMore",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_STUDY_SUBGROUP_LEVEL",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_selections.StudySubgroupLevel"
         },
         {
           "attribute": "has_study_subpart",
@@ -8185,6 +8347,52 @@
           "cardinality": "ZeroOrMore",
           "direction": "INCOMING",
           "relation_type": "HAS_STUDY_AUXILIARY_DEVICE",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study.StudyValue"
+        }
+      ]
+    },
+    {
+      "class": "StudyDictionarySelection",
+      "label": "StudyDictionarySelection",
+      "module": "clinical_mdr_api.domain_repositories.models.study_dictionary_selection",
+      "properties": {
+        "accepted_version": "BooleanProperty",
+        "automatically_created": "BooleanProperty",
+        "description": "StringProperty",
+        "order": "IntegerProperty",
+        "status": "StringProperty",
+        "uid": "StringProperty"
+      },
+      "relationships": [
+        {
+          "attribute": "has_after",
+          "cardinality": "One",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
+          "relation_type": "AFTER",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "has_before",
+          "cardinality": "ZeroOrOne",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
+          "relation_type": "BEFORE",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "has_dictionary_term",
+          "cardinality": "One",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_DICTIONARY_TERM",
+          "target_class": "clinical_mdr_api.domain_repositories.models.dictionary.DictionaryTermRoot"
+        },
+        {
+          "attribute": "study_value",
+          "cardinality": "ZeroOrMore",
+          "direction": "INCOMING",
+          "relation_type": "HAS_STUDY_DICTIONARY_SELECTION",
           "target_class": "clinical_mdr_api.domain_repositories.models.study.StudyValue"
         }
       ]
@@ -9376,6 +9584,7 @@
       "properties": {
         "accepted_version": "BooleanProperty",
         "cohort_code": "StringProperty",
+        "cohort_type": "StringProperty",
         "description": "StringProperty",
         "name": "StringProperty",
         "number_of_subjects": "IntegerProperty",
@@ -9415,6 +9624,22 @@
           "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
           "relation_type": "BEFORE",
           "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "has_data_response_value",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_DATA_RESPONSE_VALUE",
+          "target_class": "clinical_mdr_api.domain_repositories.models.controlled_terminology.CTTermContext"
+        },
+        {
+          "attribute": "has_design_population",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "STUDY_COHORT_HAS_DESIGN_POPULATION",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_selections.StudyDesignPopulation"
         },
         {
           "attribute": "study_value",
@@ -9694,6 +9919,14 @@
           "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
         },
         {
+          "attribute": "has_data_supplier",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_DATA_SUPPLIER",
+          "target_class": "clinical_mdr_api.domain_repositories.models.data_suppliers.DataSupplierValue"
+        },
+        {
           "attribute": "has_study_data_supplier_type",
           "cardinality": "ZeroOrOne",
           "direction": "OUTGOING",
@@ -9874,9 +10107,18 @@
         "name": "StringProperty",
         "notes": "StringProperty",
         "order": "IntegerProperty",
+        "population_type": "StringProperty",
         "uid": "StringProperty"
       },
       "relationships": [
+        {
+          "attribute": "has_activity_instance",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "STUDY_DESIGN_POPULATION_HAS_ACTIVITY_INSTANCE",
+          "target_class": "clinical_mdr_api.domain_repositories.models.activities.ActivityInstanceValue"
+        },
         {
           "attribute": "has_after",
           "cardinality": "One",
@@ -10380,6 +10622,214 @@
           "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
           "relation_type": "HAS_STUDY_SOURCE_VARIABLE",
           "target_class": "clinical_mdr_api.domain_repositories.models.study.StudyValue"
+        }
+      ]
+    },
+    {
+      "class": "StudyStratificationFactor",
+      "label": "StudyStratificationFactor",
+      "module": "clinical_mdr_api.domain_repositories.models.study_selections",
+      "properties": {
+        "accepted_version": "BooleanProperty",
+        "code": "StringProperty",
+        "description": "StringProperty",
+        "name": "StringProperty",
+        "order": "IntegerProperty",
+        "short_name": "StringProperty",
+        "uid": "StringProperty"
+      },
+      "relationships": [
+        {
+          "attribute": "has_after",
+          "cardinality": "One",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
+          "relation_type": "AFTER",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "has_before",
+          "cardinality": "ZeroOrOne",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
+          "relation_type": "BEFORE",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "measured_by",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "MEASURED_BY",
+          "target_class": "clinical_mdr_api.domain_repositories.models.activities.ActivityInstanceValue"
+        },
+        {
+          "attribute": "study_value",
+          "cardinality": "ZeroOrMore",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_STUDY_STRATIFICATION_FACTOR",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study.StudyValue"
+        }
+      ]
+    },
+    {
+      "class": "StudyStratificationLevel",
+      "label": "StudyStratificationLevel",
+      "module": "clinical_mdr_api.domain_repositories.models.study_selections",
+      "properties": {
+        "accepted_version": "BooleanProperty",
+        "code": "StringProperty",
+        "description": "StringProperty",
+        "name": "StringProperty",
+        "order": "IntegerProperty",
+        "short_name": "StringProperty",
+        "uid": "StringProperty"
+      },
+      "relationships": [
+        {
+          "attribute": "has_after",
+          "cardinality": "One",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
+          "relation_type": "AFTER",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "has_before",
+          "cardinality": "ZeroOrOne",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
+          "relation_type": "BEFORE",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "has_data_response_value",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_DATA_RESPONSE_VALUE",
+          "target_class": "clinical_mdr_api.domain_repositories.models.controlled_terminology.CTTermContext"
+        },
+        {
+          "attribute": "stratification_factor",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "BELONGS_TO_FACTOR",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_selections.StudyStratificationFactor"
+        },
+        {
+          "attribute": "study_value",
+          "cardinality": "ZeroOrMore",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_STUDY_STRATIFICATION_LEVEL",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study.StudyValue"
+        }
+      ]
+    },
+    {
+      "class": "StudySubgroupFactor",
+      "label": "StudySubgroupFactor",
+      "module": "clinical_mdr_api.domain_repositories.models.study_selections",
+      "properties": {
+        "accepted_version": "BooleanProperty",
+        "code": "StringProperty",
+        "description": "StringProperty",
+        "name": "StringProperty",
+        "order": "IntegerProperty",
+        "short_name": "StringProperty",
+        "uid": "StringProperty"
+      },
+      "relationships": [
+        {
+          "attribute": "has_after",
+          "cardinality": "One",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
+          "relation_type": "AFTER",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "has_before",
+          "cardinality": "ZeroOrOne",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
+          "relation_type": "BEFORE",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "measured_by",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "MEASURED_BY",
+          "target_class": "clinical_mdr_api.domain_repositories.models.activities.ActivityInstanceValue"
+        },
+        {
+          "attribute": "study_value",
+          "cardinality": "ZeroOrMore",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_STUDY_SUBGROUP_FACTOR",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study.StudyValue"
+        }
+      ]
+    },
+    {
+      "class": "StudySubgroupLevel",
+      "label": "StudySubgroupLevel",
+      "module": "clinical_mdr_api.domain_repositories.models.study_selections",
+      "properties": {
+        "accepted_version": "BooleanProperty",
+        "code": "StringProperty",
+        "description": "StringProperty",
+        "name": "StringProperty",
+        "order": "IntegerProperty",
+        "short_name": "StringProperty",
+        "uid": "StringProperty"
+      },
+      "relationships": [
+        {
+          "attribute": "has_after",
+          "cardinality": "One",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
+          "relation_type": "AFTER",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "has_before",
+          "cardinality": "ZeroOrOne",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ConjunctionRelation",
+          "relation_type": "BEFORE",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_audit_trail.StudyAction"
+        },
+        {
+          "attribute": "has_data_response_value",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_DATA_RESPONSE_VALUE",
+          "target_class": "clinical_mdr_api.domain_repositories.models.controlled_terminology.CTTermContext"
+        },
+        {
+          "attribute": "study_value",
+          "cardinality": "ZeroOrMore",
+          "direction": "INCOMING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "HAS_STUDY_SUBGROUP_LEVEL",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study.StudyValue"
+        },
+        {
+          "attribute": "subgroup_factor",
+          "cardinality": "ZeroOrOne",
+          "direction": "OUTGOING",
+          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
+          "relation_type": "BELONGS_TO_FACTOR",
+          "target_class": "clinical_mdr_api.domain_repositories.models.study_selections.StudySubgroupFactor"
         }
       ]
     },
@@ -13450,103 +13900,7 @@
           "target_class": "clinical_mdr_api.domain_repositories.models.preferences.UserPreferences"
         }
       ]
-    },
-    {
-      "class": "Extract",
-      "label": "Extract",
-      "module": "extensions.prodex.db_models",
-      "properties": {
-        "author_id": "StringProperty",
-        "error": "StringProperty",
-        "finished_at": "ZonedDateTimeProperty",
-        "log": "ArrayProperty",
-        "raw_json": "JSONProperty",
-        "started_at": "ZonedDateTimeProperty",
-        "uid": "StringProperty"
-      },
-      "relationships": [
-        {
-          "attribute": "loads",
-          "cardinality": "ZeroOrMore",
-          "direction": "OUTGOING",
-          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
-          "relation_type": "LOADED",
-          "target_class": "extensions.prodex.db_models.Load"
-        }
-      ]
-    },
-    {
-      "class": "ExtractActiveSubstances",
-      "label": "ExtractActiveSubstances",
-      "module": "extensions.prodex.db_models",
-      "properties": {
-        "author_id": "StringProperty",
-        "error": "StringProperty",
-        "finished_at": "ZonedDateTimeProperty",
-        "log": "ArrayProperty",
-        "raw_json": "JSONProperty",
-        "started_at": "ZonedDateTimeProperty",
-        "uid": "StringProperty"
-      },
-      "relationships": [
-        {
-          "attribute": "loads",
-          "cardinality": "ZeroOrMore",
-          "direction": "OUTGOING",
-          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
-          "relation_type": "LOADED",
-          "target_class": "extensions.prodex.db_models.Load"
-        }
-      ]
-    },
-    {
-      "class": "ExtractMedicinalProducts",
-      "label": "ExtractMedicinalProducts",
-      "module": "extensions.prodex.db_models",
-      "properties": {
-        "author_id": "StringProperty",
-        "error": "StringProperty",
-        "finished_at": "ZonedDateTimeProperty",
-        "log": "ArrayProperty",
-        "raw_json": "JSONProperty",
-        "started_at": "ZonedDateTimeProperty",
-        "uid": "StringProperty"
-      },
-      "relationships": [
-        {
-          "attribute": "loads",
-          "cardinality": "ZeroOrMore",
-          "direction": "OUTGOING",
-          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
-          "relation_type": "LOADED",
-          "target_class": "extensions.prodex.db_models.Load"
-        }
-      ]
-    },
-    {
-      "class": "Load",
-      "label": "Load",
-      "module": "extensions.prodex.db_models",
-      "properties": {
-        "author_id": "StringProperty",
-        "errors": "ArrayProperty",
-        "finished_at": "ZonedDateTimeProperty",
-        "log": "ArrayProperty",
-        "started_at": "ZonedDateTimeProperty",
-        "uid": "StringProperty",
-        "warnings": "ArrayProperty"
-      },
-      "relationships": [
-        {
-          "attribute": "extract",
-          "cardinality": "One",
-          "direction": "INCOMING",
-          "rel_properties_model": "clinical_mdr_api.domain_repositories.models.generic.ClinicalMdrRel",
-          "relation_type": "LOADED",
-          "target_class": "extensions.prodex.db_models.Extract"
-        }
-      ]
     }
   ],
-  "structured_node_class_count": 259
+  "structured_node_class_count": 262
 }

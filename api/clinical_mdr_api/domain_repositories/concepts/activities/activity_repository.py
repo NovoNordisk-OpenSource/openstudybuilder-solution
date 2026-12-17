@@ -281,8 +281,11 @@ class ActivityRepository(ConceptGenericRepository[ActivityAR]):
         for activity_grouping in activity_groupings_nodes:
             for instance_groupings_value in activity_grouping.has_activity.all():
                 activity_instance_root = (
-                    instance_groupings_value.has_version.single().has_grouping_root.single()
+                    instance_groupings_value.has_version.single().has_grouping_root.get_or_none()
                 )
+                # Soft-deleted instance: root relabelled DeletedActivityInstanceRoot, groupings left behind
+                if activity_instance_root is None:
+                    continue
                 activity_instance_value = (
                     activity_instance_root.has_latest_value.single()
                 )
@@ -295,6 +298,7 @@ class ActivityRepository(ConceptGenericRepository[ActivityAR]):
                         {
                             "uid": activity_instance_root.uid,
                             "name": activity_instance_value.name,
+                            "is_derived": activity_instance_value.is_derived or False,
                         }
                     )
 
@@ -355,10 +359,10 @@ class ActivityRepository(ConceptGenericRepository[ActivityAR]):
                 MATCH (ar:ActivityRoot {uid:$uid})-[:HAS_VERSION]->(:ActivityValue)<-[:HAS_SELECTED_ACTIVITY]-(sa:StudyActivity)<-[:HAS_STUDY_ACTIVITY]-(sv:StudyValue)
                 WHERE NOT (sa)-[:BEFORE]-() AND NOT (sa)--(:Delete)
                 WITH CASE sv.study_subpart_acronym
-                    WHEN IS NULL THEN COALESCE(sv.study_id_prefix, '') + '-' + COALESCE(sv.study_number, '')
-                    ELSE COALESCE(sv.study_id_prefix, '') + '-' + COALESCE(sv.study_number, '') + '-' + sv.study_subpart_acronym
+                    WHEN IS NULL THEN s"{COALESCE(sv.study_id_prefix, '')}-{COALESCE(sv.study_number, '')}"
+                    ELSE s"{COALESCE(sv.study_id_prefix, '')}-{COALESCE(sv.study_number, '')}-{sv.study_subpart_acronym}"
                 END AS study_id
-                RETURN apoc.coll.toSet(apoc.coll.sort(collect(distinct study_id))) AS used_by_studies
+                RETURN coll.distinct(coll.sort(collect(distinct study_id))) AS used_by_studies
             """
             result, _ = db.cypher_query(query, {"uid": root.uid})
             if result and len(result) > 0 and len(result[0]) > 0:
@@ -727,10 +731,17 @@ class ActivityRepository(ConceptGenericRepository[ActivityAR]):
             concept_value.reason_for_rejecting AS reason_for_rejecting,
             CASE
                 WHEN library_name='Requested'
-                THEN apoc.coll.toSet(apoc.coll.sort(
+                THEN coll.distinct(coll.sort(
                 [(concept_root)-[:HAS_VERSION]->(:{self.value_class.__label__})<-[:HAS_SELECTED_ACTIVITY]->(sa:StudyActivity)<-[:HAS_STUDY_ACTIVITY]-(study_value:StudyValue)
-                       WHERE NOT (sa)-[:BEFORE]-() AND NOT (sa)--(:Delete) | COALESCE(study_value.study_id_prefix, '') + "-" + COALESCE(study_value.study_number, '') +
-                        CASE WHEN study_value.study_subpart_acronym IS NOT NULL AND study_value.study_subpart_acronym <> '' THEN "-" + study_value.study_subpart_acronym ELSE "" END]))
+                    WHERE NOT (sa)-[:BEFORE]-() AND NOT (sa)--(:Delete)
+                    | s"{{COALESCE(study_value.study_id_prefix, '')}}-{{COALESCE(study_value.study_number, '')}}{{
+                        CASE
+                            WHEN study_value.study_subpart_acronym IS NOT NULL
+                                AND study_value.study_subpart_acronym <> ''
+                            THEN '-' + study_value.study_subpart_acronym
+                            ELSE ''
+                        END
+                    }}"]))
                 ELSE []
             END AS used_by_studies,
             coalesce(concept_value.is_data_collected, False) AS is_data_collected,
@@ -762,10 +773,10 @@ class ActivityRepository(ConceptGenericRepository[ActivityAR]):
                 RETURN grouping
             }} AS activity_groupings,
 
-            apoc.coll.toSet([({activity_grouping_query_text})<-[:HAS_ACTIVITY]-(activity_instance_groupings_value:ActivityInstanceGroupingValue)
+            coll.distinct([({activity_grouping_query_text})<-[:HAS_ACTIVITY]-(activity_instance_groupings_value:ActivityInstanceGroupingValue)
                 <-[groupings_has_version:HAS_VERSION]-(activity_instance_groupings_root:ActivityInstanceGroupingRoot)
                 <-[:HAS_GROUPING_ROOT]-(activity_instance_root:ActivityInstanceRoot)-[:LATEST]->(activity_instance_value:ActivityInstanceValue)
-                | {{uid: activity_instance_root.uid, name: activity_instance_value.name}}]) AS activity_instances,
+                | {{uid: activity_instance_root.uid, name: activity_instance_value.name, is_derived: coalesce(activity_instance_value.is_derived, false)}}]) AS activity_instances,
 
             head([(concept_value)-[:REPLACED_BY_ACTIVITY]->(replacing_activity_root:ActivityRoot) | replacing_activity_root.uid]) AS replaced_by_activity,
 
@@ -901,7 +912,7 @@ class ActivityRepository(ConceptGenericRepository[ActivityAR]):
                         activity_instance_class: head([(activity_instance_value)-[:ACTIVITY_INSTANCE_CLASS]->(activity_instance_class_root:ActivityInstanceClassRoot)
                             -[:LATEST]->(activity_instance_class_value:ActivityInstanceClassValue) | activity_instance_class_value])
                     }], ['^uid', 'version.major_version', 'version.minor_version']) AS activity_instances,
-                apoc.coll.toSet([(activity_value)-[:HAS_GROUPING]->(activity_grouping:ActivityGrouping)
+                coll.distinct([(activity_value)-[:HAS_GROUPING]->(activity_grouping:ActivityGrouping)
                     | {
                         activity_subgroup_value: head([(activity_grouping)-[:HAS_SELECTED_SUBGROUP]->(activity_subgroup_value:ActivitySubGroupValue)
                             | activity_subgroup_value]),
@@ -952,7 +963,7 @@ class ActivityRepository(ConceptGenericRepository[ActivityAR]):
         query = """
         MATCH (activity_root:ActivityRoot {uid:$uid})-[:LATEST]->(activity_value:ActivityValue)
         WITH DISTINCT activity_root,activity_value,
-            apoc.coll.toSet([(activity_value)-[:HAS_GROUPING]->(:ActivityGrouping)<-[:HAS_ACTIVITY]-
+            coll.distinct([(activity_value)-[:HAS_GROUPING]->(:ActivityGrouping)<-[:HAS_ACTIVITY]-
             (activity_instance_groupings_value:ActivityInstanceGroupingValue)<-[:HAS_VERSION]-(activity_instance_groupings_root:ActivityInstanceGroupingRoot)
             <-[:HAS_GROUPING_ROOT]-(activity_instance_root:ActivityInstanceRoot)-[:LATEST]->(activity_instance_value:ActivityInstanceValue)
             -[:ACTIVITY_INSTANCE_CLASS]->
@@ -1751,7 +1762,7 @@ RETURN
         if field_name == "is_used_by_legacy_instances":
             header_query = """
                 WITH concept_value,
-                apoc.coll.toSet([(concept_value)-[:HAS_GROUPING]->(:ActivityGrouping)<-[:HAS_ACTIVITY]-(activity_instance_value:ActivityInstanceValue)
+                coll.distinct([(concept_value)-[:HAS_GROUPING]->(:ActivityGrouping)<-[:HAS_ACTIVITY]-(activity_instance_value:ActivityInstanceValue)
                 <-[has_version:HAS_VERSION]-(activity_instance_root:ActivityInstanceRoot) | {uid: activity_instance_root.uid, name: activity_instance_value.name}]) AS activity_instances,
                 head([(concept_value)-[:REPLACED_BY_ACTIVITY]->(replacing_activity_root:ActivityRoot) | replacing_activity_root.uid]) AS replaced_by_activity,
                 apoc.coll.sortMulti([(concept_value)-[:HAS_GROUPING]->(:ActivityGrouping)<-[:HAS_ACTIVITY]-(activity_instance_value:ActivityInstanceValue)
@@ -1777,9 +1788,16 @@ RETURN
         elif field_name == "used_by_studies":
             header_query = """WITH CASE
                 WHEN exists((concept_root)<-[:CONTAINS_CONCEPT]-(:Library {name:'Requested'}))
-                THEN apoc.coll.toSet(apoc.coll.sort([(concept_root)-[:HAS_VERSION]->(:ActivityValue)<-[:HAS_SELECTED_ACTIVITY]->(sa:StudyActivity)<-[:HAS_STUDY_ACTIVITY]-(study_value:StudyValue)
-                WHERE NOT (sa)-[:BEFORE]-() AND NOT (sa)--(:Delete) | COALESCE(study_value.study_id_prefix, '') + "-" + COALESCE(study_value.study_number, '') +
-                        CASE WHEN study_value.study_subpart_acronym IS NOT NULL AND study_value.study_subpart_acronym <> '' THEN "-" + study_value.study_subpart_acronym ELSE "" END]))
+                THEN coll.distinct(coll.sort([(concept_root)-[:HAS_VERSION]->(:ActivityValue)<-[:HAS_SELECTED_ACTIVITY]->(sa:StudyActivity)<-[:HAS_STUDY_ACTIVITY]-(study_value:StudyValue)
+                WHERE NOT (sa)-[:BEFORE]-() AND NOT (sa)--(:Delete)
+                    | s"{COALESCE(study_value.study_id_prefix, '')}-{COALESCE(study_value.study_number, '')}{
+                        CASE
+                            WHEN study_value.study_subpart_acronym IS NOT NULL
+                                AND study_value.study_subpart_acronym <> ''
+                            THEN '-' + study_value.study_subpart_acronym
+                            ELSE ''
+                        END
+                    }"]))
                 ELSE []
             END AS used_by_studies"""
         return header_query

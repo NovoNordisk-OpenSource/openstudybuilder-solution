@@ -103,7 +103,7 @@ class ObjectivePreInstanceRepository(
             selected_term_node = CTCodelistAttributesRepository().get_or_create_selected_term(
                 self._get_category(category.term_uid),
                 codelist_submission_value=settings.syntax_objective_category_cl_submval,
-                catalogue_name=settings.sdtm_ct_catalogue_name,
+                catalogue_name=settings.osb_ct_catalogue_name,
             )
             root.has_category.connect(selected_term_node)
 

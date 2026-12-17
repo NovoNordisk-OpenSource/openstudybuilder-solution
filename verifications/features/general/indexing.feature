@@ -1,4 +1,4 @@
-@REQ_ID:1370753
+@REQ_ID:novo-osb-urs-preservation-traceability-gxp-process
 Feature: Database indexing
     @impact:performance
     Scenario: All nodes must be included in at least one index

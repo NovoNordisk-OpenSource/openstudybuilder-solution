@@ -2293,6 +2293,23 @@ def test_cannot_release_study_subpart(api_client):
     )
 
 
+@pytest.mark.parametrize("action", ["locks", "unlocks", "release"])
+def test_unknown_reason_for_change_is_not_found(api_client, action):
+    # Used to surface as a 400 ValueError, after the SoA snapshots were built.
+    study = TestUtils.create_study()
+    TestUtils.set_study_standard_version(study_uid=study.uid)
+
+    response = api_client.post(
+        f"/studies/{study.uid}/{action}",
+        json={"change_description": action, "reason_for_change_uid": "0"},
+    )
+
+    assert_response_status_code(response, 404)
+    res = response.json()
+    assert res["type"] == "NotFoundException"
+    assert "'0'" in res["message"]
+
+
 def test_cannot_add_study_subpart_to_a_locked_study_parent_part(api_client):
     _study = TestUtils.create_study()
     study_subpart = TestUtils.create_study()

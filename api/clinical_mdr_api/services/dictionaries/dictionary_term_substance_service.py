@@ -15,6 +15,12 @@ from clinical_mdr_api.models.dictionaries.dictionary_term import (
     DictionaryTermSubstanceEditInput,
     DictionaryTermVersion,
 )
+from clinical_mdr_api.models.table_schema import (
+    SearchMode,
+    TableSchema,
+    build_table_schema,
+    resolve_search_fields,
+)
 from clinical_mdr_api.models.utils import GenericFilteringReturn
 from clinical_mdr_api.repositories._utils import FilterOperator
 from clinical_mdr_api.services._meta_repository import MetaRepository
@@ -93,6 +99,13 @@ class DictionaryTermSubstanceService(DictionaryTermGenericService):
         )
         return item
 
+    @staticmethod
+    def get_table_schema() -> TableSchema:
+        return build_table_schema(
+            DictionaryTermSubstance,
+            search_modes=(SearchMode.CONTAINS, SearchMode.WORD),
+        )
+
     @db.transaction
     def get_all_dictionary_terms(
         self,
@@ -104,7 +117,24 @@ class DictionaryTermSubstanceService(DictionaryTermGenericService):
         filter_operator: FilterOperator = FilterOperator.AND,
         total_count: bool = False,
         codelist_name: str = "",
+        search: str | None = None,
+        search_fields: str | None = None,
+        search_mode: SearchMode = SearchMode.CONTAINS,
     ) -> GenericFilteringReturn[DictionaryTermSubstance]:
+        """
+        Returns the substances matching the filters and the search.
+
+        :param search: If provided, only the substances found by the search are returned.
+        :param search_fields: Comma-separated keys of the fields to search, among those the schema
+            of the listing allows for the search mode. By default the fields searched by default.
+        :param search_mode: How to search: `contains` (case-insensitive substring) or `word` (whole words only).
+        """
+        fields: list[str] = []
+        if search:
+            fields = resolve_search_fields(
+                self.get_table_schema(), search_mode, search_fields
+            )
+
         item_ars, total = self.repository.find_all(
             codelist_name=codelist_name,
             sort_by=sort_by,
@@ -113,6 +143,9 @@ class DictionaryTermSubstanceService(DictionaryTermGenericService):
             page_number=page_number,
             page_size=page_size,
             total_count=total_count,
+            search_term=search,
+            search_fields=fields,
+            search_whole_words=search_mode == SearchMode.WORD,
         )
 
         items = [

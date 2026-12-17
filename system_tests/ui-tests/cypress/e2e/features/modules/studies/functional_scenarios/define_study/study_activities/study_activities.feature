@@ -1,4 +1,4 @@
-@REQ_ID:1074260
+@REQ_ID:novo-osb-urs-study-activity-soa
 Feature: Studies - Define Study - Study Activities - Study Activities - Basic Scope
 
     As a system user,
@@ -26,7 +26,7 @@ Feature: Studies - Define Study - Study Activities - Study Activities - Basic Sc
         Given The page 'activities/list' is opened for current study
         And User intercepts available studies request
         When Study activity add button is clicked
-        And Activity from studies is selected
+        And User checks option to select from studies
         And User waits for available studies request
         And User selects study 'Empty study'
         And Form continue button is clicked
@@ -82,7 +82,7 @@ Feature: Studies - Define Study - Study Activities - Study Activities - Basic Sc
     Scenario: [Fields Validation][From Study] User must not be able to create Study Activity from studies without study selected
         Given The page 'activities/list' is opened for current study
         When Study activity add button is clicked
-        When Activity from studies is selected
+        When User checks option to select from studies
         And Form continue button is clicked
         Then The validation appears and Create Activity form stays on Study Selection
 
@@ -90,7 +90,7 @@ Feature: Studies - Define Study - Study Activities - Study Activities - Basic Sc
         Given The page 'activities/list' is opened for current study
         And User intercepts available studies request
         When Study activity add button is clicked
-        And Activity from studies is selected
+        And User checks option to select from studies
         And User waits for available studies request
         And User selects study 'CDISC DEV-9881'
         And Form continue button is clicked
@@ -100,7 +100,7 @@ Feature: Studies - Define Study - Study Activities - Study Activities - Basic Sc
         Given The page 'activities/list' is opened for current study
         And User intercepts available studies request
         When Study activity add button is clicked
-        And Activity from studies is selected
+        And User checks option to select from studies
         And User waits for available studies request
         And User selects study 'Empty study'
         And Form continue button is clicked

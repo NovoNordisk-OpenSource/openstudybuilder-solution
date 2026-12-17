@@ -1,0 +1,17 @@
+{
+  "GHSA-fc5q-39xc-vjpf": {
+    "active": true,
+    "expiry": "2027-02-18",
+    "notes": "Disputed picomatch ReDoS (CVE-2026-112366), no fix released. Build tooling only (vitepress -> vite), globs from repo config. Dependabot alert #479. Remove when advisory-database#11395 or #11397 is merged.",
+    "evidence": [
+      "https://security.snyk.io/vuln/SNYK-JS-PICOMATCH-21248802",
+      "https://github.com/micromatch/picomatch/pull/235#issuecomment-6315749381",
+      "https://github.com/micromatch/picomatch/issues/234",
+      "https://github.com/micromatch/picomatch/issues/247",
+      "https://github.com/vitejs/vite/issues/24131",
+      "https://github.com/github/advisory-database/pull/10475",
+      "https://github.com/github/advisory-database/pull/11395",
+      "https://github.com/github/advisory-database/pull/11397"
+    ]
+  }
+}

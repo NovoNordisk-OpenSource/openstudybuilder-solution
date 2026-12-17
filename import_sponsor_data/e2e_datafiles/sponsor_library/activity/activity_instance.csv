@@ -1,5 +1,5 @@
 TOPIC_CD,adam_param_code,activity,activity_instance,legacy_description,sub_domain_class,molecular_weight,Assm. group,Assm. subgroup
-ACUTE KIDNEY INJURY,AKI,Acute Kidney Injury,Acute Kidney Injury,Acute Kidney Injury,PERIODIC,,AE Requiring Additional Data,Acute Kidney Injury
+ACUTE KIDNEY INJURY,AKI,Acute Kidney Injury,Acute Kidney Injury,Acute Kidney Injury,EVENTS,,AE Requiring Additional Data,Acute Kidney Injury
 ACUTE_KIDNEY_INJURY_ACUTE_URINARY_TRACT_INFECTION,AKIAURIN,Acute Kidney Injury Conditions,Acute Kidney Injury - Acute Urinary Tract Infection,"Acute Kidney Injury: Was there evidence or suspicion of conditions which could explain or have contributed to the event: 
 Acute urinary tract infection",CATEGORIC FINDINGS,,AE Requiring Additional Data,Acute Kidney Injury
 ACUTE_KIDNEY_INJURY_AMINOGLYCOSIDE,AKIAMINO,Acute Kidney Injury Nephrotoxic Treatments,Acute Kidney Injury -  Aminoglycoside(s),"Acute Kidney Injury: Has the subject received any nephrotoxic drug(s)/agent(s) within the last 3 months.
@@ -59,7 +59,7 @@ ADJUDICATION OUTCOME,ADJOUT,Adjudication Outcome,Adjudication Outcome,Sponsor de
 ADVERSE EVENT,AE,Adverse Event,Adverse Event,"Any untoward medical occurrence in a patient or clinical investigation subject administered a pharmaceutical product and which does not necessarily have to have a causal relationship with this treatment.
 An AE can therefore be any unfavourable and unintended sign (including an abnormal laboratory finding, for example), symptom, or disease temporally associated with the use of a medicinal product, whether or not considered related to the medicinal product.
 Note: This includes events from the first trial related activity after the subject has signed the informed consent and
-until post treatment follow-up period as defined in the protocol. (SOP 110072 List of Roles/Groups and Definitions within Clinical Research and Observational Studies)",ADVERSE EVENT,,Adverse Event,Adverse Event
+until post treatment follow-up period as defined in the protocol. (SOP 110072 List of Roles/Groups and Definitions within Clinical Research and Observational Studies)",ADVERSE EVENT,,Events,Adverse Event
 ALBUMIN,ALB,Albumin,"Albumin, AE Requiring Additional Data","Albumin
 
 For Lab codes in AE Requiring Additional Data, there should be no SCATs",NUMERIC FINDINGS,67000.0,AE Requiring Additional Data,Laboratory Assessment
@@ -219,9 +219,9 @@ CDISC submission value: CRP
 CDISC: preferred term: CRP 
 Code: C64548",NUMERIC FINDINGS,,Laboratory Assessments,Biochemistry
 DATE_OF_BIRTH,BRTHDTC,Date of Birth,Date of Birth,"Date of birth of the subject.
-variable name: BRTHDTC in subj. demographics domain",DISPOSITION,,Informed Consent and Demography,Informed Consent and Demography
+variable name: BRTHDTC in subj. demographics domain",EVENTS,,Informed Consent and Demography,Informed Consent and Demography
 DATE_OF_BIRTH,BRTHDTC,Date of Birth,Date of Birth,"Date of birth of the subject.
-variable name: BRTHDTC in subj. demographics domain",DISPOSITION,,Demography,Demography
+variable name: BRTHDTC in subj. demographics domain",EVENTS,,Demography,Demography
 DEATH_LOCATION,DEATHLOC,Location of Death Occurrence,Location of Death Occurrence,"Location of death occurrence:
 Home
 Hospital
@@ -238,8 +238,8 @@ CDISC synonym(s): Glomerular Filtration Rate, Estimated
 CDISC definition:  A kidney function test that estimates the fluid volume that is filtered from the kidney glomeruli to the Bowman's capsule per unit of time.
 NCI preferred term: Estimated Glomerular Filtration Rate",NUMERIC FINDINGS,,Laboratory Assessments,Biochemistry
 ELEVATED_BLOOD_LEVELS_OF_PANCREATIC_ENZYMES,LEVELENZ,"Elevated Blood Levels of Pancreatic Enzymes (Lipase, Amylase) >=3xUNL","Elevated Blood Levels of Pancreatic Enzymes (Lipase, Amylase) >=3xUNL","Elevated blood levels of pancreatic enzymes (lipase, amylase) >/= 3xUNL",CATEGORIC FINDINGS,,Event Adjudication,Acute Pancreatitis
-ELIGIBILITY CRITERIA MET,ELICRIMT,Eligibility Criteria Met,Subject Eligible to Continue the Trial,"Having evaluated all the criteria, the subject is eligible to continue the trial",DISPOSITION,,Eligibility Criteria,Eligibility Criteria
-END_OF_TRIAL,EOT,End of Study,End of Study,End of Study,DISPOSITION,,End of Study,End of Study
+ELIGIBILITY CRITERIA MET,ELICRIMT,Eligibility Criteria Met,Subject Eligible to Continue the Trial,"Having evaluated all the criteria, the subject is eligible to continue the trial",EVENTS,,Eligibility Criteria,Eligibility Criteria
+END_OF_TRIAL,EOT,End of Study,End of Study,End of Study,EVENTS,,End of Study,End of Study
 EOSINOPHIL_ABS_BLOOD,EOSB,Eosinophils,Eosinophils Blood,"Eosinophils count in blood
 CDISC code: C64550
 CDISC submission value: EOS
@@ -266,7 +266,7 @@ EVENT_CONFIRMATION,EVENCONF,Event Confirmation,Event Confirmation,"Confirmation 
 Full documentation for meeting criteria available in source documents
 or
 Full documentation for meeting criteria NOT available in source documents, medical judgment applied",CATEGORIC FINDINGS,,Event Adjudication,General
-FIRST_TRIAL_PROD_DATE,FSTTRPDT,First Date on Trial Product,First Date on Trial Product,First date on trial product,DISPOSITION,,End of Study,End of Study
+FIRST_TRIAL_PROD_DATE,FSTTRPDT,First Date on Trial Product,First Date on Trial Product,First date on trial product,EVENTS,,End of Study,End of Study
 FPG_PLASMA,FPG,Glucose,Fasting Plasma Glucose,"CDISC code: C105585
 CDISC submission value: GLUC
 CDISC synonym(s): Glucose
@@ -337,10 +337,10 @@ CDISC submission value: HIPCIR
 CDISC synonym(s): Hip Circumference
 CDISC definition:The distance around an individual's pelvic area or hips.
 NCI preferred term: Hip Circumference",NUMERIC FINDINGS,,Body Measurements,Body Measurements
-HOSPITALIZATION DATE,HOSPDT,Hospitalisation,Hospitalisation,Date of admission to hospital.,PERIODIC,,Adverse Event,Adverse Event
+HOSPITALIZATION DATE,HOSPDT,Hospitalisation,Hospitalisation,Date of admission to hospital.,EVENTS,,Adverse Event,Adverse Event
 HYPO_FEEL_BETTER,FEELBETT,Did the Subject Feel Better After the Treatment,Did the Subject Feel Better After the Treatment,Event adjudication: Subject feel better after treatment,CATEGORIC FINDINGS,,Event Adjudication,Hypoglycaemic Episode
-INFORMED_CONSENT_DATE,INFCONDT,Informed Consent Obtained,Informed Consent Obtained Date,Date of informed consent obtained,DISPOSITION,,Informed Consent and Demography,Informed Consent and Demography
-INFORMED_CONSENT_DATE,INFCONDT,Informed Consent Obtained,Informed Consent Obtained Date,Date of informed consent obtained,DISPOSITION,,Informed Consent,Informed Consent
+INFORMED_CONSENT_DATE,INFCONDT,Informed Consent Obtained,Informed Consent Obtained Date,Date of informed consent obtained,EVENTS,,Informed Consent and Demography,Informed Consent and Demography
+INFORMED_CONSENT_DATE,INFCONDT,Informed Consent Obtained,Informed Consent Obtained Date,Date of informed consent obtained,EVENTS,,Informed Consent,Informed Consent
 INR,INR,Prothrombin Intl. Normalized Ratio,International Normalized Ratio,"Sponsor defined:
 International Normalized Ratio",NUMERIC FINDINGS,,AE Requiring Additional Data,Laboratory Assessment
 INR_PLASMA,INRP,Prothrombin Intl. Normalized Ratio,INR,"CDISC code:C64805
@@ -360,11 +360,11 @@ CDISC submission value: INSULIN
 CDISC synonym(s): Insulin
 CDISC Description: A measurement of the insulin in a biological specimen.
 NCI preferred term: Insulin Measurement",NUMERIC FINDINGS,5808.0,Laboratory Assessments,Glucose Metabolism
-LAST_TRIAL_PROD_DATE,LDRGDT,Last Date on Trial Product,Last Date on Trial Product,Last date on trial product,DISPOSITION,,End of Study,End of Study
-LAST_TRIAL_PROD_DATE,LDRGDT,Last Date on Trial Product,Last Date on Trial Product,Last date on trial product,DISPOSITION,,End of IMP Treatment,End of IMP Treatment
-LEGAL OR AUTHORISED REPRESENTATIVE,LEGALCON,Informed Consent Obtained,Legal or Authorised Representative,Informed Consent obtained by legal or authorised representative,DISPOSITION,,Informed Consent and Demography,Informed Consent and Demography
-LEGAL OR AUTHORISED REPRESENTATIVE,LEGALCON,Informed Consent Obtained,Legal or Authorised Representative,Informed Consent obtained by legal or authorised representative,DISPOSITION,,Informed Consent,Informed Consent
-LEGAL OR AUTHORISED REPRESENTATIVE,LEGALCON,Informed Consent Obtained,Legal or Authorised Representative,Informed Consent obtained by legal or authorised representative,DISPOSITION,,Future Research Biosample Consent,Future Research Biosample Consent
+LAST_TRIAL_PROD_DATE,LDRGDT,Last Date on Trial Product,Last Date on Trial Product,Last date on trial product,EVENTS,,End of Study,End of Study
+LAST_TRIAL_PROD_DATE,LDRGDT,Last Date on Trial Product,Last Date on Trial Product,Last date on trial product,EVENTS,,End of IMP Treatment,End of IMP Treatment
+LEGAL OR AUTHORISED REPRESENTATIVE,LEGALCON,Informed Consent Obtained,Legal or Authorised Representative,Informed Consent obtained by legal or authorised representative,EVENTS,,Informed Consent and Demography,Informed Consent and Demography
+LEGAL OR AUTHORISED REPRESENTATIVE,LEGALCON,Informed Consent Obtained,Legal or Authorised Representative,Informed Consent obtained by legal or authorised representative,EVENTS,,Informed Consent,Informed Consent
+LEGAL OR AUTHORISED REPRESENTATIVE,LEGALCON,Informed Consent Obtained,Legal or Authorised Representative,Informed Consent obtained by legal or authorised representative,EVENTS,,Future Research Biosample Consent,Future Research Biosample Consent
 LIPASET,LIPASET,Lipase,"Lipase, AE Requiring Additional Data",A measurement of the total lipase in a biological specimen.,NUMERIC FINDINGS,,AE Requiring Additional Data,Laboratory Assessment
 LIPASE_SERUM,LIPASETS,Lipase,"Lipase, Biochemistry","New version:C117748
 OLD version
@@ -377,7 +377,7 @@ MEASURED_GFR_MGFR,GFR,Glomerular Filtration Rate,Glomerular Filtration Rate,"CDI
 A kidney function test that measures the fluid volume that is filtered from the kidney glomeruli to the Bowman's capsule per unit of time.
 
 For Lab codes in AE Requiring Additional Data, there should be no SCATS",NUMERIC FINDINGS,,AE Requiring Additional Data,Laboratory Assessment
-MEDICAL_HISTORY,MEDHIST,Medical History/Concomitant Illness,Medical History/Concomitant Illness,Medical history/Concomitant illness,MEDICAL HISTORY,,Medical History/Concomitant Illness,Medical History/Concomitant Illness
+MEDICAL_HISTORY,MEDHIST,Medical History/Concomitant Illness,Medical History/Concomitant Illness,Medical history/Concomitant illness,EVENTS,,Medical History/Concomitant Illness,Medical History/Concomitant Illness
 METHOD OF CORONARY REVASCULARISATION,METHOCRV,Method of Coronary Revascularisation,Method of Coronary Revascularisation,Sponsor defined: Used for Event Adjudication,CATEGORIC FINDINGS,,Event Adjudication,Coronary Revascularisation
 NITRITE,NITRITE,Nitrite,"Nitrite, AE Requiring Additional Data","CDISC: C64810
 A measurement of the nitrite in a urine specimen.
@@ -415,7 +415,7 @@ OXYGEN_SATURATION,OXYSAT,Oxygen Saturation,Oxygen Saturation,"Oxygen saturation
 
 To be used for assessments by pulse oximetry (small clip on e.g. finger), not assessment based on blood sample.",NUMERIC FINDINGS,,Vital Signs,Vital Signs
 PAIN01_02_HOW_WOULD_YOU_RATE_THE_PAIN_AT_ITS_WORST_IN_YOUR_TARGET_KNEE,PAIN0102,Pain Rating,Pain Rating - How Would You Rate the Pain at Its Worst in Your Target Knee,Pain Rating - How would you rate the pain at its worst in your target knee in the past 24 hours,CATEGORIC FINDINGS,,Clinical Outcome Assessments,Pain Rating
-PANCREATITIS,PAN,Pancreatitis,Pancreatitis,AE Requiring Additional Data for Pancreatitis,PERIODIC,,AE Requiring Additional Data,Pancreatitis
+PANCREATITIS,PAN,Pancreatitis,Pancreatitis,AE Requiring Additional Data for Pancreatitis,EVENTS,,AE Requiring Additional Data,Pancreatitis
 PANCREATITIS ABDOMINAL PAIN,PANABPN,Significant Upper Abdominal Pain,Significant Upper Abdominal Pain,Did the subject have significant upper abdominal pain ?,CATEGORIC FINDINGS,,AE Requiring Additional Data,Pancreatitis
 PANCREATITIS ACUTE COMPLICATION,PANACOMP,Pancreatitis Complications,Any Acute Complications,Were any acute complications present during the course of the event?,CATEGORIC FINDINGS,,AE Requiring Additional Data,Pancreatitis
 PANCREATITIS ACUTE OTHER IMAGING FINDING,PANCONOT,Pancreatitis Imaging Acute,Other Acute Pancreatitis Symptom,Other acute pancreatitis symptom,CATEGORIC FINDINGS,,AE Requiring Additional Data,Pancreatitis
@@ -510,8 +510,8 @@ CDISC Description: The rate of the pulse as observed in an artery, expressed as 
 NCI preferred term: Pulse Rate",NUMERIC FINDINGS,,Vital Signs,Vital Signs
 RACE,RACE,Race,Race,"CDISC: Race of the subject. In cases of mixed race, primary race should be listed. If additional race values are collected, they should be represented as separate records in the Subject Characteristics domain with TESTCD of ""RACEOTH"". The variable itself is required by FDA, but with ongoing discussions in Europe about the permissibility of collecting this data, the variable may be optional in future.",CATEGORIC FINDINGS,,Informed Consent and Demography,Informed Consent and Demography
 RACE,RACE,Race,Race,"CDISC: Race of the subject. In cases of mixed race, primary race should be listed. If additional race values are collected, they should be represented as separate records in the Subject Characteristics domain with TESTCD of ""RACEOTH"". The variable itself is required by FDA, but with ongoing discussions in Europe about the permissibility of collecting this data, the variable may be optional in future.",CATEGORIC FINDINGS,,Demography,Demography
-RANDOMISATION_DATE,RANDDT,Randomized,Randomisation Date,Date of randomisation,DISPOSITION,,Randomisation,Randomisation
-RANDOMISATION_DATE,RANDDT,Randomized,Randomisation Date,Date of randomisation,DISPOSITION,,Randomisation Criteria and Randomisation,Randomisation Criteria and Randomisation
+RANDOMISATION_DATE,RANDDT,Randomized,Randomisation Date,Date of randomisation,EVENTS,,Randomisation,Randomisation
+RANDOMISATION_DATE,RANDDT,Randomized,Randomisation Date,Date of randomisation,EVENTS,,Randomisation Criteria and Randomisation,Randomisation Criteria and Randomisation
 RBC,RBCU5,Erythrocytes,"Erythrocytes in Urine, AE Requiring Additional Data","CDISC Code: C51946
 
 A measurement of the total erythrocytes in a biological specimen.

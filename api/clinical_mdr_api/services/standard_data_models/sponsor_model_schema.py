@@ -36,6 +36,11 @@ class SponsorModelSchemaService:
             repository.close()
 
     @staticmethod
+    def evict_cached(library_name: str, schema_version: int) -> None:
+        """Forget a cached schema version, e.g. after its publishing was rolled back."""
+        _SCHEMA_CACHE.pop((library_name, schema_version), None)
+
+    @staticmethod
     def _validate_schema_is_parseable(schema: str) -> None:
         try:
             yaml.safe_load(schema)
@@ -103,6 +108,21 @@ class SponsorModelSchemaService:
         model = SponsorModelSchema.from_sponsor_model_schema_ar(item)
         _SCHEMA_CACHE[cache_key] = model
         return model
+
+    def get_yaml(
+        self, schema_version: int, library_name: str = settings.sponsor_library_name
+    ) -> str:
+        """The schema text exactly as published (comments included)."""
+        item = self.repository.get_by_version(library_name, schema_version)
+        NotFoundException.raise_if(
+            item is None,
+            msg=(
+                f"Sponsor Model Schema version '{schema_version}' doesn't exist "
+                f"for library '{library_name}'."
+            ),
+        )
+        assert item is not None
+        return item.schema_vo.schema
 
     def get_all(
         self, library_name: str = settings.sponsor_library_name

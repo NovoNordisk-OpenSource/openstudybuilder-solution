@@ -5,7 +5,7 @@ from enum import Enum
 
 from clinical_mdr_api.domains.enums import LibraryItemStatus
 from clinical_mdr_api.domains.study_selections import study_selection_base
-from clinical_mdr_api.services.user_info import UserInfoService
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.utils import normalize_string
 from common.exceptions import AlreadyExistsException, ValidationException
 

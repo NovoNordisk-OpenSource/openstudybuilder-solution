@@ -85,13 +85,13 @@ class StandardsImportSettings(BaseSettings):
     )
 
     cdisc_api_base_url: str = Field(
-        default="",
+        default="https://library.cdisc.org/api",
         alias="STANDARDS_IMPORT_CDISC_API_BASE_URL",
         description="Base URL of the CDISC Library API, used to discover which controlled "
-        "terminology releases CDISC has published, for example "
-        "`https://api.library.cdisc.org/api`. Empty — the default — turns discovery off, "
-        "and the endpoint says so rather than guessing; uploading package files by hand "
-        "works exactly as before either way.",
+        "terminology releases CDISC has published. Override it to reach the library "
+        "through a gateway of your own. Set it to empty to turn discovery off, and the "
+        "endpoint says so rather than guessing; uploading package files by hand works "
+        "exactly as before either way.",
     )
     cdisc_api_timeout_seconds: float = Field(
         default=30,

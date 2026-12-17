@@ -15,9 +15,10 @@ from clinical_mdr_api.models.dictionaries.dictionary_term import (
     DictionaryTermSubstanceEditInput,
     DictionaryTermVersion,
 )
+from clinical_mdr_api.models.table_schema import SearchMode, TableSchema
 from clinical_mdr_api.models.utils import CustomPage
 from clinical_mdr_api.repositories._utils import FilterOperator
-from clinical_mdr_api.routers import _generic_descriptions, decorators
+from clinical_mdr_api.routers import _generic_descriptions, _search_params, decorators
 from clinical_mdr_api.services.dictionaries.dictionary_term_generic_service import (
     DictionaryTermGenericService,
 )
@@ -93,6 +94,9 @@ def get_terms(
     filters: _generic_descriptions.FILTERS_QUERY = None,
     operator: _generic_descriptions.FILTER_OPERATOR_QUERY = settings.default_filter_operator,
     total_count: _generic_descriptions.TOTAL_COUNT_QUERY = False,
+    search: _search_params.SEARCH_QUERY = None,
+    search_fields: _search_params.SEARCH_FIELDS_QUERY = None,
+    search_mode: _search_params.SEARCH_MODE_QUERY = SearchMode.CONTAINS,
 ) -> CustomPage[DictionaryTerm]:
     dictionary_term_service: DictionaryTermGenericService = (
         DictionaryTermGenericService()
@@ -105,10 +109,30 @@ def get_terms(
         total_count=total_count,
         filter_by=filters,
         filter_operator=FilterOperator.from_str(operator),
+        search=search,
+        search_fields=search_fields,
+        search_mode=search_mode,
     )
     return CustomPage(
         items=results.items, total=results.total, page=page_number, size=page_size
     )
+
+
+@router.get(
+    "/terms/table-schema",
+    dependencies=[security, rbac.LIBRARY_READ],
+    summary="Returns how the dictionary terms listing can be searched and filtered.",
+    description="Lists every field of the terms returned by `GET /dictionaries/terms`, "
+    "with the way it can be searched (by default, only when selected, or not) and filtered "
+    "(pick among few values, range, or not). There is no full-text or semantic search on this listing. "
+    "Clients use it to build their search and filter controls instead of hardcoding the fields.",
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+    },
+)
+def get_terms_table_schema() -> TableSchema:
+    return DictionaryTermGenericService.get_table_schema()
 
 
 @router.get(
@@ -608,6 +632,23 @@ def get_distinct_values_for_substances_header(
 
 
 @router.get(
+    "/substances/table-schema",
+    dependencies=[security, rbac.LIBRARY_READ],
+    summary="Returns how the substances listing can be searched and filtered.",
+    description="Lists every field of the substances returned by `GET /dictionaries/substances`, "
+    "with the way it can be searched (by default, only when selected, or not) and filtered "
+    "(pick among few values, range, or not). There is no full-text or semantic search on this listing. "
+    "Clients use it to build their search and filter controls instead of hardcoding the fields.",
+    status_code=200,
+    responses={
+        403: _generic_descriptions.ERROR_403,
+    },
+)
+def get_substances_table_schema() -> TableSchema:
+    return DictionaryTermSubstanceService.get_table_schema()
+
+
+@router.get(
     "/substances/{dictionary_term_uid}",
     dependencies=[security, rbac.LIBRARY_READ],
     summary="Details of the specific substance dictionary term",
@@ -688,6 +729,9 @@ def get_substances(
     filters: _generic_descriptions.FILTERS_QUERY = None,
     operator: _generic_descriptions.FILTER_OPERATOR_QUERY = settings.default_filter_operator,
     total_count: _generic_descriptions.TOTAL_COUNT_QUERY = False,
+    search: _search_params.SEARCH_QUERY = None,
+    search_fields: _search_params.SEARCH_FIELDS_QUERY = None,
+    search_mode: _search_params.SEARCH_MODE_QUERY = SearchMode.CONTAINS,
 ) -> CustomPage[DictionaryTermSubstance]:
     dictionary_term_service = DictionaryTermSubstanceService()
     results = dictionary_term_service.get_all_dictionary_terms(
@@ -698,6 +742,9 @@ def get_substances(
         total_count=total_count,
         filter_by=filters,
         filter_operator=FilterOperator.from_str(operator),
+        search=search,
+        search_fields=search_fields,
+        search_mode=search_mode,
     )
     return CustomPage(
         items=results.items, total=results.total, page=page_number, size=page_size

@@ -10,6 +10,7 @@ from clinical_mdr_api.domains.study_definition_aggregates.study_metadata import 
 from clinical_mdr_api.domains.study_selections.study_selection_standard_version import (
     StudyStandardVersionVO,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.models.controlled_terminologies.ct_package import CTPackage
 from clinical_mdr_api.models.utils import (
     BaseModel,
@@ -17,7 +18,6 @@ from clinical_mdr_api.models.utils import (
     PostInputModel,
     get_latest_on_datetime_str,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
 
 
 class StudyStandardVersionInput(PostInputModel):

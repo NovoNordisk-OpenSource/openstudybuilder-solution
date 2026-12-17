@@ -5,6 +5,7 @@ from typing import Any
 
 from neomodel import db
 
+from clinical_mdr_api.domain_repositories._utils.transactions import ensure_transaction
 from clinical_mdr_api.domain_repositories.models.generic import (
     Library,
     VersionRelationship,
@@ -33,7 +34,6 @@ from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryVO,
 )
 from clinical_mdr_api.models.odms.vendor_attribute import OdmVendorAttribute
-from clinical_mdr_api.services._utils import ensure_transaction
 from common.exceptions import BusinessLogicException
 from common.utils import convert_to_datetime
 

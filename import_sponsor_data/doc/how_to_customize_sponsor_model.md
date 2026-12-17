@@ -51,7 +51,8 @@ entities:
     extensible: [...]
 ```
 
-Each entity has two groups:
+Each entity has two groups (and, for `dataset` and `dataset_variable`, an optional
+`ignored` list, see [Ignore a column](#ignore-a-column)):
 
 - **`structural`** — fields the API requires for routing/persistence. Users may
   **not** remove these. They are either read from a CSV column or *injected*
@@ -83,6 +84,7 @@ These match the `PropertyType` enum:
 | `boolean` | `Y`/`X`/`True`/`true`/`1`/`Yes` → `True`, anything else → `False`. |
 | `reverse_boolean` | Parse as boolean, then invert. |
 | `integer` | Convert to `int` (non-numeric → `None`). |
+| `date` | A calendar date as `YYYY-MM-DD` text; empty string → `None`. The script passes the text through unchanged; the UI import also rejects values that are not valid dates. |
 | `list_space_separated` | Split the string on spaces. |
 | `list_comma_separated` | Split on commas, stripping whitespace. |
 | `custom` | Use the named `transformer` from the registry. |
@@ -187,9 +189,35 @@ So adding `custom-sponsor-flag` to a CSV results in
 (as a `string`) is equivalent, but gives you control over the API field name and
 a place to attach `ui` metadata — prefer declaring it once the column is stable.
 
+To keep a column out of the import altogether, [ignore it](#ignore-a-column).
+
 > Make sure the API accepts the resulting body. OpenStudyBuilder's reference
 > implementation handles declared fields specifically and stores dynamic fields
 > "as-is" with no business rules applied.
+
+### Ignore a column
+
+A CSV column that must **not** be imported (a scratch column, a deprecated one) is
+listed in the entity's `ignored` list, by its exact header:
+
+```yaml
+entities:
+  dataset:
+    structural: [...]
+    extensible: [...]
+    ignored:
+      - Date
+```
+
+An ignored column is read from the file but never sent to the API, so it is not
+stored and it is not offered as an undeclared column by the UI import. Ignoring is
+the opposite of declaring: the loader rejects a column that is both mapped (has a
+`source_field`) and ignored, a list that is not a list of non-empty names, a name
+listed twice, and an `ignored` list on `sponsor_model` (it has no CSV file).
+
+Columns the importer reads outside the schema (`xmlcodelist`, `xmlcodelist_multi`,
+`xmlcodelistvalues` on variables) can be ignored too: they are still used to resolve
+the codelist and term references, they are just not stored as fields.
 
 ### Custom value transformations
 
@@ -233,6 +261,23 @@ a registered function, so a typo fails fast.
 To support a different library, add files under its own tag (e.g.
 `acme.v1.yaml` with `library_name: Acme`) and set `library_name` accordingly in
 the models' `model_info.json`.
+
+### Schema versions published from the UI
+
+A new Sponsor Model version can also be imported from the OpenStudyBuilder UI
+(Library → Sponsor Models → *Import new version*). When its CSV files have columns
+the latest schema does not declare, the user defines them and the import publishes
+the next schema version (`N+1`) to the API, built from the latest version's text with
+the new fields appended to the `extensible` list of their entity.
+
+That version exists **only in the API** until you add it to this folder. Download it
+from the UI after the import (or `GET /standards/sponsor-models/schema/<N>/yaml`) and
+commit it as `<library-tag>.v<N>.yaml`. Do this before creating a local file for the
+same version number: the API refuses a second, different schema for a version that is
+already published (409), while a byte-identical file is accepted as a no-op.
+
+The UI import covers the model, its datasets and its variables only; the activity
+class relationship files are still imported by this script.
 
 ### Point a model at a version
 

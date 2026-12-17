@@ -1,7 +1,7 @@
 import io
 import logging
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from copy import deepcopy
 from datetime import datetime
 from typing import Any
@@ -30,6 +30,11 @@ from clinical_mdr_api.models.study_selections.study import (
     StudySoaPreferencesInput,
 )
 from clinical_mdr_api.models.study_selections.study_epoch import StudyEpochTiny
+from clinical_mdr_api.models.study_selections.study_protocol_soa_layout import (
+    PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE,
+    StudyProtocolSoaCustomRow,
+    StudyProtocolSoaMergedSoaGroups,
+)
 from clinical_mdr_api.models.study_selections.study_selection import (
     CellCoordinates,
     ReferencedItem,
@@ -63,6 +68,10 @@ from clinical_mdr_api.services.studies.study_activity_selection import (
 from clinical_mdr_api.services.studies.study_activity_subgroup import (
     StudyActivitySubGroupService,
 )
+from clinical_mdr_api.services.studies.study_protocol_soa_layout import (
+    ProtocolSoaLayout,
+    StudyProtocolSoaLayoutService,
+)
 from clinical_mdr_api.services.studies.study_soa_footnote import StudySoAFootnoteService
 from clinical_mdr_api.services.studies.study_soa_group import StudySoAGroupService
 from clinical_mdr_api.services.studies.study_visit import StudyVisitService
@@ -91,6 +100,17 @@ from common.utils import VisitClass, insert_space_after_commas
 
 NUM_OPERATIONAL_CODE_COLS = 2
 SOA_CHECK_MARK = "X"
+# Cell style and TableRow.level of a custom row, by its level
+CUSTOM_ROW_STYLES = {
+    "soaGroup": "soaGroup",
+    "activityGroup": "group",
+    "activitySubgroup": "subGroup",
+}
+CUSTOM_ROW_LEVELS = {"soaGroup": 1, "activityGroup": 2, "activitySubgroup": 3}
+# Rank of a custom row not in the Protocol SoA row order yet, above the ranks of the rows in it
+NEW_CUSTOM_ROW_RANK = -1
+# TableRow.level of an activity row, below the heading rows of levels 1-3
+ACTIVITY_ROW_LEVEL = 4
 NUM_VISIT_HEADER_ROWS = 3
 LAB_TABLE_INCLUDE_ACTIVITY_GROUP = "Laboratory Assessments"
 
@@ -283,6 +303,52 @@ class StudyFlowchartService:
             minimal_response=True,
         ).items
 
+    @staticmethod
+    def _get_protocol_soa_layout(
+        study_uid: str, study_value_version: str | None = None
+    ) -> ProtocolSoaLayout:
+        return StudyProtocolSoaLayoutService.load_layout(study_uid, study_value_version)
+
+    @staticmethod
+    def _effective_merged_soa_groups(
+        stored: StudyProtocolSoaMergedSoaGroups | None,
+        selection_activities: Iterable[
+            StudySelectionActivity | StudySelectionActivityInstance
+        ],
+    ) -> tuple[set[str], list[str]]:
+        """
+        The StudySoAGroup uids merged on top of the Protocol SoA, and those taken out of them,
+        in the order taken out. Each stays where it was among the merged rows, see
+        _sort_study_activities, so one taken out at the place of others comes after them,
+        right before the merged rows it left.
+
+        Until stored, the hidden SoA groups are merged, as they always were. A stored merged
+        SoA group that is shown counts as taken out last, as when shown by the Protocol SoA,
+        so it cannot be merged again.
+        """
+
+        hidden = StudyFlowchartService._hidden_soa_groups(selection_activities)
+        if stored is None:
+            return hidden, []
+        shown_merged = [uid for uid in stored.merged if uid not in hidden]
+        return {uid for uid in stored.merged if uid in hidden}, [
+            *stored.pulled,
+            *shown_merged,
+        ]
+
+    @staticmethod
+    def _hidden_soa_groups(
+        selection_activities: Iterable[
+            StudySelectionActivity | StudySelectionActivityInstance
+        ],
+    ) -> set[str]:
+        """The StudySoAGroup uids of the hidden SoA groups"""
+        return {
+            activity.study_soa_group.study_soa_group_uid
+            for activity in selection_activities
+            if not getattr(activity, "show_soa_group_in_protocol_flowchart", None)
+        }
+
     @trace_calls
     def _get_study_soa_groups(
         self, study_uid: str, study_value_version: str | None = None
@@ -350,34 +416,30 @@ class StudyFlowchartService:
         return [StudySelectionActivityInstance(**result[0]) for result in results]
 
     @staticmethod
-    @trace_calls(args=[1], kwargs=["hide_soa_groups"])
+    @trace_calls
     def _sort_study_activities(
         study_selection_activities: list[StudySelectionActivity],
-        hide_soa_groups: bool = False,
+        merged_soa_groups: Collection[str] = (),
+        pulled_soa_groups: Sequence[str] = (),
     ):
-        """Sort StudySelectionActivities in place, grouping by SoAGroup, ActivityGroup, ActivitySubgroup"""
+        """
+        Sort StudySelectionActivities in place, grouping by SoAGroup, ActivityGroup, ActivitySubgroup
+
+        The `merged_soa_groups`, StudySoAGroup uids, are merged on top: their activities are
+        grouped by ActivityGroup and ActivitySubgroup across them. Each of the
+        `pulled_soa_groups` taken out of them stays where it was among them: its activities,
+        with its own groups, come before the merged ActivityGroup of its first activity. Those
+        at the same place are in the order given.
+        """
 
         soa_groups: dict[Any, Any] = {}
         activity_groups: dict[Any, Any] = {}
         activity_subgroups: dict[Any, Any] = {}
-        order_keys: dict[Any, Any] = {}
+        pulled_positions = {uid: i for i, uid in enumerate(pulled_soa_groups)}
 
+        group_keys: dict[str | None, tuple[int, int]] = {}
         for activity in study_selection_activities:
-            key = []
-
-            if hide_soa_groups and not getattr(
-                activity, "show_soa_group_in_protocol_flowchart", None
-            ):
-                key.append(-1)
-
-            else:
-                key.append(
-                    soa_groups.setdefault(
-                        activity.study_soa_group.soa_group_term_uid, len(soa_groups)
-                    )
-                )
-
-            key.append(
+            group_keys[activity.study_activity_uid] = (
                 activity_groups.setdefault(
                     activity.study_activity_group.activity_group_uid,
                     (
@@ -385,16 +447,44 @@ class StudyFlowchartService:
                         if activity.study_activity_group.activity_group_uid
                         else -1
                     ),
-                )
-            )
-
-            key.append(
+                ),
                 activity_subgroups.setdefault(
                     activity.study_activity_subgroup.activity_subgroup_uid,
                     len(activity_subgroups),
-                )
+                ),
             )
-            order_keys[activity.study_activity_uid] = tuple(key)
+
+        # The ActivityGroup of the first activity of each SoA group taken out
+        pulled_places: dict[str, int] = {}
+        for activity in study_selection_activities:
+            uid = activity.study_soa_group.study_soa_group_uid
+            if uid in pulled_positions:
+                group_index = group_keys[activity.study_activity_uid][0]
+                pulled_places[uid] = min(
+                    pulled_places.get(uid, group_index), group_index
+                )
+
+        order_keys: dict[Any, Any] = {}
+        for activity in study_selection_activities:
+            study_soa_group_uid = activity.study_soa_group.study_soa_group_uid
+            group_key = group_keys[activity.study_activity_uid]
+            if study_soa_group_uid in merged_soa_groups:
+                key = (-1, group_key[0], 1, 0)
+            else:
+                soa_group_index = soa_groups.setdefault(
+                    activity.study_soa_group.soa_group_term_uid, len(soa_groups)
+                )
+                key = (
+                    (
+                        -1,
+                        pulled_places[study_soa_group_uid],
+                        0,
+                        pulled_positions[study_soa_group_uid],
+                    )
+                    if study_soa_group_uid in pulled_positions
+                    else (soa_group_index, 0, 0, 0)
+                )
+            order_keys[activity.study_activity_uid] = key + group_key
 
         list.sort(
             study_selection_activities,
@@ -508,7 +598,6 @@ class StudyFlowchartService:
         self,
         study_uid: str,
         study_value_version: str | None = None,
-        hide_soa_groups: bool = False,
     ) -> dict[str, CellCoordinates]:
         """
         Returns mapping of item uid to [row, column] coordinates of item's position in the detailed SoA.
@@ -541,10 +630,6 @@ class StudyFlowchartService:
                 study_uid, study_value_version=study_value_version
             )
         )
-        if hide_soa_groups:
-            self._sort_study_activities(
-                study_selection_activities, hide_soa_groups=hide_soa_groups
-            )
 
         visits: list[StudyVisitLite] = self._get_study_visits(
             study_uid, study_value_version=study_value_version
@@ -655,8 +740,14 @@ class StudyFlowchartService:
         layout: SoALayout,
         time_unit: str | None = None,
         force_build: bool = False,
+        include_hidden: bool = False,
     ) -> TableWithFootnotes:
-        """Returns internal TableWithFootnotes representation of SoA, either from snapshot or freshly built"""
+        """Returns internal TableWithFootnotes representation of SoA, either from snapshot or freshly built
+
+        `include_hidden` keeps the rows hidden by the show_*_in_protocol_flowchart flags of a freshly
+        built Protocol SoA in place, flagged with `hide`, so they can be shown and un-hidden. Their
+        crosses still roll up onto the rows above. A snapshot has no hidden rows to keep.
+        """
 
         if layout == SoALayout.PROTOCOL_LAB_TABLE:
             return self.get_flowchart_table_lab_table(
@@ -685,15 +776,13 @@ class StudyFlowchartService:
             time_unit=time_unit,
         )
 
-        if layout == SoALayout.PROTOCOL:
-            # propagate checkmarks from hidden rows for protocol layout
-            self.propagate_hidden_rows(table.rows)
-
-            # remove all hidden rows (activity visibility flags apply only to PROTOCOL)
+        if layout == SoALayout.PROTOCOL and not include_hidden:
+            # remove all hidden rows (activity visibility flags apply only to PROTOCOL), their
+            # crosses rolled up when building the table
             self.remove_hidden_rows(table)
         else:
-            # for other layouts activity rows are always shown; only remove hidden
-            # header rows (e.g. epoch row when show_epochs=False)
+            # only remove hidden header rows (e.g. epoch row when show_epochs=False): the
+            # other layouts always show all rows
             self.remove_hidden_header_rows(table)
 
         return table
@@ -964,8 +1053,11 @@ class StudyFlowchartService:
             )
         ]
 
-        # Sort the filtered activities
-        self._sort_study_activities(selection_activities, hide_soa_groups=True)
+        # Sort the filtered activities, the hidden SoA groups merged on top
+        self._sort_study_activities(
+            selection_activities,
+            merged_soa_groups=self._hidden_soa_groups(selection_activities),
+        )
 
         # Filter visits to only those with a lab activity schedule assigned (aka 'X')
         lab_activity_uids = {sa.study_activity_uid for sa in selection_activities}
@@ -1155,7 +1247,7 @@ class StudyFlowchartService:
             )
 
             selection_activities_future = executor.submit(
-                self._get_study_selection_activities_sorted,
+                self._get_study_selection_activities,
                 study_uid=study_uid,
                 study_value_version=study_value_version,
                 layout=layout,
@@ -1182,11 +1274,28 @@ class StudyFlowchartService:
                     study_value_version=study_value_version,
                 )
 
+            if layout == SoALayout.PROTOCOL:
+                protocol_soa_layout_future = executor.submit(
+                    self._get_protocol_soa_layout, study_uid, study_value_version
+                )
+
         soa_preferences: StudySoaPreferences = soa_preferences_future.result()
 
         selection_activities: list[
             StudySelectionActivity | StudySelectionActivityInstance
         ] = selection_activities_future.result()
+
+        merged_soa_groups: set[str] = set()
+        if layout == SoALayout.PROTOCOL:
+            protocol_soa_layout = protocol_soa_layout_future.result()
+            merged_soa_groups, pulled_soa_groups = self._effective_merged_soa_groups(
+                protocol_soa_layout.merged_soa_groups, selection_activities
+            )
+            self._sort_study_activities(
+                selection_activities,
+                merged_soa_groups=merged_soa_groups,
+                pulled_soa_groups=pulled_soa_groups,
+            )
 
         activity_schedules: list[StudyActivitySchedule] = (
             activity_schedules_future.result()
@@ -1210,6 +1319,7 @@ class StudyFlowchartService:
             activity_schedules,
             grouped_visits,
             layout=layout,
+            merged_soa_groups=merged_soa_groups,
         )
 
         table = TableWithFootnotes(
@@ -1220,9 +1330,24 @@ class StudyFlowchartService:
         )
 
         if layout == SoALayout.PROTOCOL:
+            # The user-defined layout of the Protocol SoA, applied with the hidden rows still
+            # in place, so that showing or hiding a row does not move the others. Before the
+            # checkmarks of the hidden rows are propagated, so they go to where the rows are
+            # now: a hidden activity linked to a custom row is in that custom row too.
+            custom_rows = protocol_soa_layout.custom_rows
+            group_activities = {
+                row.uid: set(row.activity_uids)
+                for row in custom_rows
+                if row.type == "custom_group"
+            }
+            self.apply_custom_rows(table, custom_rows)
+            self.apply_row_order(table, protocol_soa_layout.row_order, group_activities)
+
             # propagate checkmarks from hidden rows for protocol layout,
             # before adding footnotes as footnotes can be attached to propagated checkmarks
-            self.propagate_hidden_rows(table.rows, propagate_refs=True)
+            self.propagate_hidden_rows(
+                table.rows, propagate_refs=True, group_activities=group_activities
+            )
 
         if layout != SoALayout.OPERATIONAL:
             footnotes: list[StudySoAFootnote] = footnotes_future.result()
@@ -1231,7 +1356,7 @@ class StudyFlowchartService:
         return table
 
     @trace_calls
-    def _get_study_selection_activities_sorted(
+    def _get_study_selection_activities(
         self,
         study_uid: str,
         study_value_version: str,
@@ -1249,8 +1374,6 @@ class StudyFlowchartService:
             selection_activities = self.fetch_study_activities(
                 study_uid, study_value_version=study_value_version
             )
-        if layout == SoALayout.PROTOCOL:
-            self._sort_study_activities(selection_activities, hide_soa_groups=True)
 
         return selection_activities
 
@@ -1305,7 +1428,11 @@ class StudyFlowchartService:
         debug_coordinates: bool = False,
         debug_propagation: bool = False,
         include_uids: bool = False,
+        include_hidden: bool = False,
     ) -> str:
+        # Rows are hidden in the Protocol SoA only; the other layouts always show all rows
+        include_hidden = include_hidden and layout == SoALayout.PROTOCOL
+
         if layout == SoALayout.PROTOCOL_LAB_TABLE:
             # UIDs need a re-rendering, still from the snapshot table for a locked or released version
             if not include_uids:
@@ -1326,8 +1453,14 @@ class StudyFlowchartService:
             )
             return self._lab_table_to_html(table, include_uids=include_uids)
 
-        # Debugging and uids need a re-rendering, still from the snapshot table for a locked or released version
-        if not (debug_uids or debug_coordinates or debug_propagation or include_uids):
+        # Debugging, uids and hidden rows need a re-rendering, still from the snapshot table for a locked or released version
+        if not (
+            debug_uids
+            or debug_coordinates
+            or debug_propagation
+            or include_uids
+            or include_hidden
+        ):
             # Return protocol SoA from snapshot for a locked or released study version
             snapshot_html = self._load_soa_snapshot_format(
                 study_uid=study_uid,
@@ -1345,6 +1478,7 @@ class StudyFlowchartService:
             time_unit=time_unit,
             study_value_version=study_value_version,
             layout=layout,
+            include_hidden=include_hidden,
         )
 
         # layout alterations
@@ -1371,6 +1505,7 @@ class StudyFlowchartService:
             layout=layout,
             table=table,
             include_uids=include_uids,
+            include_hidden=include_hidden,
         )
 
     def _flowchart_to_html(
@@ -1380,8 +1515,13 @@ class StudyFlowchartService:
         layout: SoALayout,
         table: TableWithFootnotes,
         include_uids: bool = False,
+        include_hidden: bool = False,
     ) -> str:
         """Converts SoA table to HTML document, splitting protocol SoA, updates table in place"""
+
+        # Add Protocol Section column, empty and without refs, so no footnote can be linked to it
+        if layout == SoALayout.PROTOCOL:
+            self.add_protocol_section_column(table)
 
         # splitting
         if layout == SoALayout.PROTOCOL:
@@ -1390,7 +1530,9 @@ class StudyFlowchartService:
             tables = [table]
 
         # convert flowchart to HTML document
-        return tables_to_html(tables, include_uids=include_uids)
+        return tables_to_html(
+            tables, include_uids=include_uids, include_hidden_rows=include_hidden
+        )
 
     def split_soa(self, study_uid: str, study_value_version: str | None, table) -> Any:
         # Get StudyVisit.uids for slicing the SoA table
@@ -1688,7 +1830,7 @@ class StudyFlowchartService:
             study_uid, study_value_version=study_value_version, time_unit=time_unit
         )
 
-        selection_activities = self._get_study_selection_activities_sorted(
+        selection_activities = self._get_study_selection_activities(
             study_uid=study_uid,
             study_value_version=study_value_version,
             layout=layout,
@@ -2373,8 +2515,16 @@ class StudyFlowchartService:
         study_activity_schedules: Sequence[StudyActivitySchedule],
         grouped_visits: list[tuple[str | None, dict[str, list[StudyVisitLite]]]],
         layout: SoALayout,
+        merged_soa_groups: Collection[str] = (),
     ) -> list[TableRow]:
-        """Builds activity rows also adding various group header rows when required"""
+        """
+        Builds activity rows also adding various group header rows when required
+
+        In the Protocol SoA the activities of the `merged_soa_groups` (StudySoAGroup uids),
+        sorted on top, are listed without their SoA group rows, their activity groups and
+        subgroups merged across them. Their SoA group rows are hidden, each before the merged
+        activity group of its first activity, where the SoA group is listed once shown.
+        """
 
         # Ordered StudyVisit.uids of visits to show (showing only the first visit of a consecutive_visit_group)
         visit_groups: list[list[StudyVisitLite]] = [
@@ -2398,6 +2548,11 @@ class StudyFlowchartService:
 
         rows = []
 
+        # added before the merged activity groups they are listed at
+        merged_soa_group_rows = cls._get_merged_soa_group_rows(
+            study_selection_activities, merged_soa_groups, num_cols
+        )
+
         prev_soa_group_uid = None
         prev_activity_group_keys: set[tuple[str | None, str | None] | str] = set()
         prev_activity_subgroup_keys: set[tuple[str | None, str | None] | str] = set()
@@ -2409,28 +2564,34 @@ class StudyFlowchartService:
         for study_selection_activity in study_selection_activities:
             soa_group_uid = study_selection_activity.study_soa_group.soa_group_term_uid
 
-            if layout != SoALayout.PROTOCOL or getattr(  # noqa: SIM102
-                study_selection_activity,
-                "show_soa_group_in_protocol_flowchart",
-                True,
-            ):
-                # Add SoA Group row
-                if soa_group_uid != prev_soa_group_uid:
-                    prev_soa_group_uid = soa_group_uid
+            merged = (
+                study_selection_activity.study_soa_group.study_soa_group_uid
+                in merged_soa_groups
+            )
+            if merged:
+                # The groups beneath merge across the merged SoA groups
+                if prev_soa_group_uid is not None:
+                    # The merged rows continue after a SoA group taken out of them
+                    prev_soa_group_uid = None
                     prev_activity_group_keys = set()
                     prev_activity_subgroup_keys = set()
                     prev_study_selection_id = None
 
-                    soa_group_row = cls._get_soa_group_row(
-                        study_selection_activity, num_cols
-                    )
-                    rows.append(soa_group_row)
+            elif soa_group_uid != prev_soa_group_uid:
+                # Add SoA Group row, hidden by its flag in the Protocol SoA only, with the
+                # rows beneath it in place
+                prev_soa_group_uid = soa_group_uid
+                prev_activity_group_keys = set()
+                prev_activity_subgroup_keys = set()
+                prev_study_selection_id = None
+
+                soa_group_row = cls._get_soa_group_row(
+                    study_selection_activity, num_cols
+                )
+                rows.append(soa_group_row)
 
             # Add Activity Group row
-            activity_group_key = (
-                study_selection_activity.study_activity_group.activity_group_uid,
-                study_selection_activity.study_activity_group.activity_group_name,
-            )
+            activity_group_key = cls._activity_group_key(study_selection_activity)
             if activity_group_key not in prev_activity_group_keys:
                 if (
                     study_selection_activity.study_activity_group.activity_group_uid
@@ -2450,6 +2611,12 @@ class StudyFlowchartService:
                 activity_group_row = cls._get_activity_group_row(
                     study_selection_activity, num_cols
                 )
+                if merged:
+                    # The rows of the merged SoA groups listed here once shown
+                    rows += merged_soa_group_rows.pop(activity_group_key, [])
+                # Top-level whatever comes before, so taking SoA groups out of the merged
+                # rows does not move them
+                activity_group_row.merged_group = merged
                 rows.append(activity_group_row)
 
             else:
@@ -2559,6 +2726,10 @@ class StudyFlowchartService:
                     study_activity_schedules_mapping,
                     study_selection_activity.study_activity_instance_uid,
                 )
+
+        # Kept, should their activity group have no row of its own
+        for merged_rows in merged_soa_group_rows.values():
+            rows += merged_rows
 
         return rows
 
@@ -2823,6 +2994,61 @@ class StudyFlowchartService:
         row.cells += [TableCell() for _ in range(num_cols - 1)]
 
         return row
+
+    @staticmethod
+    def _activity_group_key(
+        activity: StudySelectionActivity | StudySelectionActivityInstance,
+    ) -> tuple[str | None, str | None]:
+        return (
+            activity.study_activity_group.activity_group_uid,
+            activity.study_activity_group.activity_group_name,
+        )
+
+    @classmethod
+    def _get_merged_soa_group_rows(
+        cls,
+        study_selection_activities: Iterable[
+            StudySelectionActivity | StudySelectionActivityInstance
+        ],
+        merged_soa_groups: Collection[str],
+        num_cols: int,
+    ) -> dict[tuple[str | None, str | None], list[TableRow]]:
+        """
+        The rows of the merged SoA groups, hidden and flagged `merged`, by the key of the merged
+        activity group of their first activity: each is listed before it, where the SoA group
+        is listed once shown, see _sort_study_activities. One per SoA group term, referencing
+        all its merged StudySoAGroups, which showing it takes out of the merged rows.
+        """
+
+        first_activities: dict[
+            str, StudySelectionActivity | StudySelectionActivityInstance
+        ] = {}
+        study_soa_group_uids: dict[str, list[str]] = defaultdict(list)
+        for activity in study_selection_activities:
+            uid = activity.study_soa_group.study_soa_group_uid
+            if uid not in merged_soa_groups:
+                continue
+            term_uid = activity.study_soa_group.soa_group_term_uid
+            first_activities.setdefault(term_uid, activity)
+            if uid not in study_soa_group_uids[term_uid]:
+                study_soa_group_uids[term_uid].append(uid)
+
+        rows: dict[tuple[str | None, str | None], list[TableRow]] = defaultdict(list)
+        for term_uid, activity in sorted(
+            first_activities.items(),
+            key=lambda item: (
+                item[1].study_soa_group.order is None,
+                item[1].study_soa_group.order or 0,
+            ),
+        ):
+            row = cls._get_soa_group_row(activity, num_cols)
+            row.hide = True
+            row.merged = True
+            refs = row.cells[0].refs or []
+            for uid in study_soa_group_uids[term_uid][1:]:
+                refs.insert(-1, Ref(type_=SoAItemType.STUDY_SOA_GROUP.value, uid=uid))
+            rows[cls._activity_group_key(activity)].append(row)
+        return rows
 
     @staticmethod
     def _get_soa_group_cell(
@@ -3181,42 +3407,74 @@ class StudyFlowchartService:
 
     @staticmethod
     @trace_calls
-    def propagate_hidden_rows(rows: Iterable[TableRow], propagate_refs: bool = False):
+    def propagate_hidden_rows(
+        rows: Iterable[TableRow],
+        propagate_refs: bool = False,
+        group_activities: Mapping[str, set[str]] | None = None,
+    ):
         """
         Modify table in place to for Protocol SoA
 
-        For hidden activity rows, up-propagate the crosses onto the next visible group level.
+        For hidden activity rows, up-propagate the crosses onto the nearest visible ancestor
+        row; with none visible, the crosses are not shown. A hidden activity beneath a
+        'custom_group' custom row (`group_activities` maps its uid to its StudyActivity
+        uids, as in _parent_indexes) up-propagates onto that custom row.
         With propagate_refs, also up-propagate the references of the crosses, marking the receiving cells as propagated.
         """
 
+        group_activities = group_activities or {}
         soa_group_term_row = None
         activity_group_row = None
         activity_subgroup_row = None
+        # the custom group the activity rows that follow may belong to, and its activities
+        custom_group_row = None
+        members: set[str] = set()
 
         row: TableRow
         for row in rows:
-            if not (row.cells and row.cells[0].refs):
+            if not (first_ref := StudyFlowchartService._first_ref(row)):
                 continue
 
-            if row.cells[0].refs[0].type == SoAItemType.STUDY_SOA_GROUP.value:
-                soa_group_term_row = row
+            if first_ref.type == PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE:
+                # a custom row is a top-level row
+                custom_group_row = row
+                members = group_activities.get(first_ref.uid, set())
+                soa_group_term_row = None
                 activity_group_row = None
                 activity_subgroup_row = None
 
-            elif row.cells[0].refs[0].type == SoAItemType.STUDY_ACTIVITY_GROUP.value:
+            elif first_ref.type == SoAItemType.STUDY_SOA_GROUP.value:
+                # A hidden SoA group row ends the SoA group above it too, carrying nothing
+                # itself: the crosses beneath it never go to another SoA group. Neither do
+                # those of the merged rows that follow the hidden row of a merged SoA group.
+                soa_group_term_row = row
+                activity_group_row = None
+                activity_subgroup_row = None
+                custom_group_row, members = None, set()
+
+            elif first_ref.type == SoAItemType.STUDY_ACTIVITY_GROUP.value:
+                if row.merged_group:
+                    # merged across SoA groups, a top-level row beneath none of them
+                    soa_group_term_row = None
                 activity_group_row = row
                 activity_subgroup_row = None
+                custom_group_row, members = None, set()
 
-            elif row.cells[0].refs[0].type == SoAItemType.STUDY_ACTIVITY_SUBGROUP.value:
+            elif first_ref.type == SoAItemType.STUDY_ACTIVITY_SUBGROUP.value:
                 activity_subgroup_row = row
+                custom_group_row, members = None, set()
 
-            elif (
-                row.hide
-                and row.cells[0].refs[0].type == SoAItemType.STUDY_ACTIVITY.value
-            ):
+            elif first_ref.type == SoAItemType.STUDY_ACTIVITY.value:
+                if first_ref.uid not in members:
+                    custom_group_row, members = None, set()
+                if not row.hide:
+                    continue
+
                 update_row = None
 
-                if activity_subgroup_row and not activity_subgroup_row.hide:
+                if custom_group_row:
+                    update_row = custom_group_row
+                elif activity_subgroup_row and not activity_subgroup_row.hide:
                     update_row = activity_subgroup_row
                 elif activity_group_row and not activity_group_row.hide:
                     update_row = activity_group_row
@@ -3239,6 +3497,287 @@ class StudyFlowchartService:
                                 else:
                                     update_cell.refs = list(cell.refs)
                                 update_cell.propagated = True
+
+    @staticmethod
+    def _first_ref(row: TableRow) -> Ref | None:
+        refs = row.cells[0].refs if row.cells else None
+        return refs[0] if refs else None
+
+    @classmethod
+    def _is_custom_row(cls, row: TableRow) -> bool:
+        ref = cls._first_ref(row)
+        return bool(ref and ref.type == PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE)
+
+    @classmethod
+    def _activity_uid(cls, row: TableRow) -> str | None:
+        ref = cls._first_ref(row)
+        return ref.uid if ref and ref.type == SoAItemType.STUDY_ACTIVITY.value else None
+
+    @classmethod
+    def _own_uids(cls, row: TableRow) -> set[str]:
+        """Uids of the study selections or custom row shown by a row"""
+        return {
+            ref.uid
+            for ref in row.cells[0].refs or []
+            if ref.type and ref.type.startswith("Study")
+        }
+
+    @staticmethod
+    def _level(row: TableRow) -> int:
+        return ACTIVITY_ROW_LEVEL if row.level is None else row.level
+
+    @classmethod
+    def _parent_indexes(
+        cls, rows: Sequence[TableRow], group_activities: Mapping[str, set[str]]
+    ) -> list[int | None]:
+        """
+        Index of the parent of each row: the nearest row of a lower level before it, except that
+        a custom row is a top-level row. Beneath a 'custom_group' one (`group_activities` maps its
+        uid to its StudyActivity uids) are the rows of its activities that follow it, nothing
+        beneath a 'rollup' one. The row of a merged SoA group is a top-level row with nothing
+        beneath it, as the rows that follow are merged across the merged SoA groups, and their
+        activity group rows are top-level rows, even after a SoA group taken out of them. A SoA
+        group row hidden by its flag keeps the rows beneath it. So showing or hiding a SoA group
+        does not change which rows are sorted together. The frontend reads the table the same
+        way (buildRowIndex in frontend/src/utils/protocolSoaDrag.js).
+        """
+
+        parents: list[int | None] = []
+        ancestors: list[int] = []
+        # the activities of the custom group the rows that follow may belong to
+        members: set[str] = set()
+        for i, row in enumerate(rows):
+            if row.merged:
+                parents.append(None)
+                continue
+            if cls._is_custom_row(row):
+                ref = cls._first_ref(row)
+                members = group_activities.get(ref.uid, set()) if ref else set()
+                ancestors = [i] if members else []
+                parents.append(None)
+                continue
+            if members:
+                if cls._activity_uid(row) in members:
+                    parents.append(ancestors[0])
+                    continue
+                members, ancestors = set(), []
+
+            if row.merged_group:
+                ancestors = []
+            level = cls._level(row)
+            while ancestors and cls._level(rows[ancestors[-1]]) >= level:
+                ancestors.pop()
+            parents.append(ancestors[-1] if ancestors else None)
+            ancestors.append(i)
+        return parents
+
+    @classmethod
+    @trace_calls
+    def apply_custom_rows(
+        cls,
+        table: TableWithFootnotes,
+        custom_rows: Sequence[StudyProtocolSoaCustomRow],
+    ):
+        """
+        Modify Protocol SoA table in place to add the custom rows, on top
+
+        A custom row takes its linked activity rows out of their library grouping: a 'custom_group'
+        row lists them beneath itself, a 'rollup' row shows the union of their crosses instead.
+        An activity belongs to the first custom row claiming it. Library heading rows left without
+        activities are dropped.
+
+        Activity rows hidden by their flag are claimed too, before the crosses of the hidden rows
+        are propagated: a hidden activity beneath a 'custom_group' row propagates its crosses onto
+        that row, the crosses of one linked to a 'rollup' row are in the union.
+        """
+
+        if not custom_rows:
+            return
+
+        header_rows = table.rows[: table.num_header_rows]
+        body_rows = table.rows[table.num_header_rows :]
+        num_cols = max((len(row.cells) for row in body_rows), default=0)
+
+        activity_rows = {
+            uid: row for row in body_rows if (uid := cls._activity_uid(row)) is not None
+        }
+
+        claimed: set[str] = set()
+        custom_block_rows: list[TableRow] = []
+        for custom_row in custom_rows:
+            linked_rows = []
+            for uid in custom_row.activity_uids:
+                if uid in activity_rows and uid not in claimed:
+                    claimed.add(uid)
+                    linked_rows.append(activity_rows[uid])
+
+            if custom_row.type == "rollup":
+                cells = cls._union_cross_cells(linked_rows, num_cols)
+            else:
+                cells = [TableCell() for _ in range(num_cols - 1)]
+
+            custom_block_rows.append(
+                TableRow(
+                    cells=[
+                        TableCell(
+                            custom_row.name,
+                            style=CUSTOM_ROW_STYLES[custom_row.level],
+                            refs=[
+                                Ref(
+                                    type_=PROTOCOL_SOA_CUSTOM_ROW_REF_TYPE,
+                                    uid=custom_row.uid,
+                                )
+                            ],
+                        ),
+                        *cells,
+                    ],
+                    level=CUSTOM_ROW_LEVELS[custom_row.level],
+                )
+            )
+            if custom_row.type != "rollup":
+                custom_block_rows.extend(linked_rows)
+
+        removed = cls._rows_emptied_by_claims(body_rows, claimed)
+        table.rows[:] = [
+            *header_rows,
+            *custom_block_rows,
+            *(row for i, row in enumerate(body_rows) if i not in removed),
+        ]
+
+    @classmethod
+    @trace_calls
+    def apply_row_order(
+        cls,
+        table: TableWithFootnotes,
+        uids: Sequence[str],
+        group_activities: Mapping[str, set[str]],
+    ):
+        """
+        Modify Protocol SoA table in place to sort the rows among their siblings by their
+        position in `uids`, each together with the rows beneath it. A row not in `uids` stays
+        after the sibling it follows. A custom row not in `uids` yet is new: it stays above all
+        the rows in `uids`, in the order the custom rows come in (newest first), until the
+        rows are reordered. Any other row none of whose own uids is in `uids`, such as the
+        `no_study_group` / `no_study_subgroup` placeholders, which have none, or a SoA group
+        taken out of the merged ones, is placed by the uids of the rows beneath it. The hidden
+        row of a merged SoA group stays before the merged activity group it is listed at.
+
+        Rows hidden by their flag are sorted too, a hidden heading row with the rows beneath it,
+        so the rows stay in place when one is shown or hidden.
+        """
+
+        rank = {uid: i for i, uid in enumerate(uids)}
+        if not rank:
+            return
+
+        rows = table.rows[table.num_header_rows :]
+        children: dict[int | None, list[int]] = defaultdict(list)
+        for i, parent in enumerate(cls._parent_indexes(rows, group_activities)):
+            children[parent].append(i)
+
+        def row_rank(i: int) -> int | None:
+            own_ranks = [rank[uid] for uid in cls._own_uids(rows[i]) if uid in rank]
+            if own_ranks:
+                return min(own_ranks)
+            if cls._is_custom_row(rows[i]):
+                return NEW_CUSTOM_ROW_RANK
+            return min(
+                (r for child in children[i] if (r := row_rank(child)) is not None),
+                default=None,
+            )
+
+        def sibling_rank(siblings: list[int], position: int) -> int | None:
+            # The hidden row of a merged SoA group stays before the merged activity group it
+            # is listed at, where its SoA group is listed once shown
+            for i in siblings[position:]:
+                if not rows[i].merged:
+                    return row_rank(i)
+            return None
+
+        def ordered(parent: int | None) -> Iterable[TableRow]:
+            keyed, previous = [], -1
+            siblings = children[parent]
+            for position, i in enumerate(siblings):
+                own_rank = sibling_rank(siblings, position)
+                if own_rank is not None:
+                    previous = own_rank
+                keyed.append((previous, i))
+            for _, i in sorted(keyed):
+                yield rows[i]
+                yield from ordered(i)
+
+        table.rows[table.num_header_rows :] = list(ordered(None))
+
+    @staticmethod
+    def _union_cross_cells(rows: Sequence[TableRow], num_cols: int) -> list[TableCell]:
+        """Visit cells with a cross wherever any of the rows has one, for columns 1.. Cells
+        with refs are marked propagated, as in propagate_hidden_rows."""
+
+        cells = []
+        for i in range(1, num_cols):
+            row_cells = [row.cells[i] for row in rows if len(row.cells) > i]
+            if not any(cell.text for cell in row_cells):
+                cells.append(TableCell())
+                continue
+            refs = list(
+                dict.fromkeys(ref for cell in row_cells for ref in cell.refs or [])
+            )
+            cells.append(
+                TableCell(
+                    SOA_CHECK_MARK,
+                    style="activitySchedule",
+                    refs=refs or None,
+                    propagated=True if refs else None,
+                )
+            )
+        return cells
+
+    @classmethod
+    def _rows_emptied_by_claims(
+        cls, rows: Sequence[TableRow], claimed: set[str]
+    ) -> set[int]:
+        """
+        Indexes of the rows that leave the library grouping: the claimed activity rows, and the
+        heading rows that lost rows beneath them to the claims and have nothing left beneath
+        them: no shown row, and no hidden activity with crosses, which are propagated onto them
+        once the custom rows are in place
+        """
+
+        removed: set[int] = set()
+        levels = [cls._level(row) for row in rows]
+        # Backwards, so the rows beneath a heading are settled before the heading
+        for i in reversed(range(len(rows))):
+            if cls._activity_uid(rows[i]) in claimed:
+                removed.add(i)
+                continue
+            if levels[i] >= ACTIVITY_ROW_LEVEL:
+                continue
+            # the shown rows beneath it, as the hidden ones are not in the Protocol SoA
+            beneath = []
+            lost_hidden = keeps_crosses = False
+            for j in range(i + 1, len(rows)):
+                if rows[j].hide:
+                    if levels[j] <= levels[i] and not rows[j].merged:
+                        break
+                    if j in removed:
+                        lost_hidden = True
+                    elif cls._activity_uid(rows[j]) is not None and any(
+                        cell.text for cell in rows[j].cells[1:]
+                    ):
+                        keeps_crosses = True
+                    continue
+                if levels[j] <= levels[i]:
+                    break
+                beneath.append(j)
+            lost = lost_hidden or any(j in removed for j in beneath)
+            if (
+                lost
+                and all(j in removed for j in beneath)
+                and not keeps_crosses
+                and not any(cell.text for cell in rows[i].cells[1:])
+            ):
+                removed.add(i)
+        return removed
 
     @staticmethod
     @trace_calls
@@ -3393,7 +3932,7 @@ class StudyFlowchartService:
             CASE
                 WHEN has_version.status IN ["RELEASED", "LOCKED"]
                 THEN has_version.version
-                ELSE "LATEST on "+apoc.temporal.format(datetime(), 'yyyy-MM-dd HH:mm:ss zzz')
+                ELSE s"LATEST on {format(datetime(), 'yyyy-MM-dd HH:mm:ss zzz')}"
             END as study_version,
             study_value.study_number AS study_number,
             study_visit.short_visit_label AS visit,
@@ -3493,7 +4032,7 @@ class StudyFlowchartService:
                 CASE
                     WHEN has_version.status IN ["RELEASED", "LOCKED"]
                     THEN has_version.version
-                    ELSE "LATEST on "+apoc.temporal.format(datetime(), 'yyyy-MM-dd HH:mm:ss zzz')
+                    ELSE s"LATEST on {format(datetime(), 'yyyy-MM-dd HH:mm:ss zzz')}"
                 END as study_version,
                 study_value.study_number AS study_number,
                 lib.name AS library,

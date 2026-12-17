@@ -3,14 +3,16 @@ name = "export"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
-    "httpx==0.28.1",
-    "httpx_auth==0.23.1",
+    "osb-auth",
     # poethepoet is a main (not dev) dependency here: the docker image (see
     # Dockerfile/compose.yaml) invokes tasks in production via `uv run poe
     # <task>` and is synced with `--no-dev`, unlike api's split dev/prod
     # image stages.
     "poethepoet>=0.30",
 ]
+
+[tool.uv.sources]
+osb-auth = { path = "../osb_auth", editable = true }
 
 [tool.uv]
 package = false

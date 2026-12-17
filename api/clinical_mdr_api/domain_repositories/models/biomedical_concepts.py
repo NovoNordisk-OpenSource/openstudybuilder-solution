@@ -22,6 +22,8 @@ class ActivityItemClassRel(ClinicalMdrRel):
     is_adam_param_specific_enabled = BooleanProperty()
     is_additional_optional = BooleanProperty()
     is_default_linked = BooleanProperty()
+    is_for_collected = BooleanProperty(default=True)
+    is_for_derived = BooleanProperty(default=False)
 
 
 class ActivityInstanceClassValue(VersionValue):

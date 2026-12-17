@@ -1,0 +1,141 @@
+[
+  {
+    "method": "PATCH",
+    "pathTemplate": "/studies/{study_uid}",
+    "rule": "unknown-property",
+    "pointer": "$.current_metadata.high_level_study_design.age_group_rule_code.name",
+    "reason": "Harmless: the age-rule form sends the whole code object back; the input schema has no name field (it declares term_uid and sponsor_preferred_name), so the API drops name."
+  },
+  {
+    "method": "PATCH",
+    "pathTemplate": "/studies/{study_uid}",
+    "rule": "unknown-property",
+    "pointer": "$.current_metadata.high_level_study_design.age_at_baseline_rule_code.name",
+    "reason": "Harmless: same as age_group_rule_code.name."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/studies/{study_uid}/study-compound-dosings",
+    "rule": "unknown-query-param",
+    "pointer": "?studyUid",
+    "reason": "Harmless: the study uid is already in the path; the API ignores the extra param."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/studies/{study_uid}/study-epochs",
+    "rule": "unknown-query-param",
+    "pointer": "?study_uid",
+    "reason": "Harmless: path parameter repeated in the query; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/studies/{study_uid}/study-cohorts",
+    "rule": "unknown-query-param",
+    "pointer": "?study_uid",
+    "reason": "Harmless: path parameter repeated in the query; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/studies/{study_uid}/study-arms",
+    "rule": "unknown-query-param",
+    "pointer": "?study_uid",
+    "reason": "Harmless: path parameter repeated in the query; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/studies/{study_uid}/study-branch-arms",
+    "rule": "unknown-query-param",
+    "pointer": "?study_uid",
+    "reason": "Harmless: path parameter repeated in the query; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/ct/codelists/{codelist_uid}/terms",
+    "rule": "unknown-query-param",
+    "pointer": "?codelist_uid",
+    "reason": "Harmless: path parameter repeated in the query; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/concepts/activities/activities/{activity_uid}/versions/{version}/instances",
+    "rule": "unknown-query-param",
+    "pointer": "?total_count",
+    "reason": "Harmless: this endpoint is not paginated and has no total_count; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/comment-topics",
+    "rule": "unknown-query-param",
+    "pointer": "?total_count",
+    "reason": "Harmless: this endpoint has no total_count; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/concepts/activities/activity-instances/{activity_instance_uid}/activity-items",
+    "rule": "unknown-query-param",
+    "reason": "Harmless: the table sends page_number, page_size and total_count, but this endpoint is not paginated; the API ignores them and returns everything."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/concepts/activities/activities/{activity_uid}/overview",
+    "rule": "unknown-query-param",
+    "pointer": "?format",
+    "reason": "Harmless: the overview GET does not declare format; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/concepts/activities/activity-sub-groups/{activity_subgroup_uid}/overview",
+    "rule": "unknown-query-param",
+    "pointer": "?format",
+    "reason": "Harmless: the overview GET does not declare format; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/concepts/activities/activity-instances/{activity_instance_uid}/overview",
+    "rule": "unknown-query-param",
+    "pointer": "?format",
+    "reason": "Harmless: the overview GET does not declare format; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/concepts/activities/activity-sub-groups/headers",
+    "rule": "unknown-query-param",
+    "pointer": "?lite",
+    "reason": "Harmless: headers does not declare lite; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/odms/metadata/aliases",
+    "rule": "unknown-query-param",
+    "pointer": "?total_count",
+    "reason": "Harmless: this endpoint has no total_count; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/odms/metadata/aliases",
+    "rule": "unknown-query-param",
+    "pointer": "?fields",
+    "reason": "Harmless: this endpoint does not declare fields and returns whole aliases; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/odms/metadata/translated-texts",
+    "rule": "unknown-query-param",
+    "pointer": "?total_count",
+    "reason": "Harmless: this endpoint has no total_count; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/odms/metadata/translated-texts",
+    "rule": "unknown-query-param",
+    "pointer": "?fields",
+    "reason": "Harmless: this endpoint does not declare fields and returns whole translated texts; the API ignores it."
+  },
+  {
+    "method": "GET",
+    "pathTemplate": "/dictionaries/terms",
+    "rule": "unknown-query-param",
+    "pointer": "?page",
+    "reason": "Probably harmless: the API pages with page_number, not page. Source not traced yet; check whether paging is expected to work for this caller."
+  }
+]

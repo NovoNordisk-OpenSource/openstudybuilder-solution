@@ -3,6 +3,7 @@ import '@/styles/global.scss'
 import '@fontsource-variable/open-sans'
 import '@mdi/font/css/materialdesignicons.css'
 import { createVuetify } from 'vuetify'
+import { INITIAL_LANGUAGE } from '@/plugins/i18n'
 
 export const DEFAULT_THEME = 'NNCustomLightTheme'
 
@@ -88,7 +89,25 @@ const vuetify = createVuetify({
     defaultTheme: DEFAULT_THEME,
     themes: APP_THEMES,
   },
+  locale: {
+    locale: 'en',
+    fallback: 'en',
+  },
 })
+
+// Vuetify bundles English only; other languages' component strings (pagination,
+// "No data available", ...) are fetched on demand so English users pay nothing.
+// Switch only once the messages are in place: a locale without messages makes
+// Vuetify warn on every lookup before falling back to English.
+if (INITIAL_LANGUAGE !== 'en') {
+  import('vuetify/locale').then((vuetifyLocales) => {
+    if (vuetifyLocales[INITIAL_LANGUAGE]) {
+      vuetify.locale.messages.value[INITIAL_LANGUAGE] =
+        vuetifyLocales[INITIAL_LANGUAGE]
+      vuetify.locale.current.value = INITIAL_LANGUAGE
+    }
+  })
+}
 
 export function setApplicationTheme(themeName) {
   vuetify.theme.global.name.value = THEME_NAMES.includes(themeName)

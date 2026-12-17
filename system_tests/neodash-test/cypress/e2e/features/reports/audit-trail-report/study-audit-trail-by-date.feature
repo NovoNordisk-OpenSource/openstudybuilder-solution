@@ -1,4 +1,4 @@
-@REQ_ID:3679915
+@REQ_ID:novo-osb-urs-audit-trail
 @neodash_tests
 
 Feature: Audit Trail Report - Study Audit Trail by Date

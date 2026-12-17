@@ -34,6 +34,7 @@ from clinical_mdr_api.domains.dictionaries.dictionary_codelist import (
     DictionaryCodelistVO,
     DictionaryType,
 )
+from clinical_mdr_api.domains.user_info import UserInfoService
 from clinical_mdr_api.domains.versioned_object_aggregate import (
     LibraryItemMetadataVO,
     LibraryItemStatus,
@@ -48,7 +49,6 @@ from clinical_mdr_api.repositories._utils import (
     sb_clear_cache,
     validate_filters_and_add_search_string,
 )
-from clinical_mdr_api.services.user_info import UserInfoService
 from common.utils import convert_to_datetime
 
 
@@ -142,9 +142,16 @@ class DictionaryCodelistGenericRepository(
             item_metadata=self._library_item_metadata_vo_from_relation(relationship),
         )
 
-    def generic_match_clause(self, dictionary_type: DictionaryType):
-        return f"""MATCH (library:Library {{name:"{dictionary_type.value}"}})-[:CONTAINS_DICTIONARY_CODELIST]->
-                (dictionary_codelist_root:DictionaryCodelistRoot)-[:LATEST]-(dictionary_codelist_value)"""
+    def generic_match_clause(self, dictionary_type: DictionaryType | None = None):
+        # Without a dictionary type, codelists of all dictionary libraries are matched
+        library_names = (
+            [dictionary_type.value]
+            if dictionary_type
+            else [dictionary.value for dictionary in DictionaryType]
+        )
+        return f"""MATCH (library:Library)-[:CONTAINS_DICTIONARY_CODELIST]->
+                (dictionary_codelist_root:DictionaryCodelistRoot)-[:LATEST]-(dictionary_codelist_value)
+                WHERE library.name IN {library_names}"""
 
     def generic_alias_clause(self):
         return """
@@ -202,7 +209,7 @@ class DictionaryCodelistGenericRepository(
 
     def find_all(
         self,
-        library_name: DictionaryType,
+        library_name: DictionaryType | None,
         sort_by: dict[str, bool] | None = None,
         filter_by: dict[str, dict[str, Any]] | None = None,
         filter_operator: FilterOperator = FilterOperator.AND,
@@ -279,7 +286,7 @@ class DictionaryCodelistGenericRepository(
 
     def get_distinct_headers(
         self,
-        library: DictionaryType,
+        library: DictionaryType | None,
         field_name: str,
         search_string: str = "",
         filter_by: dict[str, dict[str, Any]] | None = None,

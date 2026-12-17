@@ -41,12 +41,82 @@ RETURN elementId(sv) AS element_id,
        sv.visit_sublabel_reference AS visit_sublabel_reference
 """
 
+# Single visits with a suffix, as the API writes them: each is a copy of a current visit with its own timing,
+# including a study day. 'D1' and 'D2' form a group of subvisits, the additional subvisit references the anchor
+# visit of the group. 'A' shows that a suffix from the API can be one character long like a converted one.
+# The SPECIAL_VISIT migration must leave them alone and its checks ignore them.
+API_SUFFIX_VISITS = """
+MATCH (study_root:StudyRoot)-[:LATEST]->(study_value:StudyValue)-[:HAS_STUDY_VISIT]->(template:StudyVisit {
+    visit_class: 'SINGLE_VISIT', visit_subclass: 'SINGLE_VISIT', is_global_anchor_visit: false
+})
+WHERE NOT (study_value)<-[:BEFORE]-(:Delete)
+  AND NOT (template)<-[:BEFORE]-(:StudyAction)
+  AND template.visit_sublabel_reference IS NULL
+  AND template.short_visit_label =~ 'V[0-9]+'
+  AND (template)-[:HAS_STUDY_DAY]->()
+  AND (template)-[:HAS_TIMEPOINT]->()
+WITH study_root, study_value, template
+ORDER BY study_root.uid, template.uid
+LIMIT 1
+UNWIND [
+    {uid: 'StudyVisit_900001', suffix: 'D1', subclass: 'ANCHOR_VISIT_IN_GROUP_OF_SUBV', reference: null},
+    {uid: 'StudyVisit_900002', suffix: 'D2', subclass: 'ADDITIONAL_SUBVISIT_IN_A_GROUP_OF_SUBV', reference: 'StudyVisit_900001'},
+    {uid: 'StudyVisit_900003', suffix: 'A', subclass: 'SINGLE_VISIT', reference: null}
+] AS api_visit
+CREATE (study_value)-[:HAS_STUDY_VISIT]->(sv:StudyVisit:StudySelection)
+SET sv = properties(template),
+    sv.uid = api_visit.uid,
+    sv.visit_suffix = api_visit.suffix,
+    sv.visit_subclass = api_visit.subclass,
+    sv.visit_sublabel_reference = api_visit.reference,
+    sv.short_visit_label = template.short_visit_label + api_visit.suffix
+CREATE (study_root)-[:AUDIT_TRAIL]->(:StudyAction:Create {date: datetime(), author_id: 'unknown-user', status: 'DRAFT'})-[:AFTER]->(sv)
+WITH template, sv
+MATCH (template)-[r]->(target)
+CALL apoc.create.relationship(sv, type(r), properties(r), target) YIELD rel
+RETURN count(DISTINCT sv) AS visits
+"""
+
+# Visit subclasses of a group of subvisits
+SUBVISIT_GROUP_SUBCLASSES = [
+    "ANCHOR_VISIT_IN_GROUP_OF_SUBV",
+    "ADDITIONAL_SUBVISIT_IN_A_GROUP_OF_SUBV",
+]
+
+
+def find_former_special_visit_ids() -> list[str]:
+    """Element ids of the StudyVisit nodes that can be recognised as converted SPECIAL_VISIT nodes after the migration.
+
+    The API stores visit_sublabel_reference only on visits in a group of subvisits and on Early discontinuation
+    visits, both when creating and when editing a visit. A single visit outside a group of subvisits that has one
+    and isn't an Early discontinuation visit was therefore converted by the migration.
+
+    Converted Early discontinuation visits can't be told apart from the ones created through the API: both
+    reference their parent visit, have a suffix and may have the same timing. They are not returned.
+    """
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        f"""
+        MATCH (sv:StudyVisit {{visit_class: 'SINGLE_VISIT'}})
+        WHERE sv.visit_sublabel_reference IS NOT NULL
+          AND NOT coalesce(sv.visit_subclass, '') IN $subvisit_group_subclasses
+          AND NOT {IS_ED_VISIT_TYPE_CONDITION}
+        RETURN collect(elementId(sv)) AS element_ids
+        """,
+        {"subvisit_group_subclasses": SUBVISIT_GROUP_SUBCLASSES},
+    )
+    return records[0]["element_ids"]
+
 
 @pytest.fixture(scope="module")
 def initial_data():
     """Insert test data"""
     clear_db()
     execute_statements(TEST_DATA)
+    records, _ = run_cypher_query(DB_DRIVER, API_SUFFIX_VISITS)
+    assert (
+        records and records[0]["visits"] == 3
+    ), "Expected 3 visits as the API writes them"
 
 
 @pytest.fixture(scope="module")
@@ -85,6 +155,12 @@ def migration(
 ):
     # Run migration
     migration_024.main()
+
+
+@pytest.fixture(scope="module")
+def converted_visit_ids(migration, special_visits_before_migration):
+    """Element ids of the StudyVisit nodes that were SPECIAL_VISIT before the migration"""
+    return list(special_visits_before_migration)
 
 
 def test_indexes_and_constraints(migration):
@@ -146,6 +222,78 @@ def test_datatype_codelist_exists(migration):
 @pytest.mark.order(after="test_change_catalogue_of_datatype_codelist")
 def test_repeat_change_catalogue_of_datatype_codelist(migration):
     assert not migration_024.change_catalogue_of_datatype_codelist(DB_DRIVER, logger)
+
+
+def test_crf_ct_catalogue_exists(migration):
+    """The CRF CT catalogue is required by the migration and expected in the test data."""
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        """
+        MATCH (cc:CTCatalogue {name: "CRF CT"})
+        RETURN COUNT(cc) AS count
+        """,
+    )
+    assert records[0]["count"] == 1, "Expected exactly one CRF CT catalogue"
+
+
+def test_library_importer_codelists_exist(migration):
+    """Test data is expected to contain such codelists — guards against fixture regressions."""
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        """
+        MATCH (:CTCatalogue)-[:HAS_CODELIST]->(:CTCodelistRoot)-[:HAS_ATTRIBUTES_ROOT]->
+        (:CTCodelistAttributesRoot)-[:LATEST]->(cca:CTCodelistAttributesValue)
+        WHERE cca.definition = "Created by Library Importer"
+        RETURN COUNT(cca) AS count
+        """,
+    )
+    assert (
+        records[0]["count"] > 0
+    ), "Expected at least one CTCodelist with definition 'Created by Library Importer' in test data"
+
+
+def test_move_library_importer_codelists_to_crf_ct_catalogue(migration):
+    logger.info("Verifying move_library_importer_codelists_to_crf_ct_catalogue results")
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        """
+        MATCH (cc:CTCatalogue)-[:HAS_CODELIST]->(ccr:CTCodelistRoot)-[:HAS_ATTRIBUTES_ROOT]->
+        (:CTCodelistAttributesRoot)-[:LATEST]->(cca:CTCodelistAttributesValue)
+        WHERE cca.definition = "Created by Library Importer"
+        RETURN ccr.uid AS uid, collect(cc.name) AS catalogue_names
+        """,
+    )
+    assert records, "Expected codelists with definition 'Created by Library Importer'"
+    for record in records:
+        assert record["catalogue_names"] == [
+            "CRF CT"
+        ], f"CTCodelist {record['uid']} created by Library Importer must only be linked to CRF CT catalogue"
+
+
+@pytest.mark.order(after="test_move_library_importer_codelists_to_crf_ct_catalogue")
+def test_repeat_move_library_importer_codelists_to_crf_ct_catalogue(migration):
+    assert not migration_024.move_library_importer_codelists_to_crf_ct_catalogue(
+        DB_DRIVER, logger
+    )
+
+
+def test_ensure_ct_catalogue_creates_missing_catalogue(migration):
+    catalogue_name = "CT_CATALOGUE_CREATED_BY_TEST"
+    query = """
+        MATCH (:Library {name: "Sponsor"})-[:CONTAINS_CATALOGUE]->(cc:CTCatalogue {name: $name})
+        RETURN COUNT(cc) AS count
+        """
+    try:
+        assert migration_024.ensure_ct_catalogue(DB_DRIVER, logger, catalogue_name)
+        records, _ = run_cypher_query(DB_DRIVER, query, {"name": catalogue_name})
+        assert records[0]["count"] == 1, "Expected catalogue to be created"
+        assert not migration_024.ensure_ct_catalogue(DB_DRIVER, logger, catalogue_name)
+    finally:
+        run_cypher_query(
+            DB_DRIVER,
+            "MATCH (cc:CTCatalogue {name: $name}) DETACH DELETE cc",
+            {"name": catalogue_name},
+        )
 
 
 def test_codelist_name_values_have_properties(migration):
@@ -929,43 +1077,60 @@ def test_repeat_change_visit_class_to_single(migration):
 # ── visit_suffix assignment ───────────────────────────────────────────────────
 
 
-def test_suffix_matches_short_visit_label(migration):
+def test_suffix_matches_short_visit_label(converted_visit_ids):
     """visit_suffix must equal the last character of short_visit_label for all converted visits."""
     logger.info("Verifying visit_suffix matches right(short_visit_label, 1)")
     records, _ = run_cypher_query(
         DB_DRIVER,
         """
-        MATCH (sv:StudyVisit {visit_class: 'SINGLE_VISIT'})
-        WHERE sv.visit_suffix IS NOT NULL
+        MATCH (sv:StudyVisit) WHERE elementId(sv) IN $element_ids
           AND sv.short_visit_label IS NOT NULL
-          AND sv.visit_suffix <> right(sv.short_visit_label, 1)
+          AND coalesce(sv.visit_suffix, '') <> right(sv.short_visit_label, 1)
           AND NOT (sv)<-[:HAS_STUDY_VISIT]-(:StudyValue)<-[:BEFORE]-(:Delete)
         RETURN count(sv) AS cnt
         """,
+        {"element_ids": converted_visit_ids},
     )
     assert (
         records[0]["cnt"] == 0
     ), "visit_suffix must equal the last character of short_visit_label"
 
 
-def test_non_ed_suffix_letters(migration):
+def test_non_ed_suffix_letters(converted_visit_ids):
     """Non-ED converted visits must not use X, Y, or Z as suffix — those are ED-only letters."""
     logger.info("Verifying non-ED suffix letters are not X, Y, Z")
     records, _ = run_cypher_query(
         DB_DRIVER,
         f"""
-        MATCH (sv:StudyVisit {{visit_class: 'SINGLE_VISIT'}})
-        WHERE sv.visit_suffix IS NOT NULL
+        MATCH (sv:StudyVisit) WHERE elementId(sv) IN $element_ids
           AND NOT (sv)<-[:HAS_STUDY_VISIT]-(:StudyValue)<-[:BEFORE]-(:Delete)
           AND NOT {IS_ED_VISIT_TYPE_CONDITION}
           AND sv.visit_suffix IN ['X', 'Y', 'Z']
         RETURN count(sv) AS cnt
         """,
+        {"element_ids": converted_visit_ids},
     )
     assert records[0]["cnt"] == 0, (
         "Non-ED suffix visits must not use letters X, Y, Z — "
         "if this fails, short_visit_label contains an unexpected suffix for a non-ED visit"
     )
+
+
+def test_former_special_visits_recognised_after_migration(converted_visit_ids):
+    """The verification recognises the converted visits from the data alone: all converted visits except the
+    Early discontinuation ones, and none of the visits the API wrote with a suffix."""
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        f"""
+        MATCH (sv:StudyVisit) WHERE elementId(sv) IN $element_ids
+          AND NOT {IS_ED_VISIT_TYPE_CONDITION}
+        RETURN collect(elementId(sv)) AS element_ids
+        """,
+        {"element_ids": converted_visit_ids},
+    )
+    expected = set(records[0]["element_ids"])
+    assert expected, "Test data is expected to contain non-ED SPECIAL_VISIT nodes"
+    assert set(find_former_special_visit_ids()) == expected
 
 
 # ── visit type and visit_sublabel_reference untouched ─────────────────────────
@@ -993,44 +1158,44 @@ def test_converted_visits_keep_visit_type_and_anchor(
     assert after == special_visits_before_migration
 
 
-def test_suffix_visits_keep_visit_sublabel_reference(migration):
+def test_suffix_visits_keep_visit_sublabel_reference(converted_visit_ids):
     """Converted visits keep referencing the old anchor visit via visit_sublabel_reference."""
     logger.info("Verifying suffix visits keep visit_sublabel_reference")
     records, _ = run_cypher_query(
         DB_DRIVER,
         """
-        MATCH (sv:StudyVisit {visit_class: 'SINGLE_VISIT'})
-        WHERE sv.visit_suffix IS NOT NULL
+        MATCH (sv:StudyVisit) WHERE elementId(sv) IN $element_ids
           AND NOT (sv)<-[:HAS_STUDY_VISIT]-(:StudyValue)<-[:BEFORE]-(:Delete)
           AND sv.visit_sublabel_reference IS NULL
         RETURN count(sv) AS cnt
         """,
+        {"element_ids": converted_visit_ids},
     )
     assert (
         records[0]["cnt"] == 0
     ), "All suffix visits must keep visit_sublabel_reference"
 
 
-def test_ed_suffix_visits_have_no_expected_time_value(migration):
+def test_ed_suffix_visits_have_no_expected_time_value(converted_visit_ids):
     """Converted Early discontinuation visits don't get expected_time_value, they take place at the timing of their parent visit."""
     logger.info("Verifying ED suffix visits have no expected_time_value")
     records, _ = run_cypher_query(
         DB_DRIVER,
         f"""
-        MATCH (sv:StudyVisit {{visit_class: 'SINGLE_VISIT'}})
-        WHERE sv.visit_suffix IS NOT NULL
+        MATCH (sv:StudyVisit) WHERE elementId(sv) IN $element_ids
           AND NOT (sv)<-[:HAS_STUDY_VISIT]-(:StudyValue)<-[:BEFORE]-(:Delete)
           AND {IS_ED_VISIT_TYPE_CONDITION}
           AND sv.expected_time_value IS NOT NULL
         RETURN count(sv) AS cnt
         """,
+        {"element_ids": converted_visit_ids},
     )
     assert (
         records[0]["cnt"] == 0
     ), "ED suffix visits must not have expected_time_value set"
 
 
-def test_non_ed_suffix_visits_have_expected_time_value(migration):
+def test_non_ed_suffix_visits_have_expected_time_value(converted_visit_ids):
     """Converted visits other than Early discontinuation get expected_time_value, so they don't land at day 0.
 
     Only current visits of the latest study version have an anchor timing to take it from.
@@ -1039,14 +1204,15 @@ def test_non_ed_suffix_visits_have_expected_time_value(migration):
     records, _ = run_cypher_query(
         DB_DRIVER,
         f"""
-        MATCH (:StudyRoot)-[:LATEST]->(study_value:StudyValue)-[:HAS_STUDY_VISIT]->(sv:StudyVisit {{visit_class: 'SINGLE_VISIT'}})
-        WHERE NOT (study_value)<-[:BEFORE]-(:Delete)
+        MATCH (:StudyRoot)-[:LATEST]->(study_value:StudyValue)-[:HAS_STUDY_VISIT]->(sv:StudyVisit)
+        WHERE elementId(sv) IN $element_ids
+          AND NOT (study_value)<-[:BEFORE]-(:Delete)
           AND NOT (sv)<-[:BEFORE]-(:StudyAction)
-          AND sv.visit_suffix IS NOT NULL
           AND NOT {IS_ED_VISIT_TYPE_CONDITION}
           AND sv.expected_time_value IS NULL
         RETURN count(sv) AS cnt
         """,
+        {"element_ids": converted_visit_ids},
     )
     assert (
         records[0]["cnt"] == 0
@@ -1056,28 +1222,9 @@ def test_non_ed_suffix_visits_have_expected_time_value(migration):
 # ── HAS_TIMEPOINT → 0 days / Global anchor visit ─────────────────────────────
 
 
-def test_all_suffix_visits_have_timepoint(migration):
-    """Every converted visit must have a HAS_TIMEPOINT relationship."""
-    logger.info("Verifying HAS_TIMEPOINT is set on all suffix visits")
-    records, _ = run_cypher_query(
-        DB_DRIVER,
-        """
-        MATCH (sv:StudyVisit {visit_class: 'SINGLE_VISIT'})
-        WHERE sv.visit_suffix IS NOT NULL
-          AND NOT (sv)-[:HAS_TIMEPOINT]->()
-          AND NOT (sv)<-[:HAS_STUDY_VISIT]-(:StudyValue)<-[:BEFORE]-(:Delete)
-        RETURN count(sv) AS cnt
-        """,
-    )
-    assert (
-        records[0]["cnt"] == 0
-    ), "All suffix visits must have a HAS_TIMEPOINT relationship"
-
-
-def test_all_converted_visit_nodes_have_timepoint(
-    migration, special_visits_before_migration
-):
-    """Every former SPECIAL_VISIT node gets the timepoint, also the nodes of visits deleted since a locked study version."""
+def test_all_suffix_visits_have_timepoint(converted_visit_ids):
+    """Every former SPECIAL_VISIT node gets the timepoint, also the nodes of visits deleted since a locked study version
+    and of deleted studies."""
     logger.info("Verifying HAS_TIMEPOINT is set on all former SPECIAL_VISIT nodes")
     records, _ = run_cypher_query(
         DB_DRIVER,
@@ -1086,21 +1233,20 @@ def test_all_converted_visit_nodes_have_timepoint(
           AND NOT (sv)-[:HAS_TIMEPOINT]->()
         RETURN count(sv) AS cnt
         """,
-        {"element_ids": list(special_visits_before_migration)},
+        {"element_ids": converted_visit_ids},
     )
     assert (
         records[0]["cnt"] == 0
     ), "All former SPECIAL_VISIT nodes must have a HAS_TIMEPOINT relationship"
 
 
-def test_suffix_visit_timepoints_are_zero_global_anchor(migration):
+def test_suffix_visit_timepoints_are_zero_global_anchor(converted_visit_ids):
     """All suffix visit timepoints must be 0 (any unit) from Global anchor visit."""
     logger.info("Verifying suffix visit timepoints are 0 / Global anchor")
     records, _ = run_cypher_query(
         DB_DRIVER,
         """
-        MATCH (sv:StudyVisit {visit_class: 'SINGLE_VISIT'})
-        WHERE sv.visit_suffix IS NOT NULL
+        MATCH (sv:StudyVisit) WHERE elementId(sv) IN $element_ids
           AND NOT (sv)<-[:HAS_STUDY_VISIT]-(:StudyValue)<-[:BEFORE]-(:Delete)
         MATCH (sv)-[:HAS_TIMEPOINT]->(tp:TimePointRoot)-[:LATEST]->(tpv:TimePointValue)
         MATCH (tpv)-[:HAS_VALUE]->(:NumericValueRoot)-[:LATEST]->(nv:NumericValue)
@@ -1109,6 +1255,7 @@ def test_suffix_visit_timepoints_are_zero_global_anchor(migration):
         WHERE NOT (nv.value = 0.0 AND ref_name.name = 'Global anchor visit')
         RETURN count(sv) AS cnt
         """,
+        {"element_ids": converted_visit_ids},
     )
     assert (
         records[0]["cnt"] == 0
@@ -1118,36 +1265,36 @@ def test_suffix_visit_timepoints_are_zero_global_anchor(migration):
 # ── no unwanted timing nodes ──────────────────────────────────────────────────
 
 
-def test_suffix_visits_have_no_study_day_nodes(migration):
+def test_suffix_visits_have_no_study_day_nodes(converted_visit_ids):
     """Converted visits must not have HAS_STUDY_DAY — their timing comes from the visit they reference."""
     logger.info("Verifying suffix visits have no StudyDay nodes")
     records, _ = run_cypher_query(
         DB_DRIVER,
         """
-        MATCH (sv:StudyVisit {visit_class: 'SINGLE_VISIT'})
-        WHERE sv.visit_suffix IS NOT NULL
+        MATCH (sv:StudyVisit) WHERE elementId(sv) IN $element_ids
           AND NOT (sv)<-[:HAS_STUDY_VISIT]-(:StudyValue)<-[:BEFORE]-(:Delete)
         MATCH (sv)-[:HAS_STUDY_DAY]->()
         RETURN count(sv) AS cnt
         """,
+        {"element_ids": converted_visit_ids},
     )
     assert (
         records[0]["cnt"] == 0
     ), "Converted visits must not have HAS_STUDY_DAY relationships"
 
 
-def test_suffix_visits_have_no_study_duration_days_nodes(migration):
+def test_suffix_visits_have_no_study_duration_days_nodes(converted_visit_ids):
     """Converted visits must not have HAS_STUDY_DURATION_DAYS — their timing comes from the visit they reference."""
     logger.info("Verifying suffix visits have no StudyDurationDays nodes")
     records, _ = run_cypher_query(
         DB_DRIVER,
         """
-        MATCH (sv:StudyVisit {visit_class: 'SINGLE_VISIT'})
-        WHERE sv.visit_suffix IS NOT NULL
+        MATCH (sv:StudyVisit) WHERE elementId(sv) IN $element_ids
           AND NOT (sv)<-[:HAS_STUDY_VISIT]-(:StudyValue)<-[:BEFORE]-(:Delete)
         MATCH (sv)-[:HAS_STUDY_DURATION_DAYS]->()
         RETURN count(sv) AS cnt
         """,
+        {"element_ids": converted_visit_ids},
     )
     assert (
         records[0]["cnt"] == 0
@@ -1793,3 +1940,124 @@ def test_repeat_remove_legacy_protocol_soa_cell_relationships(migration):
     assert not migration_024.remove_legacy_protocol_soa_cell_relationships(
         DB_DRIVER, logger
     )
+
+
+def test_add_collected_and_derived_flags_to_has_item_class(migration):
+    logger.info("Verifying add_collected_and_derived_flags_to_has_item_class results")
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        """
+        MATCH (:ActivityInstanceClassRoot)-[r:HAS_ITEM_CLASS]->(:ActivityItemClassRoot)
+        WHERE r.is_for_collected IS NULL OR r.is_for_derived IS NULL
+        RETURN COUNT(r) AS count
+        """,
+    )
+    assert (
+        records[0]["count"] == 0
+    ), "Every HAS_ITEM_CLASS relationship must have is_for_collected and is_for_derived"
+
+
+def test_has_item_class_flags_set_correctly(migration):
+    """Uses fixture-specific data — not reused by verification_024."""
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        """
+        MATCH (:ActivityInstanceClassRoot)-[r:HAS_ITEM_CLASS]->(aitc:ActivityItemClassRoot)
+        RETURN aitc.uid AS uid, r.is_for_collected AS collected, r.is_for_derived AS derived
+        """,
+    )
+    flags = {
+        record["uid"]: (record["collected"], record["derived"]) for record in records
+    }
+    assert flags == {
+        # Defaults
+        "ActivityItemClass_000001": (True, False),
+        # An existing value is not overwritten
+        "ActivityItemClass_000002": (False, False),
+    }
+
+
+@pytest.mark.order(after="test_has_item_class_flags_set_correctly")
+def test_repeat_add_collected_and_derived_flags_to_has_item_class(migration):
+    assert not migration_024.add_collected_and_derived_flags_to_has_item_class(
+        DB_DRIVER, logger
+    )
+
+
+def test_cohorts_of_branching_study_versions_are_study_branching(migration):
+    # Includes cohorts shared with study versions that have another or no design class
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        """
+        MATCH (cohort:StudyCohort)<-[:HAS_STUDY_COHORT]-(:StudyValue)
+            -[:HAS_STUDY_DESIGN_CLASS]->(:StudyDesignClass {value: 'Study with cohorts, branches and subpopulations'})
+        WHERE cohort.uid <> 'migration-cohort-explicit'
+        RETURN
+            count(DISTINCT cohort) AS total,
+            count(DISTINCT CASE WHEN cohort.cohort_type <> 'STUDY_BRANCHING' THEN cohort END) AS wrong
+        """,
+    )
+    assert records[0]["total"] > 0
+    assert records[0]["wrong"] == 0
+
+
+def test_other_linked_cohorts_are_general(migration):
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        """
+        MATCH (cohort:StudyCohort)
+        WHERE cohort.uid <> 'migration-cohort-explicit'
+          AND EXISTS { (:StudyValue)-[:HAS_STUDY_COHORT]->(cohort) }
+          AND NOT EXISTS {
+            MATCH (cohort)<-[:HAS_STUDY_COHORT]-(:StudyValue)
+                -[:HAS_STUDY_DESIGN_CLASS]->(:StudyDesignClass {value: 'Study with cohorts, branches and subpopulations'})
+          }
+        RETURN
+            count(cohort) AS total,
+            count(CASE WHEN cohort.cohort_type <> 'GENERAL' THEN cohort END) AS wrong
+        """,
+    )
+    assert records[0]["total"] > 0
+    assert records[0]["wrong"] == 0
+
+
+def test_existing_cohort_type_is_kept(migration):
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        """
+        MATCH (cohort:StudyCohort {uid: 'migration-cohort-explicit'})
+        RETURN cohort.cohort_type AS cohort_type
+        """,
+    )
+    assert [record["cohort_type"] for record in records] == ["GENERAL"]
+
+
+@pytest.mark.order(after="test_linked_cohorts_have_a_type")
+def test_repeat_backfill_study_cohort_type(migration):
+    assert not migration_024.backfill_study_cohort_type(DB_DRIVER, logger)
+
+
+def test_unlinked_cohorts_left_unchanged(migration):
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        """
+        MATCH (cohort:StudyCohort)
+        WHERE NOT EXISTS { (:StudyValue)-[:HAS_STUDY_COHORT]->(cohort) }
+        RETURN count(cohort) AS total, count(cohort.cohort_type) AS typed
+        """,
+    )
+    assert records[0]["total"] > 0, "Fixture must contain unlinked cohorts"
+    assert records[0]["typed"] == 0
+
+
+def test_linked_cohorts_have_a_type(migration):
+    records, _ = run_cypher_query(
+        DB_DRIVER,
+        """
+        MATCH (cohort:StudyCohort)
+        WHERE cohort.cohort_type IS NULL
+          AND (:StudyValue)-[:HAS_STUDY_COHORT]->(cohort)
+        RETURN count(cohort) AS missing_count
+        """,
+    )
+    assert records[0]["missing_count"] == 0, "All linked study cohorts must have a type"

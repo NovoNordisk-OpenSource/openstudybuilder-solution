@@ -5,7 +5,9 @@ from fastapi.routing import iter_route_contexts
 def assert_route_registry_matches(main_app, all_routes_methods_roles, ignored_routes):
     """Check that an app's routes match its path, method, and role registry."""
     discovered_method_path_set = {
-        (route.path, method)
+        # path_format drops convertors such as {serial_number:int}, matching
+        # the paths in the registry and the schema.
+        (route.path_format, method)
         for route in iter_route_contexts(main_app.routes)
         if isinstance(route.original_route, starlette.routing.Route)
         and route.path is not None

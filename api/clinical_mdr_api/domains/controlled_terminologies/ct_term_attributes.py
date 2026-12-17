@@ -1,5 +1,5 @@
 from collections.abc import Callable, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Self
 
@@ -28,6 +28,7 @@ class CTTermAttributesVO:
     preferred_term: str | None
     definition: str
     algorithm: str | None = None
+    synonyms: list[str] = field(default_factory=list)
 
     @classmethod
     def from_repository_values(
@@ -37,6 +38,7 @@ class CTTermAttributesVO:
         preferred_term: str | None,
         definition: str,
         algorithm: str | None = None,
+        synonyms: list[str] | None = None,
     ) -> Self:
         return cls(
             catalogue_names=catalogue_names,
@@ -44,6 +46,7 @@ class CTTermAttributesVO:
             preferred_term=preferred_term,
             definition=definition,
             algorithm=algorithm,
+            synonyms=synonyms or [],
         )
 
     @classmethod
@@ -59,6 +62,7 @@ class CTTermAttributesVO:
             Callable[[str | None, str | None], bool] | None
         ) = None,
         algorithm: str | None = None,
+        synonyms: list[str] | None = None,
     ) -> Self:
         for catalogue_name in catalogue_names:
             ValidationException.raise_if_not(
@@ -76,6 +80,7 @@ class CTTermAttributesVO:
             preferred_term=preferred_term,
             definition=definition,
             algorithm=algorithm,
+            synonyms=synonyms or [],
         )
 
 

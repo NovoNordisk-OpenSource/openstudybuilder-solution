@@ -1159,7 +1159,49 @@ def test_add_footnotes_to_subgroup_and_group(api_client):
     assert_response_status_code(response, 200)
 
 
+def _create_footnotes_referencing_epoch_group_and_body_measurements():
+    """Footnotes that earlier tests in this file also create.
+
+    Lets the header assertions of test_modify_actions_on_locked_study pass when it runs
+    without them, e.g. after an xdist worker crash re-queues the rest of the file on a
+    fresh process. When the whole file runs, they duplicate existing references, which does
+    not change the headers.
+    """
+    TestUtils.create_study_soa_footnote(
+        study_uid=study.uid,
+        footnote_template_uid=footnote_templates[0].uid,
+        referenced_items=[
+            ReferencedItem(item_uid=study_epoch.uid, item_type=SoAItemType.STUDY_EPOCH)
+        ],
+    )
+    TestUtils.create_study_soa_footnote(
+        study_uid=study.uid,
+        footnote_template_uid=footnote_templates[0].uid,
+        referenced_items=[
+            ReferencedItem(
+                item_uid=body_mes_sas.study_activity_schedule_uid,
+                item_type=SoAItemType.STUDY_ACTIVITY_SCHEDULE,
+            )
+        ],
+    )
+    TestUtils.create_study_soa_footnote(
+        study_uid=study.uid,
+        footnote_template_uid=footnote_templates[1].uid,
+        referenced_items=[
+            ReferencedItem(
+                item_uid=sa_weight.study_activity_subgroup.study_activity_subgroup_uid,
+                item_type=SoAItemType.STUDY_ACTIVITY_SUBGROUP,
+            ),
+            ReferencedItem(
+                item_uid=sa_weight.study_activity_group.study_activity_group_uid,
+                item_type=SoAItemType.STUDY_ACTIVITY_GROUP,
+            ),
+        ],
+    )
+
+
 def test_modify_actions_on_locked_study(api_client):
+    _create_footnotes_referencing_epoch_group_and_body_measurements()
     _study_epoch = create_study_epoch("EpochSubType_0002", study_uid=study.uid)
     text_value_2_name = "Default name with [TextValue]"
     # change footnote name and approve the version
